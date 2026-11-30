@@ -19,6 +19,8 @@ export interface ServerConfig {
   demo: boolean;
   /** Rodando dentro de um container (PIDs do registro são do host: não dá para checá-los). */
   inDocker: boolean;
+  /** Base URL da API observability (Astro); `0` desliga o painel. */
+  astroAiOfficeUrl?: string;
   home: string;
   /** Config dirs do Claude Code observados (um por conta). */
   claudeDirs: string[];
@@ -236,6 +238,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: string[] 
     dev: argv.includes('--dev'),
     demo: isTruthy(env.HABBLAUD_DEMO),
     inDocker,
+    astroAiOfficeUrl: env.HABBLAUD_ASTRO_AI_OFFICE_URL?.trim() === '0' ? undefined : (env.HABBLAUD_ASTRO_AI_OFFICE_URL?.trim() || (inDocker ? 'http://host.docker.internal:8000' : 'http://127.0.0.1:8000')).replace(/\/+$/, ''),
     home,
     claudeDirs: discoverClaudeDirs(env, home),
     dataDir: resolve(env.HABBLAUD_DATA_DIR?.trim() || (inDocker ? '/data' : join(home, '.habblaud'))),

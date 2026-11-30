@@ -37,6 +37,8 @@ services:
       # 0 desliga a verificação de versão nova (consulta às releases no GitHub a cada 6 h).
       HABBLAUD_UPDATE_CHECK: ${HABBLAUD_UPDATE_CHECK:-}
       HABBLAUD_LANG: ${HABBLAUD_LANG:-}
+      # API observability opcional do Astro AI Office (padrão no host via host.docker.internal:8000).
+      HABBLAUD_ASTRO_AI_OFFICE_URL: ${HABBLAUD_ASTRO_AI_OFFICE_URL:-http://host.docker.internal:8000}
       # 0 desliga as sessões do Codex no escritório.
       HABBLAUD_CODEX: ${HABBLAUD_CODEX:-}
       # 1 liga o Novo agente pelo escritório (no Docker, quem começa a sessão é o auxiliar do host, npm run

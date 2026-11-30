@@ -5,6 +5,7 @@ import type { AccessInfo, AgentInfo, ModSummary, OfficeSnapshot, SourceInfo, Upd
 import type { AccountsService } from '../accounts/service';
 import { handleCodexEvent } from '../codex/http';
 import type { DayStatsService } from '../history/daystats';
+import type { AstroAiOfficeClient } from '../integrations/astro-ai-office';
 import type { Office } from '../model/office';
 import type { CodexLive } from '../sources/codex/live';
 import type { SessionLookup } from '../sources/source';
@@ -79,6 +80,8 @@ export interface ApiDeps {
   renameRoom?: (id: string, name: string) => string | undefined;
   /** Estatísticas do "Meu dia" (GET /api/stats, http/stats.ts). */
   stats?: DayStatsService;
+  /** Leitura agregada e sanitizada do Astro AI Office, quando configurada. */
+  astroAiOffice?: AstroAiOfficeClient;
   /** Verificação de versão nova no GitHub (GET /api/updates, POST /api/updates/check; updates/checker.ts). */
   updates?: {
     status(): UpdateStatus;
@@ -332,6 +335,15 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
     if (path !== '/api' && !path.startsWith('/api/')) return false;
     const method = req.method ?? 'GET';
     const isRead = method === 'GET' || method === 'HEAD';
+
+    if (path === '/api/integrations/astro-ai-office') {
+      if (!isRead) methodNotAllowed(res, 'GET');
+      else if (!deps.astroAiOffice) sendJson(res, 503, { error: tr('Astro AI Office indisponível.') });
+      else void deps.astroAiOffice.read().then((data) => sendJson(res, 200, data)).catch(() => {
+        sendJson(res, 503, { error: tr('Astro AI Office indisponível.') });
+      });
+      return true;
+    }
 
     if (isRemote(req) && isLocalOnlyPath(path)) {
       req.resume();

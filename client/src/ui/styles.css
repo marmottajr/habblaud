@@ -11147,3 +11147,23 @@ html.is-replay #world {
 .ui-world-chip__visitors[hidden] {
   display: none;
 }
+
+.ui-astro { width: min(900px, calc(100vw - 32px)); max-height: min(85vh, 860px); color: #eee; }
+.ui-astro__head { align-items: flex-start; gap: 16px; }
+.ui-astro__hint, .ui-astro__message, .ui-astro__last, .ui-astro__task, .ui-astro__events p { color: #a9a9b2; font-size: 13px; }
+.ui-astro__actions, .ui-astro__agent-title, .ui-astro__events li > div { display: flex; align-items: center; gap: 12px; }
+.ui-astro__actions { margin-left: auto; }
+.ui-astro__message { min-height: 20px; }
+.ui-astro__agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.ui-astro__agent, .ui-astro__events li { padding: 14px; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; background: rgba(255,255,255,.025); }
+.ui-astro__agent code { color: #a9a9b2; font-size: 11px; }
+.ui-astro__derived { display: block; color: #858590; font-size: 10px; }
+.ui-astro__status { margin-left: auto; padding: 3px 8px; border-radius: 99px; font-size: 11px; }
+.ui-astro__status.is-running { color: #9de7b1; background: rgba(90,210,120,.14); }
+.ui-astro__status.is-idle { color: #c2c2ca; background: rgba(180,180,190,.12); }
+.ui-astro__status.is-unknown { color: #f0c78d; background: rgba(230,170,80,.12); }
+.ui-astro__activity h3 { margin: 22px 0 10px; }
+.ui-astro__events { display: grid; gap: 8px; padding: 0; list-style: none; }
+.ui-astro__events li > div { justify-content: space-between; }
+.ui-astro__events time, .ui-astro__events li > span { color: #a9a9b2; font-size: 11px; }
+@media (max-width: 600px) { .ui-astro__head { flex-wrap: wrap; } .ui-astro__actions { margin-left: 0; } }

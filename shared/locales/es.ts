@@ -118,6 +118,25 @@ export const ES: Readonly<Record<string, string>> = {
   "Mensagem para {0}…": "Mensaje para {0}…",
   "Mensagem para {0}": "Mensaje para {0}",
 
+  // client/src/ui/astro-office.ts
+  "Atividade Astro AI Office": "Actividad de Astro AI Office",
+  "Dados operacionais sincronizados do Astro AI Office.": "Datos operativos sincronizados de Astro AI Office.",
+  "Atualizar": "Actualizar",
+  "Atualizado às {0}": "Actualizado a las {0}",
+  "Astro AI Office indisponível.": "Astro AI Office no disponible.",
+  "Astro AI Office indisponível. Verifique a conexão e tente novamente.": "Astro AI Office no está disponible. Comprueba la conexión e inténtalo de nuevo.",
+  "Sem conexão com o Astro AI Office. Exibindo a última atualização.": "Sin conexión con Astro AI Office. Se muestra la última actualización.",
+  "Nenhum agente registrado no Astro AI Office.": "No hay agentes registrados en Astro AI Office.",
+  "Sem tarefa em execução.": "No hay ninguna tarea en ejecución.",
+  "Última execução: {0} · {1}": "Última ejecución: {0} · {1}",
+  "Nenhuma atividade registrada.": "No hay actividad registrada.",
+  "Tarefa: {0}": "Tarea: {0}",
+  "sem associação": "sin asociación",
+  "{0}s": "{0}s",
+  "sem registro": "sin registro",
+  "Tarefa": "Tarea",
+  "Status derivado": "Estado derivado",
+
   // client/src/ui/daystats-launcher.ts
   "Meu dia: para onde foi o tempo (M)": "Mi día: a dónde se fue el tiempo (M)",
   "Não foi possível abrir o painel Meu dia.": "No se pudo abrir el panel Mi día.",

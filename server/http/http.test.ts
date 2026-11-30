@@ -10,6 +10,7 @@ import { NameStore } from '../model/names';
 import { Office, type OfficeDeps } from '../model/office';
 import { tempDir } from '../test/fixtures';
 import { createApiHandler, type ApiDeps } from './app';
+import { AstroAiOfficeClient } from '../integrations/astro-ai-office';
 import { createRequestGuard, hostAllowed, hostnameOf, isLoopbackHost, originAllowed, parseAllowedHosts } from './guard';
 import { Hub } from './sse';
 import { createStaticHandler, IMMUTABLE, REVALIDATE } from './static';
@@ -100,6 +101,20 @@ describe('API HTTP', () => {
   afterEach(async () => {
     await env.close();
     env.cleanup();
+  });
+
+  it('serve a integração Astro somente com uma fonte configurada', async () => {
+    const missing = await fetch(`${env.base}/api/integrations/astro-ai-office`);
+    expect(missing.status).toBe(503);
+    const source = new AstroAiOfficeClient('http://astro.test', vi.fn(async (url: string | URL | Request) =>
+      new Response(JSON.stringify(String(url).endsWith('/agents') ? [] : { items: [] }), { status: 200 }),
+    ));
+    const integrated = await start({ astroAiOffice: source });
+    try {
+      const response = await fetch(`${integrated.base}/api/integrations/astro-ai-office`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ agents: [], activity: [] });
+    } finally { await integrated.close(); integrated.cleanup(); }
   });
 
   it('GET /api/snapshot', async () => {

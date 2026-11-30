@@ -16,6 +16,7 @@ import { TerminalStreams } from './http/terminal';
 import { createTimelineHandler } from './http/timeline';
 import { TIMELINE_DIR, TimelineRecorder } from './history/timeline';
 import { DayStatsService } from './history/daystats';
+import { AstroAiOfficeClient } from './integrations/astro-ai-office';
 import { describeStateMigration, legacyEnvWarning, migrateLegacyStateDir } from './legacy';
 import { errMsg, log } from './log';
 import { NameStore } from './model/names';
@@ -373,6 +374,7 @@ const api = createApiHandler({
   },
   codexLive,
   stats,
+  astroAiOffice: config.astroAiOfficeUrl ? new AstroAiOfficeClient(config.astroAiOfficeUrl) : undefined,
   updates,
   remote: config.remote ? { is: isRemoteRequest, allows: (f) => config.remote!.allow.has(f) } : undefined,
   world: world ? createWorldRoutes(world, worldViewer, worldSocial) : undefined,
