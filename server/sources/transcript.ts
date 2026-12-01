@@ -153,6 +153,24 @@ export interface TranscriptState {
   fork?: 'expect-spawn' | 'expect-result';
   /** tool_use id da chamada herdada (o mesmo do meta.json do fork): não é uma ferramenta do fork. */
   inheritedSpawn?: string;
+  /** Membro de equipe aprovou o próprio shutdown (SendMessage com shutdown_response, approve true): encerrou. */
+  shutdown?: boolean;
+}
+
+/** Mensagem do protocolo de equipe que aprova o shutdown (objeto ou JSON em texto): o membro encerra. */
+function approvesShutdown(message: unknown): boolean {
+  let m = message;
+  if (typeof m === 'string') {
+    if (!m.includes('shutdown_response')) return false;
+    try {
+      m = JSON.parse(m) as unknown;
+    } catch {
+      return false;
+    }
+  }
+  if (!m || typeof m !== 'object') return false;
+  const o = m as Record<string, unknown>;
+  return o.type === 'shutdown_response' && o.approve === true;
 }
 
 export function createTranscriptState(opts: { trackPrefix?: boolean } = {}): TranscriptState {
@@ -478,6 +496,9 @@ class LineParser {
         this.out.signals.push({ type: 'spawn', spawn });
         break;
       }
+      case 'SendMessage':
+        if (approvesShutdown(input.message)) s.shutdown = true;
+        break;
       case 'TodoWrite':
         this.taskOp({ op: 'replace', tasks: todosToTasks(input.todos) });
         break;
@@ -625,11 +646,13 @@ class LineParser {
     if (isSpawn) {
       const agentId = str(tur.agentId);
       const runId = str(tur.runId);
-      if (tur.status === 'async_launched' || tur.isAsync === true) {
+      // Membro de equipe (`teammate_spawned`) vive além do turno: é lançamento, não término.
+      if (tur.status === 'async_launched' || tur.status === 'teammate_spawned' || tur.isAsync === true) {
         const sig: TranscriptSignal = { type: 'launched', toolUseId: id };
         if (agentId) sig.agentId = agentId;
         if (runId) sig.runId = runId;
-        const taskId = str(tur.taskId);
+        // Membro de equipe é parado pelo nome (TaskStop {task_id: "redator"}): o nome faz as vezes do id da tarefa.
+        const taskId = str(tur.taskId) ?? (tur.status === 'teammate_spawned' ? str(tur.name) : undefined);
         if (taskId) sig.taskId = taskId;
         this.out.signals.push(sig);
       } else {
@@ -653,7 +676,9 @@ class LineParser {
     const stopped = s.stopRequests.get(id);
     if (stopped !== undefined) {
       s.stopRequests.delete(id);
-      if (!isError) this.out.signals.push({ type: 'stopped', taskId: stopped });
+      // Membro de equipe também pode vir como teammate_id ("redator@session-x"): vale o nome (o que vem antes do "@").
+      const taskId = tur.task_type === 'in_process_teammate' ? stopped.replace(/@.*$/, '') : stopped;
+      if (!isError) this.out.signals.push({ type: 'stopped', taskId });
     }
 
     // Bash/Monitor: em segundo plano o resultado traz o id da tarefa; em primeiro plano, é o fim do comando.

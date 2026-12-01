@@ -10,6 +10,14 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Membros de equipe do Claude Code aparecem no escritório e ficam lá enquanto estão ociosos.** O membro criado
+  pela ferramenta Agent numa equipe era tomado por um subagente que já tinha terminado e nunca entrava. Agora ele
+  entra, trabalha, fica ocioso na mesa entre uma tarefa e outra (também depois de reiniciar o Habblaud) e volta ao
+  trabalho quando recebe uma nova mensagem. Ele sai do escritório quando é dispensado, quando aprova o próprio
+  encerramento ou quando a sessão termina.
+
 ## [1.0.3] - 2026-10-16
 
 ### Corrigido

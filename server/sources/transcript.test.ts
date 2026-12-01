@@ -230,6 +230,26 @@ describe('parseLine — sinais de subagentes', () => {
     expect(r[5].signals).toEqual([{ type: 'stopped', taskId: 'w1' }]);
   });
 
+  it('membro de equipe (teammate_spawned): lançado, não concluído', () => {
+    const s = createTranscriptState();
+    const r = feed(s, [
+      L.assistant([L.tool('toolu_t', 'Agent', { description: 'Membro impl da equipe', subagent_type: 'impl', name: 'impl', prompt: '...' })]),
+      L.result('toolu_t', 'Spawned successfully.', {
+        toolUseResult: { status: 'teammate_spawned', agentId: 'tm1', agent_id: 'tm1', name: 'impl', teammate_id: 'impl@session-x', tmux_session_name: 'in-process' },
+      }),
+    ]);
+    expect(r[1].signals).toEqual([{ type: 'launched', toolUseId: 'toolu_t', agentId: 'tm1', taskId: 'impl' }]);
+  });
+
+  it('membro de equipe dispensado com TaskStop: parado pelo nome (sem o sufixo @equipe)', () => {
+    const s = createTranscriptState();
+    const r = feed(s, [
+      L.assistant([L.tool('st1', 'TaskStop', { task_id: 'impl@session-x' })]),
+      L.result('st1', 'Successfully stopped task: tq1 (Membro impl)', { toolUseResult: { task_id: 'tq1', task_type: 'in_process_teammate', command: 'Membro impl' } }),
+    ]);
+    expect(r[1].signals).toEqual([{ type: 'stopped', taskId: 'impl' }]);
+  });
+
   it('fork: a cópia herdada da chamada Agent não vira spawn nem término; a instrução vira o prompt', () => {
     const s = createTranscriptState();
     const r = feed(s, [

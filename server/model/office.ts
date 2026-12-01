@@ -117,6 +117,8 @@ export interface SubInput {
   title?: string;
   background: boolean;
   startedAt: number;
+  /** Entra ocioso (membro de equipe esperando a próxima tarefa). */
+  idle?: boolean;
 }
 
 interface AgentRecord {
@@ -600,7 +602,7 @@ export class Office {
       role: p.role,
       sessionId: p.sessionId,
       account: parent.info.account,
-      status: 'working',
+      status: p.idle ? 'idle' : 'working',
       recent: [],
       tasks: [],
       startedAt: p.startedAt,
