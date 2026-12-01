@@ -21,6 +21,7 @@ import { errMsg, log } from './log';
 import { NameStore } from './model/names';
 import { Office } from './model/office';
 import { RoomAliases } from './model/room-aliases';
+import { OpenBotRooms } from './model/openbot-rooms';
 import { createPtyRoutes } from './http/pty';
 import { claudeBinFrom, isExecutableFile, loadPty, PtyManager, type ScreenFactory, type SpawnPty } from './pty/manager';
 import { loadHeadlessScreen } from './pty/screen';
@@ -77,6 +78,15 @@ names.load();
 // Nomes de sala escolhidos pelo usuário (botão direito > Renomear).
 const roomAliases = new RoomAliases(join(config.dataDir, 'rooms.json'));
 roomAliases.load();
+// Canais do OpenBot (model/openbot-rooms.ts): cada agente vai para a sala do canal em que trabalha. Lido antes das
+// fontes, para a primeira sessão já nascer na sala certa; relido quando o banco muda.
+const openbotRooms = config.openbotDb
+  ? new OpenBotRooms({
+      dbPath: config.openbotDb,
+      onError: (err) => log.warn(tr('Não consegui ler os canais do OpenBot ({0}); cada agente fica na própria sala.', [errMsg(err)])),
+    })
+  : undefined;
+openbotRooms?.refresh();
 
 // Office, contas e fontes de agentes se referenciam (avisos de mudança / fontes): ligação tardia.
 const late: { office?: Office; agents?: SourceSet; permissions?: PermissionRegistry; messages?: MessageRegistry; ptys?: PtyManager; ptyOff?: string } = {};
@@ -115,7 +125,8 @@ const accounts = new AccountsService({
 });
 const office = new Office({
   names,
-  roomAlias: (path) => roomAliases.get(path),
+  roomAlias: (path) => roomAliases.get(path) ?? openbotRooms?.roomName(path),
+  roomRedirect: openbotRooms ? (cwd) => openbotRooms.redirect(cwd) : undefined,
   version: config.version,
   // No modo dev o Vite serve o cliente direto do código-fonte: não há build para comparar.
   build: config.dev ? undefined : createBuildReader(config.rootDir),
@@ -130,6 +141,8 @@ const office = new Office({
   updates: () => updates.status(),
   world: () => world?.meta() ?? { enabled: false, configured: false, state: 'off' },
 });
+// Canal novo, renomeado ou com outra pasta: os nomes mudam na hora; a sala de uma sessão já aberta, na próxima sessão.
+if (openbotRooms) setInterval(() => openbotRooms.refresh() && office.refreshRoomNames(), 30_000).unref();
 // Fontes de agentes, uma por ferramenta (sources/source.ts): a do Claude Code e, depois dela, a do Codex (quando há
 // pastas do Codex; HABBLAUD_CODEX=0 desliga), com o histórico dela no HistorySet abaixo e as contas registradas por
 // ela mesma (accounts.setProviderAccounts). `codex` também recebe os eventos dos hooks do Codex (CodexLive).

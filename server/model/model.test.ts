@@ -797,3 +797,29 @@ describe('Office: personagem do projeto', () => {
     expect(names.character('/p/api')?.owner).toBe('s2b');
   });
 });
+
+describe('Office: sala redirecionada (canais do OpenBot)', () => {
+  it('a sessão na pasta do agente cai na sala do canal, com o nome do canal', () => {
+    let canal = 'Abratens';
+    const office = new Office({
+      names: new NameStore(null),
+      version: 't',
+      startedAt: 0,
+      accounts: () => [],
+      sources: () => [],
+      accountName: () => undefined,
+      roomRedirect: (cwd) => (cwd.startsWith('/h/OpenBot/Agents/a1') ? '/p/abratens' : undefined),
+      roomAlias: (path) => (path === '/p/abratens' ? canal : undefined),
+      now: () => 1,
+    });
+    office.addMain({ id: 'x:1', account: 'x', sessionId: 's1', cwd: '/h/OpenBot/Agents/a1', role: 'Agente principal', startedAt: 1, status: 'working' });
+    office.addMain({ id: 'x:2', account: 'x', sessionId: 's2', cwd: '/p/abratens/', role: 'Agente principal', startedAt: 1, status: 'working' });
+    const snap = office.commit().snapshot;
+    expect(snap.rooms.map((r) => [r.id, r.name])).toEqual([['/p/abratens', 'Abratens']]);
+    expect(office.get('x:1')!.roomId).toBe('/p/abratens');
+    expect(office.roomPath('/p/abratens')).toBe('/p/abratens');
+    canal = 'Abratens (OpenBot)';
+    office.refreshRoomNames();
+    expect(office.commit().snapshot.rooms[0].name).toBe('Abratens (OpenBot)');
+  });
+});

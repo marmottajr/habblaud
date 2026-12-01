@@ -56,6 +56,11 @@ export interface OfficeDeps {
   names: NameStore;
   /** Nome escolhido pelo usuário para a sala da pasta (model/room-aliases.ts), se houver. */
   roomAlias?: (path: string) => string | undefined;
+  /**
+   * Pasta da sala para a pasta de trabalho de uma sessão, quando ela pertence a outra sala (ex.: o agente do OpenBot
+   * vai para a sala do canal, model/openbot-rooms.ts). Ausente ou undefined = a sala é a própria pasta.
+   */
+  roomRedirect?: (cwd: string) => string | undefined;
   version: string;
   /** Build do cliente servido (ver OfficeSnapshot.meta.build); ausente no modo dev e nos testes. */
   build?: () => string | undefined;
@@ -322,7 +327,7 @@ export class Office {
       this.setStatus(p.id, p.status, p.waitingFor);
       return;
     }
-    const roomId = normalizeCwd(p.cwd);
+    const roomId = normalizeCwd(this.deps.roomRedirect?.(p.cwd) ?? p.cwd);
     this.ensureRoom(roomId, now);
     const chosen = this.roomCharacter(roomId, p.id, p.sessionId);
     // A mesma sessão retomada noutro processo (ex.: "Assumir aqui") mantém o nome, mesmo com o processo antigo

@@ -1658,6 +1658,7 @@ export const FR: Readonly<Record<string, string>> = {
 
   // server/model/room-aliases.ts
   "rooms.json ilegível ({0}); sem nomes de sala personalizados.": "rooms.json illisible ({0}) ; pas de noms de salle personnalisés.",
+  "Não consegui ler os canais do OpenBot ({0}); cada agente fica na própria sala.": "Impossible de lire les canaux d'OpenBot ({0}) ; chaque agent reste dans sa propre salle.",
   "Não consegui gravar {0}: {1}": "Impossible d'écrire {0} : {1}",
 
   // server/permissions/codex.ts
