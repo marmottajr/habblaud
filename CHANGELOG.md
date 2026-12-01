@@ -10,6 +10,14 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Agentes do OpenBot na sala do canal.** O [OpenBot](https://openbot.run) roda cada agente na pasta própria, então
+  cada agente virava uma sala com o id dele. Agora o Habblaud lê, somente leitura, os canais do OpenBot e põe o agente
+  na sala do canal em que trabalha: a pasta anexada ao canal (a mesma sala do Claude Code ou do Codex aberto no
+  repositório) com o nome do canal. Vale para o canal que o agente lidera ou, sem liderar, para o único canal de que é
+  membro. `HABBLAUD_OPENBOT=0` desliga e `HABBLAUD_OPENBOT_DB` troca o caminho do banco.
+
 ## [1.0.3] - 2026-10-16
 
 ### Corrigido
