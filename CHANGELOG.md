@@ -10,6 +10,8 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+## [1.0.5] - 2026-12-04
+
 ### Adicionado
 
 - **Habblaud como serviço de usuário no Linux e no WSL (`npm run service:install`).** O escritório sobe com a sessão, sem
@@ -508,6 +510,66 @@ mudou.
   (prompts, comandos, buscas, perguntas, plano, tarefas, títulos, detalhes de erro, pedidos de subagente, mensagens,
   respostas, links do GitHub e o cartão de permissão do Codex): a máscara agora vem antes de qualquer corte.
 
+
+### Créditos
+
+Esta versão reúne os pull requests da comunidade integrados em dois passos (o primeiro no PR de integração contra a `main`, o segundo neste). A autoria de cada um permanece nos commits originais.
+
+- Sessão que troca de worktree: segue o transcript movido e muda de sala — [#105](https://github.com/marmottajr/habblaud/pull/105) (@lucarecio)
+- fix(i18n): traduz o rótulo "filtrado" do feed — [#108](https://github.com/marmottajr/habblaud/pull/108) (@lpalvess)
+- fix(color): devolve magenta para cor malformada em vez de NaN — [#112](https://github.com/marmottajr/habblaud/pull/112) (@lpalvess)
+- test(ordem-da-lista): cobre a ordem de agentes e salas da barra lateral — [#114](https://github.com/marmottajr/habblaud/pull/114) (@lpalvess)
+- test(subagentes): cobre conclusão por inatividade e leitura de arquivos — [#115](https://github.com/marmottajr/habblaud/pull/115) (@lpalvess)
+- feat(historico): botão para copiar o comando que retoma a sessão — [#116](https://github.com/marmottajr/habblaud/pull/116) (@lpalvess)
+- feat(gaveta): mostra quantas vezes a conversa de cada sessão foi compactada — [#117](https://github.com/marmottajr/habblaud/pull/117) (@lpalvess)
+- Registro: ignora sessão órfã com o PID reaproveitado — [#134](https://github.com/marmottajr/habblaud/pull/134) (@caixeta7)
+- Fix untranslated Portuguese fragments in UI labels and the Claude Code mod — [#141](https://github.com/marmottajr/habblaud/pull/141) (@leon101noel)
+- Terminal no celular: a janela sobe com o teclado virtual — [#184](https://github.com/marmottajr/habblaud/pull/184) (@andersonrfsilva)
+- Terminal: tabelas de markdown de verdade e links que abrem numa aba nova — [#185](https://github.com/marmottajr/habblaud/pull/185) (@andersonrfsilva)
+- Bump playwright-core from 1.64.0 to 1.65.1 — [#248](https://github.com/marmottajr/habblaud/pull/248) (@dependabot)
+- Bump vite from 8.3.4 to 8.4.0 — [#267](https://github.com/marmottajr/habblaud/pull/267) (@dependabot)
+- Bump vitest from 5.0.3 to 5.1.2 — [#268](https://github.com/marmottajr/habblaud/pull/268) (@dependabot)
+- Bump @types/node from 22.20.5 to 22.20.7 — [#269](https://github.com/marmottajr/habblaud/pull/269) (@dependabot)
+- fix(contas): conta única do Claude Code se chama Claude Code, como a do Codex — [#110](https://github.com/marmottajr/habblaud/pull/110) (@alexanderbraga)
+- feat(servico): Habblaud como serviço de usuário do systemd (Linux e WSL) — [#153](https://github.com/marmottajr/habblaud/pull/153) (@lpalvess)
+- Personagem: aparência e nome ficam com a sessão — [#155](https://github.com/marmottajr/habblaud/pull/155) (@andreykamada)
+- Salas com o título da sessão (HABBLAUD_ROOM_TITLES) — [#158](https://github.com/marmottajr/habblaud/pull/158) (@HulianBuligon)
+- fix(i18n): contagem regressiva e dias no idioma ativo — [#172](https://github.com/marmottajr/habblaud/pull/172) (@diegotimoteo)
+- Escritório: opção de salas comuns compactas — [#174](https://github.com/marmottajr/habblaud/pull/174) (@cedric-vermeulen)
+- Escritório: estado da sala na placa e shell longo não prende o agente — [#176](https://github.com/marmottajr/habblaud/pull/176) (@cedric-vermeulen)
+- Cidade dos projetos: um prédio por projeto, com o escritório filtrado ao clicar — [#178](https://github.com/marmottajr/habblaud/pull/178) (@thiagovillela98-glitch)
+- Configurações: os botões de Tocar voltam a ter o texto centralizado — [#179](https://github.com/marmottajr/habblaud/pull/179) (@reeny404)
+- Ajuda: a seção Controles ocupa a largura toda — [#181](https://github.com/marmottajr/habblaud/pull/181) (@reeny404)
+- Cartão “Pede permissão”: explicação em linguagem de leigo com selo de risco — [#183](https://github.com/marmottajr/habblaud/pull/183) (@adrianovvz)
+- Terminal mais compacto: entrada das ferramentas e saída sem erro recolhidas — [#190](https://github.com/marmottajr/habblaud/pull/190) (@andersonrfsilva)
+- Terminal: foco na caixa de mensagem ao abrir, maximizar e restaurar — [#196](https://github.com/marmottajr/habblaud/pull/196) (@andersonrfsilva)
+- Entregas: avatar e nome do agente continuam depois que ele sai do escritório — [#201](https://github.com/marmottajr/habblaud/pull/201) (@andersonrfsilva)
+- Histórico: sessões de teste (pasta temporária ou sem instrução) ficam de fora — [#202](https://github.com/marmottajr/habblaud/pull/202) (@andersonrfsilva)
+- Escritório: móveis e props estáticos desenhados em camadas pré-pintadas — [#204](https://github.com/marmottajr/habblaud/pull/204) (@andersonrfsilva)
+- Arte: cache de sprites descarta só os mais antigos ao encher, em vez de zerar — [#205](https://github.com/marmottajr/habblaud/pull/205) (@andersonrfsilva)
+- Bundle: timelapse e janela do Habblaud World baixados só quando usados — [#206](https://github.com/marmottajr/habblaud/pull/206) (@andersonrfsilva)
+- Subagente: o tipo da chamada vira o nome do personagem — [#213](https://github.com/marmottajr/habblaud/pull/213) (@freskhu)
+- Responder pelo escritório: o pedido espera quem só chega depois — [#214](https://github.com/marmottajr/habblaud/pull/214) (@freskhu)
+- fix(entregas): devolve ao cache os bytes da entrada substituida — [#236](https://github.com/marmottajr/habblaud/pull/236) (@AndreAlmeidaDC)
+- Acesso remoto: freio do login por origem, com teto global, e proxy confiável (X-Forwarded-For e cookie Secure) — [#197](https://github.com/marmottajr/habblaud/pull/197) (@andersonrfsilva)
+- Escritório a 10 qps quando nada anda na tela; economia de energia sempre a 10 — [#199](https://github.com/marmottajr/habblaud/pull/199) (@andersonrfsilva)
+- Sessões favoritas: estrela no Histórico, na gaveta e no terminal — [#200](https://github.com/marmottajr/habblaud/pull/200) (@andersonrfsilva)
+- Notificações no aparelho, com o Habblaud fechado (Web Push) — [#215](https://github.com/marmottajr/habblaud/pull/215) (@freskhu)
+- Dispensar um personagem: a sessão continua, o agente sai do escritório — [#219](https://github.com/marmottajr/habblaud/pull/219) (@yjdutra)
+- Claude Code do Windows visto pelo WSL: o PID é conferido na lista do Windows — [#233](https://github.com/marmottajr/habblaud/pull/233) (@artmoura)
+- Subagentes: o retomado por SendMessage volta a aparecer trabalhando — [#216](https://github.com/marmottajr/habblaud/pull/216) (@carmoviz)
+- Claude Code no modo Teammate: membros ociosos entre tarefas permanecem na sala — [#266](https://github.com/marmottajr/habblaud/pull/266) (@geversonsto)
+- Tarefas: lê a lista do app do Claude Code e mostra no rodapé do terminal — [#217](https://github.com/marmottajr/habblaud/pull/217) (@yjdutra)
+- Responder pelo escritório as perguntas de fim de turno do app do Claude Code — [#218](https://github.com/marmottajr/habblaud/pull/218) (@yjdutra)
+- Terminal interativo: o que ficou para depois do #37 e "Assumir" de sessão sem conversa — [#125](https://github.com/marmottajr/habblaud/pull/125) (@HugoMata)
+- Logo da empresa: PNGs em <pasta de dados>/brand/ substituem a marca — [#106](https://github.com/marmottajr/habblaud/pull/106) (@lucarecio)
+- docker:up instala o mod do Habblaud nas contas do Claude Code que ainda não o têm — [#109](https://github.com/marmottajr/habblaud/pull/109) (@alexanderbraga)
+- Avisa quando o uso de uma conta chega a 80% e 95% — [#118](https://github.com/marmottajr/habblaud/pull/118) (@lpalvess)
+- Colar e arrastar anexos na caixa de mensagem — [#124](https://github.com/marmottajr/habblaud/pull/124) (@Alan-Augusto)
+- Fonte do OpenCode: sessões e subagentes no escritório — [#170](https://github.com/marmottajr/habblaud/pull/170) (@HulianBuligon)
+- Agentes externos: outras ferramentas no escritório (ex.: Grok), sem subir ao Habblaud World — [#240](https://github.com/marmottajr/habblaud/pull/240) (@janeiaraujo)
+- Habblaud no Windows nativo (sem Docker nem WSL) — [#163](https://github.com/marmottajr/habblaud/pull/163) (@diegotimoteo)
+- Codex com paridade ao Claude: aprovar pelo escritório junto com o terminal, pelo canal do app-server, com a chave HMAC do hook. No Windows o comando do hook continua `node "<hook>"` — [#49](https://github.com/marmottajr/habblaud/pull/49) (@rsilveiradesouza)
 
 ## [1.0.4] - 2026-12-04
 
@@ -1115,7 +1177,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.4...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.5...HEAD
+[1.0.5]: https://github.com/marmottajr/habblaud/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/marmottajr/habblaud/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/marmottajr/habblaud/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/marmottajr/habblaud/compare/v1.0.1...v1.0.2
