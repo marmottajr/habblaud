@@ -386,6 +386,10 @@ do meio (0.**3**.0).
   resposta comum, e não mais numa linha "Saída de /x" com o texto escondido em "detalhes". Assim ela também aparece no
   filtro "Só prompts". Uma linha comprida demais (o comando de um hook, por exemplo) vem encurtada.
 
+### Novo
+
+- **OpenCode no escritório (opcional).** Com `HABBLAUD_OPENCODE_URL` apontando para o `opencode serve`, as sessões dele entram no escritório como agentes principais, na sala da pasta do projeto, e os subagentes como subagentes do principal, com as atividades das ferramentas. Se o servidor cai, os agentes saem e voltam quando ele volta, sem poluir o log. Só leitura por enquanto e desligado por padrão.
+
 
 ## [1.0.4] - 2026-12-04
 
