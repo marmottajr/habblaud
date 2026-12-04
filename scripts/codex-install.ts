@@ -19,8 +19,9 @@
 // está. Antes de gravar, uma cópia vai para hooks.json.habblaud-backup-<data>.
 //
 // Windows: o Codex roda cada hook como `pwsh.exe -NoProfile -Command "<comando>"` (sem shell configurado, `cmd /C`).
-// Com um Node 22+ no PATH, o comando é `node "<caminho com />"`, que roda no PowerShell, no cmd e no sh; senão,
-// `& "<outro Node 22+>" "<caminho>"`, a forma do PowerShell (o install avisa: no cmd e no sh ela não roda).
+// O comando gravado é `node "<caminho com />"`, que roda no PowerShell, no cmd e no sh. Com um Node escolhido
+// (`--node` ou um 22+ achado fora do PATH), fica `"<node>" "<hook>"`, sem `&`: o `& "<node>"` do PowerShell não roda
+// no cmd, e o instalador avisa para pôr um Node 22+ no PATH e ficar no `node "<hook>"`.
 //
 // Confiança: o Codex só roda um hook novo ou alterado depois que você o aprova em /hooks, e guarda essa aprovação
 // (config.toml, [hooks.state."<hooks.json>:<evento>:<grupo>:<handler>"].trusted_hash) pela POSIÇÃO do grupo e por um

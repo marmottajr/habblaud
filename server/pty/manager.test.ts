@@ -223,7 +223,7 @@ describe('PtyManager: assumir', () => {
     const s = setup({ hasConversation: () => false });
     const info = await s.manager.takeover(`acc:${PID}`);
     expect(s.killPid).toHaveBeenCalledOnce();
-    expect(s.spawned).toEqual([{ args: [], cwd: tmpdir() }]);
+    expect(s.spawned).toEqual([{ file: process.execPath, args: [], cwd: tmpdir() }]);
     expect(info.resumed).toBeUndefined();
     expect(info.fromAgent).toBe(`acc:${PID}`);
   });

@@ -412,13 +412,13 @@ describe('codex-install.ts (arquivos, HOME falso)', () => {
     }
   });
 
-  it('Windows com o node do PATH velho (ou um node.cmd): outro Node 22+ na forma do PowerShell, com aviso; o status concorda', async () => {
+  it('Windows com o node do PATH velho (ou um node.cmd): outro Node 22+ entre aspas, sem &, com aviso; o status concorda', async () => {
     const old: Partial<RunContext> = { platform: 'win32', nodeProbe: versions({ PATH: 'v18.12.1', [NODE_WIN]: 'v24.16.0' }), nodeCandidates: [NODE_WIN] };
     expect(await exec('install', {}, {}, undefined, old)).toBe(0);
-    expect(installed('.codex')).toBe(`& "C:/Program Files/nodejs/node.exe" "${slash(HOOK_SCRIPT)}"`);
+    expect(installed('.codex')).toBe(`"C:/Program Files/nodejs/node.exe" "${slash(HOOK_SCRIPT)}"`);
     let text = out.join('\n');
     expect(text).toContain('O `node` do PATH (o que o Codex roda nos hooks, pelo PowerShell ou pelo cmd) é o Node v18.12.1');
-    expect(text).toContain('forma do PowerShell');
+    expect(text).toContain('node "<hook>"');
     expect(text).toContain('não roda no cmd');
     out = [];
     await exec('status', {}, {}, undefined, old);
@@ -432,10 +432,10 @@ describe('codex-install.ts (arquivos, HOME falso)', () => {
     expect(installed('.codex-trabalho')).toBe(winCmd);
     expect(out.join('\n')).toContain('não existe ou não respondeu e não achei um Node 22+');
 
-    // --node no Windows: a forma do PowerShell (a de antes, "<node>" "<hook>", é erro de sintaxe lá).
+    // --node no Windows: "<node>" "<hook>", sem & (o & "<node>" do PowerShell não roda no cmd).
     out = [];
     expect(await exec('install', { account: '.codex-trabalho', node: NODE_WIN }, {}, undefined, { platform: 'win32' })).toBe(0);
-    expect(installed('.codex-trabalho')).toBe(`& "C:/Program Files/nodejs/node.exe" "${slash(HOOK_SCRIPT)}"`);
+    expect(installed('.codex-trabalho')).toBe(`"C:/Program Files/nodejs/node.exe" "${slash(HOOK_SCRIPT)}"`);
     expect(out.join('\n')).toContain('--node no Windows');
   });
 
@@ -560,10 +560,9 @@ describe('codex-install.ts (arquivos, HOME falso)', () => {
     await exec('install', { port: 1 }, {}, undefined, { platform: 'win32', nodeProbe: versions({ PATH: 'v24.16.0' }) });
     const short = installed('.codex');
     expect(short).toBe(winCmd);
-    // A forma do PowerShell, com o Node deste processo (o que o install usa quando o do PATH é velho).
+    // Node do PATH velho: o comando fica "<node>" "<hook>", sem &. O PowerShell não roda um caminho entre aspas no começo, então só o `node "<hook>"` é executado aqui.
     await exec('install', { port: 1, account: '.codex-trabalho' }, {}, undefined, { platform: 'win32', nodeProbe: versions({ [process.execPath]: 'v24.16.0' }), nodeCandidates: [process.execPath] });
-    const amp = installed('.codex-trabalho');
-    expect(amp).toBe(`& "${slash(process.execPath)}" "${slash(HOOK_SCRIPT)}"`);
+    expect(installed('.codex-trabalho')).toBe(`"${slash(process.execPath)}" "${slash(HOOK_SCRIPT)}"`);
     // O Codex usa o pwsh.exe; sem ele (Windows sem PowerShell 7), o powershell.exe 5.1 se comporta igual aqui.
     const ps = findOnPath('pwsh', process.env) ?? findOnPath('powershell', process.env);
     expect(ps).toBeDefined();
@@ -571,7 +570,6 @@ describe('codex-install.ts (arquivos, HOME falso)', () => {
     const env = { PATH: process.env.PATH, PATHEXT: process.env.PATHEXT, SystemRoot: process.env.SystemRoot, HOME: home };
     const runs: Array<[string, string[], boolean]> = [
       [ps!, ['-NoProfile', '-Command', short], false],
-      [ps!, ['-NoProfile', '-Command', amp], false],
       // Sem shell configurado, o Codex roda `%COMSPEC% /C "<comando>"`.
       [process.env.ComSpec ?? 'cmd.exe', ['/C', `"${short}"`], true],
     ];
@@ -582,6 +580,6 @@ describe('codex-install.ts (arquivos, HOME falso)', () => {
       expect(r.stdout).toBe('');
       expect(Date.now() - t0).toBeLessThan(10_000);
     }
-    // Três processos (o PowerShell sobe devagar com a máquina carregada): mais que os 5 s padrão do Vitest.
+    // Dois processos (o PowerShell sobe devagar com a máquina carregada): mais que os 5 s padrão do Vitest.
   }, 60_000);
 });

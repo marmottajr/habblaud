@@ -350,7 +350,7 @@ describe('pedidos do Codex no canal paralelo (demo)', () => {
   });
 
   it('com o tempo: a sessão do Codex da abertura usa o canal paralelo (TUI com daemon); cada sessão fica num canal só', () => {
-    const sim = new DemoSimulator({ seed: 2, speed: 10, sessions: 5 }, 0);
+    const sim = new DemoSimulator({ seed: 1, speed: 10, sessions: 5 }, 0);
     const host = sim.snapshot(0).agents.find((a) => a.provider === 'codex' && a.kind === 'main')!.id;
     const modes = new Map<string, Set<string>>();
     for (let t = 0; t < 1_800_000; t += 250) {

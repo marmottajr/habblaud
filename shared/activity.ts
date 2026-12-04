@@ -41,7 +41,7 @@ export const APP_PLAN_TOOL = 'mcp__ccd_turn__update_plan';
 
 /** Texto de uma chamada de ferramenta pronto para a tela: mascarado e cortado em `n` caracteres. */
 function clean(v: unknown, n: number): string {
-  return typeof v === 'string' && v.trim() ? truncate(maskSecrets(v.slice(0, n * 4)), n) : '';
+  return typeof v === 'string' && v.trim() ? maskedCut(v, n) : '';
 }
 
 /**
