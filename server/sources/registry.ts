@@ -1,12 +1,14 @@
 // Registro de sessões ABERTAS do Claude Code: <configDir>/sessions/<pid>.json.
 // O arquivo existe enquanto o processo vive. Fora do Docker também confirmamos o PID
 // (um arquivo pode sobrar se o processo morrer sem limpar); no Docker os PIDs são do host.
+// Sessão do Claude Code do Windows vista pelo WSL (`pidDomain` "win32:..."): o PID é conferido no Windows (ver ../wsl.ts).
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentStatus } from '../../shared/types';
 import { describeWaitingFor } from '../../shared/activity';
 import { tr } from '../../shared/i18n';
 import { readProcInfo, sameProcess, type ProcInfo } from '../pty/procinfo';
+import { isWindowsPidDomain, windowsPidAlive } from '../wsl';
 
 export interface RegistryEntry {
   pid: number;
@@ -26,6 +28,8 @@ export interface RegistryEntry {
   agent?: string;
   updatedAt?: number;
   statusUpdatedAt?: number;
+  /** Onde o PID vale: "linux:...", "win32:<usuário>" (versões antigas não têm). */
+  pidDomain?: string;
 }
 
 function str(v: unknown): string | undefined {
@@ -62,6 +66,7 @@ export function parseRegistryEntry(raw: string): RegistryEntry | undefined {
     ['agent', str(j.agent)],
     ['updatedAt', num(j.updatedAt)],
     ['statusUpdatedAt', num(j.statusUpdatedAt)],
+    ['pidDomain', str(j.pidDomain)],
   ];
   for (const [k, v] of optional) if (v !== undefined) (e as unknown as Record<string, unknown>)[k] = v;
   return e;
@@ -108,6 +113,20 @@ export function pidAlive(pid: number): boolean {
   }
 }
 
+/** O processo da sessão roda no Windows e nós não (Habblaud no WSL)? Então o PID dela não é um PID daqui. */
+export function isForeignWindowsEntry(e: RegistryEntry, platform: NodeJS.Platform = process.platform): boolean {
+  return platform !== 'win32' && isWindowsPidDomain(e.pidDomain);
+}
+
+export interface RegistryReaderOptions {
+  checkPid: boolean;
+  isAlive?: (pid: number) => boolean;
+  /** PID vivo no Windows, para as sessões do Claude Code do Windows vistas pelo WSL. */
+  isWindowsAlive?: (pid: number) => boolean;
+  /** Início real do processo, para notar PID reaproveitado. Sem isAlive de teste, consulta o sistema. */
+  readProc?: (pid: number) => Promise<ProcInfo | undefined>;
+}
+
 export interface RegistryPoll {
   entries: RegistryEntry[];
   ok: boolean;
@@ -124,20 +143,18 @@ export class RegistryReader {
   private cache = new Map<string, Cached>();
   private readonly sessionsDir: string;
   private readonly isAlive: (pid: number) => boolean;
+  private readonly isWindowsAlive: (pid: number) => boolean;
   private readonly readProc?: (pid: number) => Promise<ProcInfo | undefined>;
   /** `<pid>:<início>` -> o PID ainda é o processo que gravou o registro? (false é definitivo) */
   private readonly same = new Map<string, boolean>();
 
   constructor(
     readonly configDir: string,
-    private readonly opts: {
-      checkPid: boolean;
-      isAlive?: (pid: number) => boolean;
-      readProc?: (pid: number) => Promise<ProcInfo | undefined>;
-    },
+    private readonly opts: RegistryReaderOptions,
   ) {
     this.sessionsDir = join(configDir, 'sessions');
     this.isAlive = opts.isAlive ?? pidAlive;
+    this.isWindowsAlive = opts.isWindowsAlive ?? windowsPidAlive;
     // Com isAlive de teste e sem readProc, não consulta o sistema operacional.
     this.readProc = opts.readProc ?? (opts.isAlive ? undefined : readProcInfo);
   }
@@ -146,8 +163,10 @@ export class RegistryReader {
    * O processo do registro está vivo? Um registro que sobrou de um crash ou reboot pode apontar para um PID
    * reaproveitado por outro processo: confere o início real uma vez por sessão (em segundo plano; até a resposta
    * vale o PID) e, depois que o processo morreu, o registro não volta mais.
+   * Sessão do Windows vista pelo WSL: o PID é conferido na lista do Windows, sem essa comparação de início.
    */
   private alive(e: RegistryEntry, key: string): boolean {
+    if (isForeignWindowsEntry(e)) return this.isWindowsAlive(e.pid);
     if (!this.isAlive(e.pid)) {
       this.same.set(key, false);
       return false;
