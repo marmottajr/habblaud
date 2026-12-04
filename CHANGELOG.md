@@ -83,6 +83,10 @@ do meio (0.**3**.0).
   aberto no escritório, numa rua por disco (C:, D:). Os worktrees entram no prédio do projeto, os andares crescem
   com os commits do git e cada janela acesa é uma sessão. Clicar num prédio deixa no escritório só as salas daquele
   projeto; o selo “Prédio” na barra volta a mostrar todos.
+### Corrigido
+
+- **Configurações: os botões das categorias de som (Avisos, Teclado, Elevador, Rodas) voltam a ter o texto
+  centralizado.** O texto ficava encostado à esquerda.
 
 ## [1.0.3] - 2026-10-16
 
