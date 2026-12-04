@@ -26,6 +26,8 @@ export interface UiPrefs {
   browserNotifications: boolean;
   sidebarOpen: boolean;
   feedOpen: boolean;
+  /** Lista de tarefas aberta no rodapé do terminal (recolhida, fica só a contagem e o passo atual). */
+  termTasksOpen: boolean;
   /** Contas ocultas na barra lateral (AccountInfo.id). */
   hiddenAccounts: string[];
   /** Agentes dispensados: saem do escritório desta página até a sessão fazer algo novo (ver ui/dismiss.ts). */
@@ -47,6 +49,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   browserNotifications: false,
   sidebarOpen: true,
   feedOpen: true,
+  termTasksOpen: true,
   hiddenAccounts: [],
   dismissedAgents: [],
   worldVisitNotify: true,
@@ -76,6 +79,7 @@ export function sanitizePrefs(raw: unknown): UiPrefs {
     browserNotifications: bool(o.browserNotifications, d.browserNotifications),
     sidebarOpen: bool(o.sidebarOpen, d.sidebarOpen),
     feedOpen: bool(o.feedOpen, d.feedOpen),
+    termTasksOpen: bool(o.termTasksOpen, d.termTasksOpen),
     hiddenAccounts: Array.isArray(o.hiddenAccounts) ? o.hiddenAccounts.filter((x): x is string => typeof x === 'string').slice(0, 20) : [],
     dismissedAgents: dismissals(o.dismissedAgents),
     worldVisitNotify: bool(o.worldVisitNotify, d.worldVisitNotify),
