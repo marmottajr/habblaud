@@ -152,6 +152,14 @@ do meio (0.**3**.0).
   o hook pediu (`HABBLAUD_PERMISSION_TIMEOUT`, 5 min por omissão) ou o hook ter morrido.
 - **Uma pergunta com mais partes do que o escritório mostra dizia a coisa errada.** Sugeria instalar um plugin que já
   estava instalado; agora diz «esta pergunta só se responde no terminal», com as contas das duas.
+### Corrigido
+
+- **Entregas: o cache dos arquivos deixou de expulsar tudo depois de algumas leituras.** Duas leituras do mesmo
+  arquivo ao mesmo tempo (duas abas, ou a mesma imagem em dois lugares) somavam os bytes dele duas vezes no total do
+  cache, sem devolver os da entrada substituída. O total passava do teto de 80 MB sem o cache ter 80 MB e, a partir
+  daí, cada leitura nova descartava os arquivos antigos: a mesma entrega era lida do disco (ou pedida ao auxiliar do
+  computador) outra vez a cada clique. Agora quem remove uma entrada devolve os bytes dela, e o total é sempre a soma
+  real do que está guardado.
 
 ## [1.0.3] - 2026-10-16
 
