@@ -20,6 +20,7 @@ import { homedir } from 'node:os';
 import { askRealCount, describeTool, maskSecrets, truncate } from '../../shared/activity';
 import { explainForLayperson } from '../../shared/explain';
 import type { Activity, AgentInfo, PermissionAnswer, PermissionDecision, PermissionRequestInfo, PermissionSuggestionInfo, PlainExplanation } from '../../shared/types';
+import { ANSWER_OTHER_MAX, answerSummary, ASK_TOOL, checkAnswers } from '../../shared/answers';
 import { errMsg, log } from '../log';
 import { toolView } from '../sources/terminal';
 import { codexToolView } from './codex';
