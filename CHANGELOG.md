@@ -87,6 +87,9 @@ do meio (0.**3**.0).
 
 - **Configurações: os botões das categorias de som (Avisos, Teclado, Elevador, Rodas) voltam a ter o texto
   centralizado.** O texto ficava encostado à esquerda.
+### Corrigido
+
+- **Ajuda: a seção “Controles” ocupa a largura toda.** Ficava só na coluna da esquerda, com a da direita vazia.
 
 ## [1.0.3] - 2026-10-16
 
