@@ -31,6 +31,13 @@ do meio (0.**3**.0).
 
 - **Testes: o teste do tema do uplink não depende mais da data** (o CI voltou a ficar verde). — [#264](https://github.com/marmottajr/habblaud/pull/264) (@diegotimoteo)
 - **Docker: imagem base node:24-alpine atualizada.** — [#166](https://github.com/marmottajr/habblaud/pull/166) (@dependabot)
+### Adicionado
+
+- **Habblaud como serviço de usuário no Linux e no WSL (`npm run service:install`).** O escritório sobe com a sessão, sem
+  terminal aberto. O instalador grava `~/.config/systemd/user/habblaud.service` com o `node`, a pasta e o `PATH` da
+  máquina de quem instala (sem caminhos fixos), liga o serviço e não roda o build: antes, `npm run build`. Também há
+  `service:uninstall` e `service:status`. Não mexe em unidade feita à mão sem `--force`. Para subir no boot sem login,
+  rode `loginctl enable-linger $USER`; o instalador só avisa.
 
 ## [1.0.3] - 2026-10-16
 
