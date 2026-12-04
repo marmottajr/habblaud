@@ -3,8 +3,8 @@
 // atividades (o que o personagem está fazendo) e sinais (ciclo de vida de subagentes).
 // Tipos de linha desconhecidos são ignorados; uma linha inválida nunca derruba a leitura.
 import { createReadStream } from 'node:fs';
-import type { Activity, AgentStats, TaskItem, TaskStatus } from '../../shared/types';
-import { describePrompt, describeShellJob, describeTool, maskSecrets, SPECIAL, truncate, type ActivityDescription } from '../../shared/activity';
+import type { Activity, AgentStats, PendingReply, TaskItem, TaskStatus } from '../../shared/types';
+import { APP_PLAN_TOOL, APP_WRAP_UP_TOOL, describePrompt, describeShellJob, describeTool, maskSecrets, maskedCut, SPECIAL, truncate, wrapUpReply, type ActivityDescription } from '../../shared/activity';
 import type { GitHubEvent } from '../../shared/github';
 import { detectGitHubNotification, detectGitHubResult, githubCallOf, type GitHubCall } from './github';
 import type { ShellStart } from './shells';
@@ -16,7 +16,13 @@ export type TaskOp =
   | { op: 'replace'; tasks: TaskItem[] }
   | { op: 'create'; id: string; title: string; activeForm?: string }
   | { op: 'update'; id: string; status?: TaskStatus | 'deleted'; title?: string; activeForm?: string }
-  | { op: 'rename'; from: string; to: string };
+  | { op: 'rename'; from: string; to: string }
+  /** Conclui o passo em andamento e começa o próximo pendente (`advance` do app do Claude Code). */
+  | { op: 'advance' }
+  /** Conclui e começa passos por POSIÇÃO, a partir de 1 (`done`/`start` do app do Claude Code). */
+  | { op: 'mark'; done?: number[]; start?: number }
+  /** Fecha o passo em andamento (o turno acabou e o app fecha a lista junto com a caixa de fim de turno). */
+  | { op: 'finish' };
 
 const TASK_STATUSES = new Set<string>(['pending', 'in_progress', 'completed']);
 
@@ -44,6 +50,29 @@ export function applyTaskOp(tasks: TaskItem[], op: TaskOp): TaskItem[] {
     }
     case 'rename':
       return tasks.map((t) => (t.id === op.from ? { ...t, id: op.to } : t));
+    case 'advance': {
+      const next = tasks.map((t) => ({ ...t }));
+      for (const t of next) if (t.status === 'in_progress') t.status = 'completed';
+      const pending = next.find((t) => t.status === 'pending');
+      if (pending) pending.status = 'in_progress';
+      return next;
+    }
+    case 'mark': {
+      // Aplica só o que a chamada pediu: quem começa vinha de `done` na mesma chamada (o app mantém um em andamento).
+      const next = tasks.map((t) => ({ ...t }));
+      for (const i of op.done ?? []) {
+        const t = next[i - 1];
+        if (t) t.status = 'completed';
+      }
+      if (op.start !== undefined) {
+        const t = next[op.start - 1];
+        if (t) t.status = 'in_progress';
+      }
+      return next;
+    }
+    case 'finish':
+      // Só o que estava em andamento: passo que nem começou continua pendente.
+      return tasks.map((t) => (t.status === 'in_progress' ? { ...t, status: 'completed' as TaskStatus } : t));
   }
 }
 
@@ -56,13 +85,30 @@ function todosToTasks(raw: unknown): TaskItem[] {
     const title = str(t.content) ?? str(t.subject) ?? str(t.title);
     if (!title) return;
     const status = typeof t.status === 'string' && TASK_STATUSES.has(t.status) ? (t.status as TaskStatus) : 'pending';
-    const task: TaskItem = { id: str(t.id) ?? String(i + 1), title: truncate(title, 120), status };
+    const task: TaskItem = { id: str(t.id) ?? String(i + 1), title: maskedCut(title, 120), status };
     const af = str(t.activeForm);
-    if (af) task.activeForm = truncate(af, 120);
+    if (af) task.activeForm = maskedCut(af, 120);
     out.push(task);
   });
   return out;
 }
+
+/** Posição de um passo nas chamadas do app (a partir de 1); qualquer outra coisa é ignorada. */
+function position(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= MAX_TASKS ? v : undefined;
+}
+
+function positions(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Set<number>();
+  for (const v of raw.slice(0, MAX_TASKS)) {
+    const n = position(v);
+    if (n !== undefined) out.add(n);
+  }
+  return [...out];
+}
+
+const MAX_TASKS = 64;
 
 // ------------------------------------------------------------------ estado
 
@@ -105,6 +151,11 @@ export interface ParsedActivity {
   current: boolean;
   /** Chamada de ferramenta que originou a atividade, quando houver. */
   toolUseId?: string;
+  /**
+   * Substitui a atividade de mesmo id que já esteja no escritório (sem isso, fica a primeira). Só o Codex usa: o
+   * comando em andamento (function_call ou hook) chega antes e o item concluído o descreve melhor (parsed_cmd).
+   */
+  replace?: boolean;
 }
 
 export interface TranscriptState {
@@ -118,6 +169,8 @@ export interface TranscriptState {
   /** Operações de tarefas feitas desde o início da janela lida (até o prefixo do arquivo ser mesclado). */
   taskOpsLog: TaskOp[] | null;
   sawTaskReplace: boolean;
+  /** Pergunta de fim de turno esperando resposta (APP_WRAP_UP_TOOL); some no próximo prompt. */
+  reply?: PendingReply;
   stats: AgentStats;
   costSeen: boolean;
   model?: string;
@@ -153,6 +206,24 @@ export interface TranscriptState {
   fork?: 'expect-spawn' | 'expect-result';
   /** tool_use id da chamada herdada (o mesmo do meta.json do fork): não é uma ferramenta do fork. */
   inheritedSpawn?: string;
+  /** Membro de equipe aprovou o próprio shutdown (SendMessage com shutdown_response, approve true): encerrou. */
+  shutdown?: boolean;
+}
+
+/** Mensagem do protocolo de equipe que aprova o shutdown (objeto ou JSON em texto): o membro encerra. */
+function approvesShutdown(message: unknown): boolean {
+  let m = message;
+  if (typeof m === 'string') {
+    if (!m.includes('shutdown_response')) return false;
+    try {
+      m = JSON.parse(m) as unknown;
+    } catch {
+      return false;
+    }
+  }
+  if (!m || typeof m !== 'object') return false;
+  const o = m as Record<string, unknown>;
+  return o.type === 'shutdown_response' && o.approve === true;
 }
 
 export function createTranscriptState(opts: { trackPrefix?: boolean } = {}): TranscriptState {
@@ -228,7 +299,7 @@ function textOf(content: unknown): string {
 
 function firstLine(s: string, max = 140): string | undefined {
   const line = s.split('\n').find((l) => l.trim());
-  return line ? truncate(line.replace(/<\/?[a-z_-]+>/gi, ''), max) : undefined;
+  return line ? maskedCut(line.replace(/<\/?[a-z_-]+>/gi, ''), max) : undefined;
 }
 
 /** Extrai os campos de um `<task-notification>` (resultado de tarefa em segundo plano). */
@@ -316,6 +387,19 @@ class LineParser {
     this.changed();
   }
 
+  /**
+   * Lista de tarefas do app do Claude Code (APP_PLAN_TOOL): `items` é a lista inteira, `advance` conclui o passo em
+   * andamento e começa o próximo, e `done`/`start` mexem em passos por posição. Chamada sem nada disso não muda nada.
+   */
+  private planUpdate(input: Record<string, unknown>): void {
+    if (Array.isArray(input.items)) return this.taskOp({ op: 'replace', tasks: todosToTasks(input.items) });
+    if (truthy(input.advance)) return this.taskOp({ op: 'advance' });
+    const done = positions(input.done);
+    const start = position(input.start);
+    if (!done.length && start === undefined) return;
+    this.taskOp({ op: 'mark', ...(done.length ? { done } : {}), ...(start !== undefined ? { start } : {}) });
+  }
+
   run(): void {
     const j = this.j;
     const branch = str(j.gitBranch);
@@ -338,7 +422,7 @@ class LineParser {
         return this.meta('aiTitle', j.aiTitle);
       case 'last-prompt': {
         const p = str(j.lastPrompt);
-        if (p && !p.trimStart().startsWith('<')) this.meta('lastPrompt', truncate(maskSecrets(p.slice(0, 1_000)), 200));
+        if (p && !p.trimStart().startsWith('<')) this.meta('lastPrompt', maskedCut(p, 200));
         return;
       }
       case 'permission-mode':
@@ -478,16 +562,35 @@ class LineParser {
         this.out.signals.push({ type: 'spawn', spawn });
         break;
       }
+      case 'SendMessage':
+        if (approvesShutdown(input.message)) s.shutdown = true;
+        break;
       case 'TodoWrite':
         this.taskOp({ op: 'replace', tasks: todosToTasks(input.todos) });
         break;
+      case APP_PLAN_TOOL:
+        this.planUpdate(input);
+        break;
+      case APP_WRAP_UP_TOOL: {
+        // A caixa de fim de turno do app: guarda a pergunta (com os botões) para responder pelo escritório.
+        const reply = wrapUpReply(id, input, this.at);
+        if (reply || this.s.reply) {
+          if (reply) this.s.reply = reply;
+          else delete this.s.reply;
+          this.changed();
+        }
+        // O app fecha a lista de tarefas junto com esta caixa (por isso o agente não manda um update_plan no fim):
+        // o passo em andamento terminou com o turno. Com `blocked` ele parou para esperar você, e o passo continua.
+        if (input.blocked !== true) this.taskOp({ op: 'finish' });
+        break;
+      }
       case 'TaskCreate': {
         const title = str(input.subject) ?? str(input.description);
         if (!title) break;
         const tid = `pending:${id}`;
         remember(s.pendingTaskCreates, id, tid, 64);
         const af = str(input.activeForm);
-        this.taskOp(af ? { op: 'create', id: tid, title: truncate(title, 120), activeForm: truncate(af, 120) } : { op: 'create', id: tid, title: truncate(title, 120) });
+        this.taskOp(af ? { op: 'create', id: tid, title: maskedCut(title, 120), activeForm: maskedCut(af, 120) } : { op: 'create', id: tid, title: maskedCut(title, 120) });
         break;
       }
       case 'TaskUpdate': {
@@ -497,9 +600,9 @@ class LineParser {
         const op: TaskOp = { op: 'update', id: tid };
         if (status) op.status = status;
         const title = str(input.subject);
-        if (title) op.title = truncate(title, 120);
+        if (title) op.title = maskedCut(title, 120);
         const af = str(input.activeForm);
-        if (af) op.activeForm = truncate(af, 120);
+        if (af) op.activeForm = maskedCut(af, 120);
         this.taskOp(op);
         break;
       }
@@ -579,8 +682,12 @@ class LineParser {
       prompt = `${cmd} ${args}`.trim();
     }
     this.s.ended = false;
-    this.meta('lastPrompt', truncate(maskSecrets(prompt.slice(0, 1_000)), 200));
-    this.push(describePrompt(prompt));
+    // Prompt novo: a pergunta de fim de turno anterior já foi respondida (aqui ou no Claude Code).
+    if (this.s.reply) {
+      delete this.s.reply;
+      this.changed();
+    }
+    this.meta('lastPrompt', truncate(maskSecrets(prompt.slice(0, 1_000)), 200));    this.push(describePrompt(prompt));
   }
 
   private notification(text: string, withActivity: boolean): void {
@@ -625,11 +732,13 @@ class LineParser {
     if (isSpawn) {
       const agentId = str(tur.agentId);
       const runId = str(tur.runId);
-      if (tur.status === 'async_launched' || tur.isAsync === true) {
+      // Membro de equipe (`teammate_spawned`) vive além do turno: é lançamento, não término.
+      if (tur.status === 'async_launched' || tur.status === 'teammate_spawned' || tur.isAsync === true) {
         const sig: TranscriptSignal = { type: 'launched', toolUseId: id };
         if (agentId) sig.agentId = agentId;
         if (runId) sig.runId = runId;
-        const taskId = str(tur.taskId);
+        // Membro de equipe é parado pelo nome (TaskStop {task_id: "redator"}): o nome faz as vezes do id da tarefa.
+        const taskId = str(tur.taskId) ?? (tur.status === 'teammate_spawned' ? str(tur.name) : undefined);
         if (taskId) sig.taskId = taskId;
         this.out.signals.push(sig);
       } else {
@@ -653,7 +762,9 @@ class LineParser {
     const stopped = s.stopRequests.get(id);
     if (stopped !== undefined) {
       s.stopRequests.delete(id);
-      if (!isError) this.out.signals.push({ type: 'stopped', taskId: stopped });
+      // Membro de equipe também pode vir como teammate_id ("redator@session-x"): vale o nome (o que vem antes do "@").
+      const taskId = tur.task_type === 'in_process_teammate' ? stopped.replace(/@.*$/, '') : stopped;
+      if (!isError) this.out.signals.push({ type: 'stopped', taskId });
     }
 
     // Bash/Monitor: em segundo plano o resultado traz o id da tarefa; em primeiro plano, é o fim do comando.
@@ -687,6 +798,9 @@ class LineParser {
         return;
       }
       case 'compact_boundary':
+        // Fora do push: ele sai cedo sem activities, e o prefixo dos subagentes também conta.
+        this.s.stats.compactions = (this.s.stats.compactions ?? 0) + 1;
+        this.changed();
         this.push(SPECIAL.compact());
         return;
       case 'api_error':
@@ -729,7 +843,7 @@ export function parseLine(state: TranscriptState, raw: string, ctx: ParseContext
 /** Título exibido: custom-title > agent-name > ai-title > último prompt (truncado). */
 export function titleOf(state: TranscriptState): string | undefined {
   const t = state.customTitle ?? state.agentName ?? state.aiTitle ?? state.lastPrompt;
-  return t ? truncate(t, 90) : undefined;
+  return t ? maskedCut(t, 90) : undefined;
 }
 
 // ------------------------------------------------------------------ prefixo do arquivo
@@ -750,6 +864,8 @@ const PREFIX_MARKERS = [
   // Shells em segundo plano: lançamento e término (para saber quais ainda rodam).
   '"backgroundTaskId"',
   '<task-notification>',
+  // Fronteira de compactação: conta no número da gaveta, mesmo na leitura sem atividades.
+  '"subtype":"compact_boundary"',
 ];
 
 function prefixRelevant(state: TranscriptState, line: string): boolean {
@@ -838,6 +954,7 @@ export function mergePrefix(state: TranscriptState, prefix: TranscriptState): vo
   state.stats.tokensIn += prefix.stats.tokensIn;
   state.stats.tokensOut += prefix.stats.tokensOut;
   state.stats.subagents += prefix.stats.subagents;
+  if (prefix.stats.compactions) state.stats.compactions = (state.stats.compactions ?? 0) + prefix.stats.compactions;
   if (!state.costSeen && prefix.costSeen) {
     state.costSeen = true;
     if (prefix.stats.costUSD !== undefined) state.stats.costUSD = prefix.stats.costUSD;

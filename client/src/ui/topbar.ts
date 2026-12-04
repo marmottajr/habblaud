@@ -6,7 +6,7 @@ import { h, iconButton, setAttr, setHidden, setText, setTitle, setVariant } from
 import { formatDuration, formatInt } from './format';
 import { FALLBACK_MARK, ICONS } from './icons';
 import { computeCounters, shellLine, shellWaitIn, shellWaitingAgents, waitingAgents, type Counters } from './model';
-import { TIMELAPSE_ICONS } from './timelapse';
+import { TIMELAPSE_ICONS } from './timelapse-icons';
 import { focusPermission, nextPermissionAgent, permissionAgents } from './permission';
 import { UsageCards } from './usage';
 import { VersionChip } from './version';
@@ -61,6 +61,8 @@ export class TopBar implements UiComponent {
     logo.addEventListener('error', () => {
       mark.innerHTML = FALLBACK_MARK;
     });
+    // Logo customizada (maior que o 4x da marca em pixels): desenho liso, sem serrilhar.
+    logo.addEventListener('load', () => logo.classList.toggle('is-smooth', logo.naturalWidth > 128));
     mark.append(logo);
 
     this.pillText = h('span', { class: 'ui-pill__text' });

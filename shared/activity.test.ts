@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  APP_PLAN_TOOL,
+  APP_WRAP_UP_TOOL,
+  askRealCount,
+  codexApprovalReason,
   describeCommand,
   describePrompt,
   describeShellJob,
@@ -7,9 +11,11 @@ import {
   describeWaitingFor,
   looksPortuguese,
   maskSecrets,
+  MAX_QUESTIONS,
   shellWords,
   SPECIAL,
   splitShell,
+  wrapUpReply,
 } from './activity';
 
 describe('describeCommand', () => {
@@ -104,6 +110,57 @@ describe('segredos mascarados', () => {
     expect(describePrompt('usa a chave sk-proj-0123456789abcdef pra testar').detail).toBe('usa a chave sk-*** pra testar');
   });
 
+  it('mascara antes de cortar: um token partido no corte não vaza o começo', () => {
+    const tok = 'ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345';
+    const cases: Array<[ReturnType<typeof describeTool> | { label: string }, string]> = [
+      [describeTool('Grep', { pattern: `senha ${tok}` }), 'Buscando “senha gh*_***”'],
+      [describeTool('Glob', { pattern: `src/arquivos/${tok}` }), 'Procurando src/arquivos/gh*_***'],
+      [describeTool('WebSearch', { query: `erro com ${tok} no CI` }), 'Pesquisando “erro com gh*_*** no CI”'],
+      [describeTool('WebFetch', { url: `nao-e-url ${tok}` }), 'Lendo nao-e-url gh*_***'],
+      [describePrompt(`usa a chave ${tok} agora`), 'Nova tarefa: “usa a chave gh*_*** agora”'],
+      [describeCommand(`rg "senha ${tok}"`), 'Buscando “senha gh*_***”'],
+      [describeCommand(`curl http://localhost:3000/api/${tok}`), 'Testando a API local (:3000/api/gh*_***)'],
+      [describeShellJob('Monitor', { ws: { url: `sem-esquema ${tok}` } }), 'Escutando sem-esquema gh*_***'],
+    ];
+    for (const [d, text] of cases) {
+      expect('label' in d ? d.label : d.text).toBe(text);
+      expect(JSON.stringify(d)).not.toContain('ABCDEFG');
+    }
+  });
+
+  it('mascara antes de cortar mesmo com brancos de sobra antes do segredo (o recorte prévio não parte o token)', () => {
+    const tok = `ghp_${'A'.repeat(36)}`;
+    const results = [
+      describePrompt(`Chave:${' '.repeat(220)}${tok}`),
+      describePrompt(`${' '.repeat(215)}DB_PASSWORD="hunter2hunter2hunter2"`),
+      describeCommand(`echo inicio${' '.repeat(1180)}${tok}`),
+      describeShellJob('Bash', { command: `echo${' '.repeat(1190)} ${tok}`, description: `${' '.repeat(370)}${tok}` }),
+      describeTool('AskUserQuestion', { questions: [{ question: `${' '.repeat(1190)}${tok}`, options: [{ label: 'Sim' }] }] }),
+      // A heurística do comando lê só os primeiros 8000 caracteres: o token que cruza esse ponto não pode aparecer partido.
+      describeCommand(`# ${'x'.repeat(7977)}\ngrep -r ${tok}`),
+    ];
+    for (const d of results) {
+      expect(JSON.stringify(d)).not.toContain('ghp_A');
+      expect(JSON.stringify(d)).not.toContain('hunter2');
+    }
+  });
+
+  it('texto longo sem branco (a.b.c…, x-y-z…) não trava: os padrões da máscara não voltam atrás a cada posição', () => {
+    // Antes da correção, cerca de 400 ms por chamada (quadrático); agora, cerca de 20 ms. O teto é folgado para CI lento.
+    for (const unit of ['a.', 'x-', 'a.b-', '_key', 'ghp_']) {
+      const command = unit.repeat(Math.ceil(16_000 / unit.length)).slice(0, 16_000);
+      const t0 = performance.now();
+      describeTool('Bash', { command });
+      expect(performance.now() - t0).toBeLessThan(200);
+    }
+  });
+
+  it('nome sensível mais longo que o teto do prefixo também tem o valor mascarado', () => {
+    const name = `${'A'.repeat(200)}_TOKEN`;
+    expect(maskSecrets(`${name}=valor123`)).toBe(`${name}=***`);
+    expect(maskSecrets(`export x.${'b'.repeat(150)}_secret: "s3nh4"`)).toBe(`export x.${'b'.repeat(150)}_secret: "***"`);
+  });
+
   it('webhooks e tokens npm_/hf_ (o segredo some, o host fica)', () => {
     // Montado em partes: o URL inteiro no fonte dispara o push protection do GitHub.
     const slack = ['https://hooks.slack.com/services', 'T00000000', 'B00000000', 'X'.repeat(24)].join('/');
@@ -143,12 +200,54 @@ describe('atividades', () => {
     }).detail).toBe('1/3 concluídas');
   });
 
+  it('update_plan do app descreve como a lista de tarefas (sem items, fica sem o detalhe)', () => {
+    expect(describeTool(APP_PLAN_TOOL, { items: [{ content: 'Ler', status: 'completed' }, { content: 'Corrigir', status: 'in_progress' }] })).toEqual({
+      kind: 'plan',
+      icon: '🗒️',
+      text: 'Atualizando a lista de tarefas',
+      detail: '1/2 concluídas',
+    });
+    expect(describeTool(APP_PLAN_TOOL, { advance: true })).toEqual({ kind: 'plan', icon: '🗒️', text: 'Atualizando a lista de tarefas' });
+  });
+
+  it('wrap_up vira pergunta com os botões (texto da ação ou o rótulo); ação do app fica sem texto', () => {
+    const input = {
+      recap: 'Testes passando, nada commitado.',
+      ask: 'Commito essa mudança?',
+      actions: [{ label: 'Commita', message: 'Pode commitar.' }, { label: 'Agora não' }, { action: 'create_pr', label: 'Abrir PR' }],
+      blocked: true,
+    };
+    expect(wrapUpReply('tu1', input, 50)).toEqual({
+      id: 'tu1',
+      ask: 'Commito essa mudança?',
+      recap: 'Testes passando, nada commitado.',
+      options: [{ label: 'Commita', message: 'Pode commitar.' }, { label: 'Agora não', message: 'Agora não' }, { label: 'Abrir PR', appAction: 'create_pr' }],
+      at: 50,
+      blocked: true,
+    });
+    expect(describeTool(APP_WRAP_UP_TOOL, input)).toEqual({ kind: 'ask', icon: '❓', text: 'Fazendo uma pergunta a você', detail: 'Commito essa mudança?' });
+  });
+
+  it('wrap_up só com o resumo (ou sem botão) não vira pergunta', () => {
+    expect(wrapUpReply('tu1', { recap: 'Tudo pronto.' }, 50)).toBeUndefined();
+    expect(wrapUpReply('tu1', { ask: 'E agora?', actions: [null, 42, {}] }, 50)).toBeUndefined();
+    expect(wrapUpReply('tu1', 'nem é objeto', 50)).toBeUndefined();
+    expect(describeTool(APP_WRAP_UP_TOOL, { recap: 'Tudo pronto.' })).toEqual({ kind: 'communicate', icon: '🧾', text: 'Resumindo o que fez', detail: 'Tudo pronto.' });
+  });
+
   it('ferramentas e especiais em PT-BR', () => {
     expect(describeTool('Agent', { description: 'Revisar código', subagent_type: 'Explore' })).toMatchObject({ kind: 'delegate', text: 'Delegando: Revisar código' });
     expect(SPECIAL.rejected('Write').text).toBe('Você recusou: Write');
     expect(SPECIAL.cleared().kind).toBe('compact');
     expect(describeWaitingFor('worker request')).toBe('aprovar o pedido de um worker');
     expect(describeWaitingFor(undefined)).toBe('responder no terminal');
+  });
+
+  it('motivo da espera por um pedido do Codex, pelo tipo: comando, edição ou o genérico (rede e o resto)', () => {
+    expect(['Bash', 'exec_command', 'shell', 'local_shell'].map((t) => codexApprovalReason(t))).toEqual(Array(4).fill('aprovar um comando'));
+    expect(codexApprovalReason('apply_patch')).toBe('aprovar uma edição');
+    expect(codexApprovalReason('Bash', true)).toBe('aprovar uma permissão');
+    expect(['request_permissions', 'mcp__github__create_issue', 'write_stdin'].map((t) => codexApprovalReason(t))).toEqual(Array(3).fill('aprovar uma permissão'));
   });
 });
 
@@ -231,5 +330,47 @@ describe('AskUserQuestion no escritório', () => {
 
   it('sem perguntas válidas, não cria o campo', () => {
     expect(describeTool('AskUserQuestion', {}).questions).toBeUndefined();
+  });
+});
+
+describe('AskUserQuestion: perguntas que o escritório não mostra', () => {
+  const q = (i: number) => ({ question: `Pergunta ${i}?`, options: [{ label: 'Sim' }, { label: 'Não' }] });
+
+  it('até MAX_QUESTIONS não esconde nada', () => {
+    for (let n = 1; n <= MAX_QUESTIONS; n++) {
+      const d = describeTool('AskUserQuestion', { questions: Array.from({ length: n }, (_, i) => q(i)) });
+      expect(d.questions).toHaveLength(n);
+      expect(d.questionsHidden).toBeUndefined();
+    }
+  });
+
+  it('acima disso diz quantas ficaram de fora, em vez de calar', () => {
+    const d = describeTool('AskUserQuestion', { questions: Array.from({ length: 6 }, (_, i) => q(i)) });
+    expect(d.questions).toHaveLength(MAX_QUESTIONS);
+    expect(d.questionsHidden).toBe(2);
+  });
+
+  it('entradas sem texto não contam como escondidas (o escritório e o registry contam igual)', () => {
+    const d = describeTool('AskUserQuestion', { questions: [q(0), 'lixo', { question: '   ' }, q(1)] });
+    expect(d.questions).toHaveLength(2);
+    expect(d.questionsHidden).toBeUndefined();
+  });
+
+  it('askRealCount conta o que tem texto, e é a contagem que o registry compara', () => {
+    expect(askRealCount([q(0), 'lixo', { question: '' }, q(1)])).toBe(2);
+    expect(askRealCount([])).toBe(0);
+    expect(askRealCount(undefined)).toBe(0);
+    expect(askRealCount(Array.from({ length: 9 }, (_, i) => q(i)))).toBe(9);
+  });
+});
+
+describe('AskUserQuestion: o caso em que nada é mostrado', () => {
+  it('quatro entradas inválidas antes da única pergunta de verdade: nada mostrado, uma escondida', () => {
+    // O corte do `askQuestions` é no original (as posições contam), logo os quatro primeiros levam o lugar todo.
+    const d = describeTool('AskUserQuestion', { questions: ['a', 'b', 'c', 'd', { question: 'Qual?', options: [{ label: 'Sim' }] }] });
+    expect(d.questions).toBeUndefined();
+    expect(d.questionsHidden).toBe(1);
+    // A página não mostra a frase neste estado: sem perguntas à vista, «são 1 perguntas e o escritório mostra 0» era
+    // falso de forma e inútil de conteúdo. A condição vive em ui/drawer.ts.
   });
 });

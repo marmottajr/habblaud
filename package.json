@@ -1,6 +1,6 @@
 {
   "name": "habblaud",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "description": "Escritório virtual animado que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo.",
   "license": "MIT",
@@ -14,9 +14,9 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "dev": "tsx watch --clear-screen=false --exclude './client/**' server/index.ts --dev",
+    "dev": "tsx watch --clear-screen=false --exclude \"./client/**\" server/index.ts --dev",
     "dev:client": "vite --config vite.config.ts",
-    "demo": "HABBLAUD_DEMO=1 npm run dev",
+    "demo": "npm run dev -- --demo",
     "demo:timeline": "tsx scripts/demo-timeline.ts",
     "shots:world": "node scripts/world-shots.mjs",
     "build": "npm run build:client && npm run build:server",
@@ -42,21 +42,24 @@
     "codex:uninstall": "tsx scripts/codex-install.ts uninstall",
     "codex:status": "tsx scripts/codex-install.ts status",
     "codex:bridge": "tsx scripts/codex-bridge.ts",
+    "service:install": "tsx scripts/service-install.ts install",
+    "service:uninstall": "tsx scripts/service-install.ts uninstall",
+    "service:status": "tsx scripts/service-install.ts status",
     "remote:setup": "tsx scripts/remote-setup.ts",
     "remote:mdns": "tsx scripts/remote-mdns.ts",
     "release": "tsx scripts/release.ts"
   },
   "devDependencies": {
     "@fontsource/pixelify-sans": "^5.3.0",
-    "@types/node": "^22.20.5",
+    "@types/node": "^22.20.7",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "esbuild": "^0.28.2",
-    "playwright-core": "^1.64.0",
+    "playwright-core": "^1.65.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vite": "^8.3.4",
-    "vitest": "^5.0.3"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   },
   "optionalDependencies": {
     "@xterm/addon-serialize": "^0.14.0",

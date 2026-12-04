@@ -5,13 +5,17 @@
 // Também mostra as sessões do histórico (ui/history.ts), pelo mesmo protocolo em
 // GET /api/sessions/:conta/:sessionId/terminal: o cabeçalho traz projeto, título e data, e o rodapé, "Sessão encerrada às …".
 // Busca (Ctrl/⌘+F ou a lupa), filtro e o botão de copiar de cada entrada vêm de ui/termtools.ts.
+// Entre a linha de estado e a caixa de mensagem ficam a lista de tarefas do agente (AgentInfo.tasks, a mesma da
+// gaveta), recolhível e lembrada em prefs.termTasksOpen, e a pergunta de fim de turno com os botões de resposta
+// (ui/reply.ts). No histórico e sem tarefas a lista não aparece; a pergunta também não.
 // O modelo (deduplicação, junção ferramenta -> resultado, limite de entradas, prévias recolhidas e rodapé) é puro e
 // testado em ui/terminal.test.ts; a montagem usa só textContent (o markdown das respostas vem de ui/markdown.ts).
 // Sessão do Codex: selo "Codex" no cabeçalho e um spinner neutro no rodapé (o ✻ é do Claude Code).
-import type { AgentInfo, Provider, RecentSession, TerminalEntry, TerminalInit } from '../../../shared/types';
+import type { AgentInfo, Provider, RecentSession, TaskItem, TerminalEntry, TerminalInit } from '../../../shared/types';
 import { MessageComposer } from './composer';
+import { ReplyCard } from './reply';
 import type { UiComponent, UiContext } from './context';
-import { copyText, h, iconButton, prefersReducedMotion, setAttr, setHidden, setText, setTitle, setVariant } from './dom';
+import { copyText, h, iconButton, KeyedList, prefersReducedMotion, setAttr, setHidden, setText, setTitle, setVariant } from './dom';
 import { calendarDayDiff, formatClock, formatDateTime, formatDuration, formatElapsed, relativeTime } from './format';
 import { ICONS } from './icons';
 import { maximizeButton, Movable } from './movable';
@@ -19,8 +23,10 @@ import type { PtyControl } from './pty';
 import { TermActions } from './termactions';
 import { TermTabs } from './termtabs';
 import { renderMarkdown } from './markdown';
-import { roleLabel, shellWaitIn } from './model';
+import { roleLabel, shellWaitIn, taskProgress } from './model';
 import { providerOf } from './provider';
+import { favorites } from './favorites';
+import { createFavStar, favoriteSessionOf, updateFavStar } from './favstar';
 import {
   clearHits,
   copyTextOf,
@@ -35,15 +41,27 @@ import {
   TERMINAL_FILTERS,
   type TerminalFilter,
 } from './termtools';
-import { createAccountChip, createProviderTag, updateAccountChip, updateProviderTag } from './widgets';
+import {
+  createAccountChip,
+  createProgress,
+  createProviderTag,
+  createTaskItem,
+  updateAccountChip,
+  updateProgress,
+  updateProviderTag,
+  updateTaskItem,
+} from './widgets';
 import { intlLocale, tr } from '../../../shared/i18n';
 
 /** Máximo de itens no DOM: os mais antigos saem primeiro. */
 export const TERMINAL_DOM_LIMIT = 1500;
-/** Linhas do resultado visíveis antes do "… +N linhas". */
+/** Linhas do resultado com erro visíveis antes do "… +N linhas". */
 export const RESULT_PREVIEW_LINES = 6;
-/** Entrada de ferramenta (comando, diff, JSON) longa: recolhida nas primeiras linhas. */
-export const INPUT_PREVIEW_LINES = 10;
+/** Resultado sem erro: recolhido por inteiro (só o "… +N linhas"), para a conversa caber na tela. */
+export const OK_RESULT_PREVIEW_LINES = 0;
+/** Entrada de ferramenta (comando, diff, JSON): sempre recolhida; o título já mostra o começo. */
+const INPUT_PREVIEW_LINES = 0;
+const INPUT_PREVIEW_CHARS = 0;
 /** Prompt do usuário muito longo (texto colado): recolhido. */
 export const PROMPT_PREVIEW_LINES = 24;
 
@@ -274,9 +292,10 @@ export interface PreviewSplit {
 
 /**
  * Prévia recolhida de um texto longo: as primeiras `maxLines` linhas (e no máximo `maxChars` caracteres).
- * Só recolhe se sobrarem ao menos 3 linhas (esconder 1 ou 2 linhas atrás de um clique não compensa).
+ * Só recolhe se sobrarem ao menos 3 linhas (esconder 1 ou 2 linhas atrás de um clique não compensa); com `maxLines`
+ * 0, até 2 linhas curtas continuam à vista.
  */
-export function splitPreview(raw: string, maxLines: number, maxChars = maxLines * 200): PreviewSplit {
+export function splitPreview(raw: string, maxLines: number, maxChars = Math.max(maxLines, 2) * 200): PreviewSplit {
   const text = raw.replace(/\s+$/, '');
   const lines = text === '' ? [] : text.split('\n');
   const total = lines.length;
@@ -355,6 +374,18 @@ export interface TerminalFooter {
   since?: number;
 }
 
+/**
+ * Passo que a lista de tarefas recolhida mostra ao lado da contagem: o que está em andamento (na forma do gerúndio,
+ * quando vier) ou, se nenhum estiver, o próximo pendente. Lista inteira concluída: diz isso; lista vazia: ''.
+ */
+export function currentTaskText(tasks: readonly TaskItem[]): string {
+  const doing = tasks.find((t) => t.status === 'in_progress');
+  if (doing) return doing.activeForm?.trim() || doing.title;
+  const next = tasks.find((t) => t.status === 'pending');
+  if (next) return next.title;
+  return tasks.length ? tr('Tudo concluído') : '';
+}
+
 /** Linha de estado do rodapé, imitando o Claude Code, a partir do agente vivo no snapshot. */
 export function terminalFooter(agent: AgentInfo | undefined, agents: readonly AgentInfo[], now: number): TerminalFooter {
   if (!agent || agent.status === 'offline') return { kind: 'ended', text: tr('Sessão encerrada') };
@@ -425,8 +456,8 @@ function revealWithin(el: Element, stop: Element): void {
  * Bloco de texto que recolhe quando é longo, com "… +N linhas" para expandir (e "recolher" depois). O texto inteiro
  * fica no DOM (o resto escondido), para a busca achar e destacar o que está recolhido.
  */
-function collapsible(raw: string, maxLines: number, cls: string, fill: Fill = fillPlain): HTMLElement {
-  const p = splitPreview(raw, maxLines);
+function collapsible(raw: string, maxLines: number, cls: string, fill: Fill = fillPlain, maxChars?: number): HTMLElement {
+  const p = splitPreview(raw, maxLines, maxChars);
   const body = h('div', { class: 'ui-term__pre' });
   const box = h('div', { class: cls }, body);
   if (!p.collapsed) {
@@ -445,6 +476,8 @@ function collapsible(raw: string, maxLines: number, cls: string, fill: Fill = fi
   const more = h('button', { class: 'ui-term__more', type: 'button', attrs: { 'aria-expanded': 'false' } });
   const set = (v: boolean) => {
     open = v;
+    // Nada à vista enquanto recolhido: sem a moldura, só o "… +N linhas".
+    box.classList.toggle('is-shut', !open && p.headEnd === 0);
     rest.hidden = !open;
     if (dots) dots.hidden = open;
     setText(more, open ? tr('recolher') : moreLabel(p.hiddenLines));
@@ -488,7 +521,7 @@ function row(kind: string, at: number, now: number, ...children: (Node | null)[]
 function resultBlock(r: ResultEntry, copy: Copier): HTMLElement {
   const out = h('div', { class: 'ui-term__out' });
   const text = r.text.replace(/\s+$/, '');
-  if (text) out.append(collapsible(text, RESULT_PREVIEW_LINES, 'ui-term__res-text'));
+  if (text) out.append(collapsible(text, r.error ? RESULT_PREVIEW_LINES : OK_RESULT_PREVIEW_LINES, 'ui-term__res-text'));
   else out.append(h('span', { class: 'ui-term__empty', text: r.error ? tr('(erro sem mensagem)') : tr('(sem saída)'), attrs: { 'data-chrome': '' } }));
   if (r.truncated) out.append(h('span', { class: 'ui-term__cut', text: tr('(resultado cortado)'), attrs: { 'data-chrome': '' } }));
   const el = h('div', { class: `ui-term__result${r.error ? ' is-error' : ''}` }, h('span', { class: 'ui-term__elbow', text: '⎿', attrs: { 'aria-hidden': 'true' } }), out);
@@ -500,13 +533,13 @@ function toolInput(t: ToolEntry): HTMLElement | null {
   if (!showToolInput(t)) return null;
   const kind = t.inputKind ?? 'text';
   const input = t.input!.replace(/\s+$/, '');
-  if (kind === 'diff') return collapsible(input, INPUT_PREVIEW_LINES, 'ui-term__in ui-term__in--diff', fillDiff);
+  if (kind === 'diff') return collapsible(input, INPUT_PREVIEW_LINES, 'ui-term__in ui-term__in--diff', fillDiff, INPUT_PREVIEW_CHARS);
   if (kind === 'command') {
-    const box = collapsible(input, INPUT_PREVIEW_LINES, 'ui-term__in ui-term__in--command');
+    const box = collapsible(input, INPUT_PREVIEW_LINES, 'ui-term__in ui-term__in--command', fillPlain, INPUT_PREVIEW_CHARS);
     box.prepend(h('span', { class: 'ui-term__dollar', text: '$', attrs: { 'aria-hidden': 'true' } }));
     return box;
   }
-  return collapsible(input, INPUT_PREVIEW_LINES, `ui-term__in ui-term__in--${kind === 'json' ? 'json' : 'text'}`);
+  return collapsible(input, INPUT_PREVIEW_LINES, `ui-term__in ui-term__in--${kind === 'json' ? 'json' : 'text'}`, fillPlain, INPUT_PREVIEW_CHARS);
 }
 
 interface ToolRefs {
@@ -595,6 +628,8 @@ export class TerminalPanel implements UiComponent, TerminalControl {
   private last: AgentInfo | null = null;
   private source: EventSource | null = null;
   private opener: HTMLElement | null = null;
+  /** Avisado quando o painel aparece (a janela do terminal interativo fecha: as duas se revezam no mesmo lugar). */
+  onShow: (() => void) | null = null;
   private conn: ConnState = 'connecting';
   /** Já recebeu um `init` desta conexão (ou de uma anterior, no mesmo agente). */
   private loaded = false;
@@ -636,6 +671,8 @@ export class TerminalPanel implements UiComponent, TerminalControl {
   private roomEl: HTMLElement;
   private reconnEl: HTMLElement;
   private findBtn: HTMLButtonElement;
+  /** Estrela: favorita a sessão aberta (a do histórico ou a do agente), a mesma lista do Histórico. */
+  private favStar = createFavStar('ui-icon-btn--sm');
   private alertEl: HTMLElement;
   private alertText: HTMLElement;
   private searchBox: HTMLElement;
@@ -650,12 +687,20 @@ export class TerminalPanel implements UiComponent, TerminalControl {
   private glyph: HTMLElement;
   private statusText: HTMLElement;
   private statusTime: HTMLElement;
+  /** Lista de tarefas do rodapé (aberta/recolhida pelo <details>). */
+  private tasksEl: HTMLDetailsElement;
+  private tasksCount: HTMLElement;
+  private tasksNow: HTMLElement;
+  private tasksBar: HTMLElement;
+  private tasks: KeyedList<TaskItem>;
   /** "Assumir daqui" e "Encerrar" (terminal interativo ligado) e as abas dos agentes do projeto. */
   private actions: TermActions | null;
   private tabs: TermTabs;
   private movable: Movable;
   /** Caixa de mensagem do rodapé (só a sessão ao vivo de um agente principal). */
   private composer: MessageComposer;
+  /** Pergunta de fim de turno com os botões de resposta (ui/reply.ts), logo acima da caixa. */
+  private reply: ReplyCard;
 
   constructor(
     private ctx: UiContext,
@@ -678,6 +723,7 @@ export class TerminalPanel implements UiComponent, TerminalControl {
     this.findBtn = iconButton(ICONS.search, tr('Buscar na conversa ({0})', [findKey]), () => this.toggleSearch(), 'ui-icon-btn--sm ui-term__find');
     setAttr(this.findBtn, 'aria-expanded', 'false');
     const close = iconButton(ICONS.close, tr('Fechar terminal (Esc)'), () => this.close(), 'ui-icon-btn--sm ui-term__close');
+    favorites.subscribe(() => this.render());
     const bar = h(
       'div',
       { class: 'ui-term__bar' },
@@ -686,10 +732,13 @@ export class TerminalPanel implements UiComponent, TerminalControl {
       h('div', { class: 'ui-term__who' }, this.accEl, this.nameEl, this.provEl, this.roleEl, this.roomEl),
       this.reconnEl,
       this.findBtn,
+      this.favStar,
       ...(this.actions ? [this.actions.el] : []),
-      maximizeButton(() => this.movable),
+      maximizeButton(() => this.movable, () => this.focusPrompt()),
       close,
     );
+    // Duplo clique na barra também maximiza/restaura (movable.ts): o foco volta à caixa de mensagem.
+    bar.addEventListener('dblclick', () => this.focusPrompt());
 
     // Barra de ferramentas: filtro (segmentado) e a busca, que aparece com Ctrl/⌘+F ou a lupa.
     const filters = h('div', { class: 'ui-seg ui-term__filter', role: 'radiogroup', attrs: { 'aria-label': tr('Filtrar a conversa') } });
@@ -745,8 +794,24 @@ export class TerminalPanel implements UiComponent, TerminalControl {
     this.statusText = h('span', { class: 'ui-term__status-text' });
     this.statusTime = h('span', { class: 'ui-term__status-time' });
     this.status = h('p', { class: 'ui-term__status' }, this.glyph, this.statusText, this.statusTime);
+    this.tasksCount = h('span', { class: 'ui-term__tasks-count' });
+    this.tasksBar = createProgress(tr('Progresso das tarefas'));
+    this.tasksNow = h('span', { class: 'ui-term__tasks-now' });
+    const tasksList = h('ul', { class: 'ui-tasks ui-term__tasks-list' });
+    this.tasks = new KeyedList<TaskItem>(tasksList, { key: (t) => t.id, create: createTaskItem, update: (li, x) => updateTaskItem(li, x) });
+    this.tasksEl = h(
+      'details',
+      { class: 'ui-term__tasks', hidden: true },
+      h('summary', { class: 'ui-term__tasks-head' }, h('span', { class: 'ui-term__tasks-label', text: tr('Tarefas') }), this.tasksCount, this.tasksBar, this.tasksNow),
+      tasksList,
+    );
+    this.tasksEl.open = ctx.prefs.termTasksOpen;
+    this.tasksEl.addEventListener('toggle', () => {
+      if (this.tasksEl.open !== this.ctx.prefs.termTasksOpen) this.ctx.updatePrefs({ termTasksOpen: this.tasksEl.open });
+    });
     // Esc na caixa devolve o foco à conversa (o próximo fecha o terminal).
     this.composer = new MessageComposer(ctx, 'terminal', { onEscape: () => this.focusLog() });
+    this.reply = new ReplyCard(() => ctx.invalidate(), this.composer, 'terminal');
 
     this.el = h(
       'section',
@@ -755,7 +820,7 @@ export class TerminalPanel implements UiComponent, TerminalControl {
       this.tabs.el,
       tools,
       h('div', { class: 'ui-term__body' }, this.alertEl, this.scroll, this.newBtn),
-      h('div', { class: 'ui-term__foot' }, this.status, this.composer.el),
+      h('div', { class: 'ui-term__foot' }, this.status, this.tasksEl, this.reply.el, this.composer.el),
     );
     this.el.addEventListener('keydown', (e) => this.onKey(e));
     // Arrastar pela barra solta a janela (ui/movable.ts).
@@ -821,16 +886,20 @@ export class TerminalPanel implements UiComponent, TerminalControl {
     this.actions?.render(live);
     this.tabs.render(live ? live.id : null);
     this.renderFooter();
+    this.renderTasks(live);
     this.renderState();
     // Mensagens só para a sessão ao vivo (no histórico, a caixa diz que a sessão foi encerrada).
     this.composer.render(this.session ? undefined : this.ctx.agent(this.id), this.id);
+    updateFavStar(this.favStar, this.session ?? (this.last ? favoriteSessionOf(this.ctx, this.last) : null));
+    // Depois da caixa: os botões só valem quando ela está pronta para mandar.
+    this.reply.render(live ?? undefined);
   }
 
   /** Abre o painel numa conversa nova (agente ou sessão do histórico); a mesma conversa só recebe o foco. */
   private start(id: string, session: RecentSession | null, opener: HTMLElement | null): void {
     if (opener && !this.el.contains(opener)) this.opener = opener;
     if (this.id === id) {
-      this.focusLog();
+      this.focusPrompt();
       return;
     }
     // Um terminal por vez: abrir outro substitui o atual (a busca e o filtro continuam valendo).
@@ -846,10 +915,11 @@ export class TerminalPanel implements UiComponent, TerminalControl {
     this.lastEntryAt = 0;
     if (this.el.hidden) this.movable.restore();
     this.el.hidden = false;
+    this.onShow?.();
     this.el.classList.toggle('is-session', !!session);
     this.connect();
     this.render();
-    this.focusLog();
+    this.focusPrompt();
     this.ctx.invalidate();
   }
 
@@ -1331,6 +1401,13 @@ export class TerminalPanel implements UiComponent, TerminalControl {
     this.scroll.focus({ preventScroll: true });
   }
 
+  /** Ao abrir: a caixa de mensagem, se dá para escrever nela; senão, a conversa (sessão encerrada, sem extensão). */
+  private focusPrompt(): void {
+    const ta = this.composer.el.querySelector('textarea');
+    if (ta && !ta.disabled && ta.offsetParent) ta.focus({ preventScroll: true });
+    else this.focusLog();
+  }
+
   // ---------------------------------------------------------------- estado e rodapé
 
   private renderState(): void {
@@ -1349,6 +1426,25 @@ export class TerminalPanel implements UiComponent, TerminalControl {
   private renderNewButton(): void {
     setHidden(this.newBtn, this.follow || this.visibleRows === 0);
     setText(this.newBtn, this.unread > 0 ? tr('↓ Novas mensagens') : tr('↓ Ir para o fim'));
+  }
+
+  /** Lista de tarefas do rodapé: só a da sessão ao vivo (o histórico não traz tarefas). */
+  private renderTasks(agent: AgentInfo | null): void {
+    const tasks = agent?.tasks ?? [];
+    setHidden(this.tasksEl, tasks.length === 0);
+    if (!tasks.length) {
+      this.tasks.clear();
+      return;
+    }
+    if (this.tasksEl.open !== this.ctx.prefs.termTasksOpen) this.tasksEl.open = this.ctx.prefs.termTasksOpen;
+    const p = taskProgress(tasks);
+    setText(this.tasksCount, `${p.completed}/${p.total}`);
+    setTitle(this.tasksEl, tr('{0} de {1} tarefas concluídas', [p.completed, p.total]));
+    updateProgress(this.tasksBar, p.completed, p.total, p.inProgress);
+    const current = currentTaskText(tasks);
+    setText(this.tasksNow, current);
+    setHidden(this.tasksNow, !current);
+    this.tasks.sync(tasks);
   }
 
   private renderFooter(): void {

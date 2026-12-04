@@ -9,11 +9,11 @@
 // - um prompt digitado com o agente ocupado chega como attachment `queued_command` (commandMode
 //   'prompt'), não como linha user; notificações de tarefas em segundo plano chegam como linha user ou
 //   como attachment `queued_command` (as linhas queue-operation são só a fila e são ignoradas);
-// - comandos de barra locais e a saída deles vêm em linhas system `local_command`;
+// - comandos de barra locais e a saída deles vêm em linhas system `local_command` (a saída vira uma resposta);
 // - erros da API: uma linha system `api_error` por tentativa e, quando o Claude Code desiste, uma
 //   mensagem sintética do assistant com `isApiErrorMessage`.
 import type { TerminalEntry, TerminalInputKind } from '../../shared/types';
-import { formatDuration, maskSecrets, truncate } from '../../shared/activity';
+import { APP_PLAN_TOOL, APP_WRAP_UP_TOOL, formatDuration, maskSecrets, truncate } from '../../shared/activity';
 import { forkDirective, parseTaskNotification } from './transcript';
 import { tr } from '../../shared/i18n';
 
@@ -27,6 +27,8 @@ export interface TerminalParser {
 /** Prompts do usuário e respostas do agente. */
 export const TEXT_MAX = 20_000;
 export const THINKING_MAX = 8_000;
+/** Cada linha da saída de um comando de barra. */
+export const COMMAND_LINE_MAX = 400;
 /** Argumentos de uma ferramenta (comando, diff, JSON...). */
 export const INPUT_MAX = 2_000;
 /** Resultado de uma ferramenta: caracteres e linhas (o que passar disso vem com `truncated`). */
@@ -153,6 +155,14 @@ export function oneLine(raw: string, max: number, reminders = true): string {
   return more && !line.endsWith('…') ? `${line} …` : line;
 }
 
+/** Saída de um comando de barra: uma linha comprida demais (o comando de um hook, por exemplo) é encurtada. */
+function shortLines(raw: string): string {
+  return raw
+    .split('\n')
+    .map((l) => (l.length > COMMAND_LINE_MAX ? `${l.slice(0, COMMAND_LINE_MAX).trimEnd()}…` : l))
+    .join('\n');
+}
+
 /** Uma linha para o `text` de uma entrada 'system' e, se ela perdeu informação, o texto todo no `detail`. */
 function lineAndDetail(raw: string, max = SYSTEM_TEXT_MAX): { line: string; detail?: string } {
   const line = oneLine(raw, max);
@@ -265,6 +275,13 @@ function todoList(raw: unknown): { list: string; done: number; total: number } {
   return { list: lines.join('\n'), done: items.filter((t) => t.status === 'completed').length, total: items.length };
 }
 
+/** Caixa de fim de turno do app: o resumo, a pergunta e os rótulos dos botões, como o Claude Code a mostra. */
+function wrapUpText(input: Rec): string {
+  const actions = Array.isArray(input.actions) ? input.actions.map(rec).filter((a): a is Rec => !!a) : [];
+  const labels = actions.map((a) => `  - ${str(a.label) ?? str(a.action) ?? tr('(sem rótulo)')}`);
+  return [str(input.recap), str(input.ask), ...labels].filter(Boolean).join('\n');
+}
+
 function questionsText(raw: unknown): string {
   const qs = Array.isArray(raw) ? raw.map(rec).filter((q): q is Rec => !!q) : [];
   return qs
@@ -325,6 +342,12 @@ export function toolView(name: string, input: Rec, cwd?: string): ToolView {
       const t = todoList(input.todos);
       return { title: t.total ? tr('TodoWrite({0}/{1} concluídas)', [t.done, t.total]) : 'TodoWrite', ...textInput(t.list) };
     }
+    case APP_PLAN_TOOL: {
+      // A lista inteira vira as linhas marcadas; só o que mudou (`advance`, `done`/`start`) fica no JSON.
+      const t = todoList(input.items);
+      if (!t.total) return { title: 'update_plan', ...jsonInput(input, [], cwd) };
+      return { title: tr('{0}({1}/{2} concluídas)', ['update_plan', t.done, t.total]), ...textInput(t.list) };
+    }
     case 'TaskCreate':
       return { title: titled('TaskCreate', s('subject')), ...textInput(s('description')) };
     case 'TaskUpdate': {
@@ -343,6 +366,8 @@ export function toolView(name: string, input: Rec, cwd?: string): ToolView {
     }
     case 'ExitPlanMode':
       return { title: 'ExitPlanMode', ...textInput(s('plan')) };
+    case APP_WRAP_UP_TOOL:
+      return { title: titled('wrap_up', s('ask')), ...textInput(wrapUpText(input)) };
     case 'SubagentHandback':
     case 'StructuredOutput':
       return { title: name, ...(s('message') ? textInput(s('message')) : jsonInput(input, [], cwd)) };
@@ -396,8 +421,6 @@ class Parser implements TerminalParser {
   private readonly seen = new Set<string>();
   /** Blocos de texto/thinking já vistos por mensagem (uma mensagem repetida não duplica entradas). */
   private readonly msgBlocks = new Map<string, Set<string>>();
-  /** Último comando de barra (para rotular a saída que vem na linha seguinte). */
-  private lastCommand?: string;
   /**
    * Transcript de um fork: começa com 'fork-context-ref', a CÓPIA da chamada Agent do pai e o resultado
    * dela junto com a instrução do fork (depois do bloco <fork-boilerplate>). A cópia não é do fork.
@@ -535,7 +558,6 @@ class Parser implements TerminalParser {
         const name = inner(text, 'command-name')?.trim() || (msg ? `/${msg}` : undefined);
         if (!name) return;
         const cmd = name.startsWith('/') ? name : `/${name}`;
-        this.lastCommand = cmd;
         this.userEntry(c, `${cmd} ${inner(text, 'command-args')?.trim() ?? ''}`.trim());
         return;
       }
@@ -546,7 +568,9 @@ class Parser implements TerminalParser {
         const out = OUTPUT_TAGS.map((t) => inner(text, t)?.trim())
           .filter(Boolean)
           .join('\n');
-        if (out) this.sys(c, this.lastCommand ? tr('Saída de {0}', [this.lastCommand]) : tr('Saída do comando'), { detail: out });
+        // Vira uma resposta comum (aparece em todos os filtros, sem "detalhes"): é como o Claude Code a mostra.
+        const reply = marked(prepare(shortLines(out), TEXT_MAX));
+        if (reply) this.emit({ kind: 'assistant', id: `${c.uuid}:o`, at: c.at, text: reply });
         return;
       }
       case 'bash-input': {

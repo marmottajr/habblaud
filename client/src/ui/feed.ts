@@ -72,6 +72,13 @@ export class FeedPanel implements UiComponent {
       this.appendPending(fresh);
       ctx.invalidate();
     });
+    // O mesmo item mais bem descrito (ex.: o "Concluiu" do Codex trocado pelo do rollout): troca no lugar, sem contar como novo.
+    ctx.store.on('feedUpdate', (updated) => {
+      const byId = new Map(updated.map((f) => [f.id, f]));
+      this.items = this.items.map((f) => byId.get(f.id) ?? f);
+      this.pending = this.pending.map((f) => byId.get(f.id) ?? f);
+      ctx.invalidate();
+    });
     this.appendPending(ctx.store.feed.slice(-VISIBLE));
     // Partidas e apostas resolvidas no escritório (vida social) entram no feed como eventos locais.
     ctx.world.onSocialEvent?.((e) => {
@@ -120,7 +127,7 @@ export class FeedPanel implements UiComponent {
     setHidden(this.filterNote, !filtering);
     if (filtering) {
       const names = hidden.map((id) => this.ctx.account(id)?.name ?? id);
-      setText(this.filterNote, 'filtrado');
+      setText(this.filterNote, tr('filtrado'));
       setTitle(this.filterNote, tr('Sem {0} (filtro da barra lateral)', [names.join(', ')]));
     }
 
@@ -233,7 +240,7 @@ export class FeedPanel implements UiComponent {
     li.classList.toggle('is-shell-fail', done === 'fail');
     const present = !!this.ctx.agent(f.agentId);
     li.classList.toggle('is-gone', !present);
-    setTitle(btn, `${formatClock(f.activity.at)} · ${f.agentName} em ${f.roomName}\n${f.activity.text}${f.activity.detail ? `\n${f.activity.detail}` : ''}`);
+    setTitle(btn, `${formatClock(f.activity.at)} · ${tr('{0} em {1}', [f.agentName, f.roomName])}\n${f.activity.text}${f.activity.detail ? `\n${f.activity.detail}` : ''}`);
   }
 
   private metaFromStore(id: string): AgentMeta | undefined {

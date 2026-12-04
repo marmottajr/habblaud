@@ -35,6 +35,7 @@ describe('preferências', () => {
     expect(p.liveliness).toBe('lively');
     expect(p.sound).toBe(false);
     expect(p.hiddenAccounts).toEqual(['.claude']);
+    expect(p.dismissedAgents).toEqual([]);
   });
   it('salva e carrega de volta', () => {
     const st = memoryStorage();
@@ -53,8 +54,14 @@ describe('preferências', () => {
     expect(loadPrefs(broken)).toEqual(DEFAULT_PREFS);
     expect(() => savePrefs(broken, DEFAULT_PREFS)).not.toThrow();
   });
+  it('economia de energia: valida e repassa ao mundo', () => {
+    expect(sanitizePrefs({ powerSave: true }).powerSave).toBe(true);
+    expect(sanitizePrefs({ powerSave: 'sim' }).powerSave).toBe(false);
+    expect(worldOptionsFrom({ ...DEFAULT_PREFS, powerSave: true }).powerSave).toBe(true);
+  });
+
   it('extrai só as opções do mundo', () => {
-    expect(worldOptionsFrom({ ...DEFAULT_PREFS, daylight: 'day' })).toEqual({ showNames: true, bubbles: 'important', liveliness: 'normal', dayNight: false, daylight: 'day', theme: 'auto' });
+    expect(worldOptionsFrom({ ...DEFAULT_PREFS, daylight: 'day' })).toEqual({ showNames: true, bubbles: 'important', liveliness: 'normal', dayNight: false, daylight: 'day', theme: 'auto', powerSave: false });
     expect(worldOptionsFrom({ ...DEFAULT_PREFS, daylight: 'night' })).toMatchObject({ dayNight: true, daylight: 'night' });
   });
   it('ciclo dia/noite: valida o modo e migra o interruptor antigo', () => {
@@ -121,5 +128,33 @@ describe('migração do nome antigo (CodeTown)', () => {
     };
     expect(migrateLegacyKeys(full)).toBe(0);
     expect(Object.fromEntries(full.data)).toEqual({ 'codetown:prefs': '{}' });
+  });
+
+  it('dispensas guardadas: só as entradas com id e hora válidos', () => {
+    const p = sanitizePrefs({ dismissedAgents: [{ id: 'acc:1', at: 10 }, { id: '', at: 1 }, { id: 'acc:2' }, { at: 2 }, null, 'x', { id: 'acc:3', at: 'ontem' }] });
+    expect(p.dismissedAgents).toEqual([{ id: 'acc:1', at: 10 }]);
+    expect(sanitizePrefs({ dismissedAgents: 'tudo' }).dismissedAgents).toEqual([]);
+  });
+});
+
+describe('preferência quotaAlerts (aviso de limite de uso)', () => {
+  it('QUOTA-18: nasce ligada por padrão', () => {
+    expect(DEFAULT_PREFS.quotaAlerts).toBe(true);
+    expect(loadPrefs(null).quotaAlerts).toBe(true);
+  });
+  it('QUOTA-18: valor que não é booleano volta ao padrão', () => {
+    expect(sanitizePrefs({ quotaAlerts: 'sim' }).quotaAlerts).toBe(true);
+    expect(sanitizePrefs({ quotaAlerts: 0 }).quotaAlerts).toBe(true);
+    expect(sanitizePrefs({ quotaAlerts: null }).quotaAlerts).toBe(true);
+  });
+  it('QUOTA-18: false persiste', () => {
+    expect(sanitizePrefs({ quotaAlerts: false }).quotaAlerts).toBe(false);
+    expect(sanitizePrefs({ quotaAlerts: true }).quotaAlerts).toBe(true);
+  });
+  it('QUOTA-18: salva e carrega de volta, junto das demais preferências', () => {
+    const st = memoryStorage();
+    savePrefs(st, { ...DEFAULT_PREFS, quotaAlerts: false });
+    expect(JSON.parse(st.data.get(PREFS_KEY) as string).quotaAlerts).toBe(false);
+    expect(loadPrefs(st).quotaAlerts).toBe(false);
   });
 });

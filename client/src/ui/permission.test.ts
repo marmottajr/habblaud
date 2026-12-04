@@ -4,13 +4,17 @@ import {
   answerFor,
   buildAnswers,
   CODEX_PERMISSION_NOTE,
+  codexHookExpired,
   destinationLabel,
   expiryText,
   isLocalHostname,
   isQuestionRequest,
   nextPermissionAgent,
+  PARALLEL_NOTE,
+  parallelOptions,
   permissionAgents,
   permissionOptions,
+  plainView,
   type AskChoice,
 } from './permission';
 
@@ -67,6 +71,19 @@ describe('responder pelo escritório (peças puras)', () => {
     expect(permissionOptions({}, { kind: 'sub', background: true }).note).toMatch(/^Este subagente roda em segundo plano/);
   });
 
+  it('hook do Codex com o prazo vencido ("voltando ao terminal…"): o cartão não responde mais; Claude Code e canal paralelo, nunca', () => {
+    const p = { expiresAt: 25_000 };
+    expect(codexHookExpired({ ...p, provider: 'codex' }, 24_999)).toBe(false);
+    expect(codexHookExpired({ ...p, provider: 'codex' }, 25_000)).toBe(true);
+    expect(codexHookExpired({ ...p, provider: 'codex', mode: 'blocking' }, 30_000)).toBe(true);
+    // O mesmo instante em que o prazo diz "voltando ao terminal…".
+    expect(expiryText(25_000, 25_000, true)).toBe('voltando ao terminal…');
+    // Claude Code: o hook dele pode voltar a esperar.
+    expect(codexHookExpired(p, 30_000)).toBe(false);
+    // Canal paralelo: sem prazo.
+    expect(codexHookExpired({ provider: 'codex', mode: 'parallel', expiresAt: 1 }, 30_000)).toBe(false);
+  });
+
   it('destinationLabel', () => {
     expect(destinationLabel('localSettings')).toBe('neste projeto, só para você');
     expect(destinationLabel('userSettings')).toBe('em todos os projetos');
@@ -88,6 +105,48 @@ describe('responder pelo escritório (peças puras)', () => {
   it('isLocalHostname: a mesma regra do servidor para aceitar respostas', () => {
     for (const h of ['localhost', 'habblaud.localhost', '127.0.0.1', '127.1.2.3', '[::1]', '::1', 'LOCALHOST']) expect(isLocalHostname(h), h).toBe(true);
     for (const h of ['192.168.0.10', 'meu-mac.local', 'habblaud.lan', '128.0.0.1', '127.0.0.1.nip.io']) expect(isLocalHostname(h), h).toBe(false);
+  });
+});
+
+describe('explicação em linguagem de leigo no cartão (plainView)', () => {
+  const plain = { risk: 'alto' as const, what: ' O agente quer apagar a pasta dist e tudo que há dentro, na pasta do projeto loja. ', why: 'Risco alto: apagar não dá para desfazer (fora do git).', context: 'Logo antes, o agente estava: rodando testes.' };
+
+  it('com plain: selo de risco colorido, o que, por quê e contexto, para o cartão mostrar em destaque', () => {
+    expect(plainView({ tool: 'Bash', plain })).toEqual({
+      risk: 'alto',
+      riskClass: 'is-alto',
+      riskText: 'Risco alto',
+      what: 'O agente quer apagar a pasta dist e tudo que há dentro, na pasta do projeto loja.',
+      why: 'Risco alto: apagar não dá para desfazer (fora do git).',
+      context: 'Logo antes, o agente estava: rodando testes.',
+      refined: false,
+    });
+    expect(plainView({ tool: 'Write', plain: { risk: 'baixo', what: 'O agente quer gravar o arquivo estado.json no caderno interno do Claude Code (~/.claude).', refined: true } })).toMatchObject({ riskClass: 'is-baixo', riskText: 'Risco baixo', why: '', context: '', refined: true });
+    expect(plainView({ tool: 'Edit', plain: { risk: 'medio', what: 'x' } })).toMatchObject({ riskClass: 'is-medio', riskText: 'Risco médio' });
+  });
+
+  it('sem plain, pergunta ou plain inválido: null (o cartão fica como antes, com os detalhes abertos)', () => {
+    expect(plainView({ tool: 'Bash' })).toBeNull();
+    expect(plainView(undefined)).toBeNull();
+    const q: AskQuestion = { index: 0, question: 'Qual?', options: [{ index: 0, label: 'A' }] };
+    expect(plainView({ tool: 'AskUserQuestion', questions: [q], plain })).toBeNull();
+    expect(plainView({ tool: 'Bash', plain: { risk: 'enorme' as never, what: 'x' } })).toBeNull();
+    expect(plainView({ tool: 'Bash', plain: { risk: 'baixo', what: '   ' } })).toBeNull();
+  });
+});
+
+describe('cartão parallel (canal do app-server do Codex)', () => {
+  it('parallelOptions: botões conforme as decisões do canal e a dica de quem responde primeiro', () => {
+    expect(parallelOptions({ mode: 'parallel', decisions: ['accept', 'acceptForSession', 'decline', 'cancel'] })).toEqual({ approve: true, session: true, deny: true, note: PARALLEL_NOTE });
+    expect(parallelOptions({ mode: 'parallel', decisions: ['accept', 'decline'] })).toEqual({ approve: true, session: false, deny: true, note: PARALLEL_NOTE });
+    // Sem a lista: nada a oferecer (o servidor recusaria qualquer decisão).
+    expect(parallelOptions({ mode: 'parallel' })).toEqual({ approve: false, session: false, deny: false, note: PARALLEL_NOTE });
+    expect(PARALLEL_NOTE).toBe('Vale quem responder primeiro: aqui ou no terminal');
+  });
+
+  it('fora do canal paralelo: undefined (vale permissionOptions, como hoje)', () => {
+    expect(parallelOptions({})).toBeUndefined();
+    expect(parallelOptions({ mode: 'blocking', decisions: ['accept'] })).toBeUndefined();
   });
 });
 

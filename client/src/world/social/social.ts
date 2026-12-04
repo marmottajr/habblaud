@@ -481,7 +481,8 @@ export class Social {
    * Para 3–4, dois pares vizinhos da mesa comprida.
    */
   private kitchenSeats(n: number, free: (s: SpotDef) => boolean, rng: () => number): SeatPlan | null {
-    const seats = this.sim.spots.ofKind('cafe_seat').filter((s) => s.areaId === CAFE_ID);
+    // na copa ou, no núcleo compacto, nas mesinhas do lounge
+    const seats = this.sim.spots.ofKind('cafe_seat').filter((s) => s.areaId === CAFE_ID || s.areaId === LOUNGE_ID);
     const at = (x: number, y: number, dir: Dir) => seats.find((s) => s.tx === x && s.ty === y && s.dir === dir);
     const pairs: SpotDef[][] = [];
     for (const s of seats) {
@@ -1170,7 +1171,7 @@ export class Social {
     const label = g.kind === 'tv' && g.program ? tr('Vendo {0} na TV', [g.program === 'futebol' ? tr('futebol') : g.program === 'novela' ? tr('novela') : tr('desenho')]) : KINDS[g.kind].label;
     const going = g.phase === 'gather' ? tr(' (a caminho)') : '';
     const bet = g.bet && KINDS[g.kind].match ? tr(' · valendo 🪙{0}', [g.bet]) : '';
-    return `${KINDS[g.kind].emoji} ${label}${others.length ? ` com ${joinNames(others)}` : ''}${bet}${going}`;
+    return `${KINDS[g.kind].emoji} ${label}${others.length ? tr(' com {0}', [joinNames(others)]) : ''}${bet}${going}`;
   }
 
   /** Tudo o que a interface mostra da vida social de um agente presente (null se não está no escritório). */
@@ -1261,6 +1262,6 @@ export class Social {
 
 function joinNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? '';
-  if (names.length === 2) return `${names[0]} e ${names[1]}`;
-  return `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
+  if (names.length === 2) return tr('{0} e {1}', [names[0], names[1]]);
+  return tr('{0} e {1}', [names.slice(0, -1).join(', '), names[names.length - 1]]);
 }

@@ -8,7 +8,7 @@ import { NAME_POOL } from '../../shared/names';
 import { setQuiet } from '../log';
 import { tempDir } from '../test/fixtures';
 import { NameStore } from './names';
-import { DONE_GRACE_MS, Office, OFFLINE_GRACE_MS, SNAPSHOT_RECENT } from './office';
+import { DONE_GRACE_MS, Office, OFFLINE_GRACE_MS, SNAPSHOT_RECENT, type OfficeDeps } from './office';
 import { normalizeCwd, roomDisplayNames, SlotAllocator } from './rooms';
 
 setQuiet(true);
@@ -37,6 +37,56 @@ describe('salas', () => {
   it('normaliza o cwd', () => {
     expect(normalizeCwd('/a//b/')).toBe('/a/b');
     expect(normalizeCwd('/')).toBe('/');
+  });
+
+  it('caminhos já normalizados (como o Claude grava) não mudam: as salas atuais mantêm o id', () => {
+    const iguais = [
+      String.raw`D:\Projetos\x`,
+      String.raw`D:\Projetos\Empresa\app`,
+      'C:\\',
+      String.raw`\\srv\share\x`,
+      String.raw`D:\Projetos\app%20x`,
+      '/home/x',
+      '/home/x/meu app',
+      '/srv/app%20x',
+    ];
+    for (const p of iguais) expect(normalizeCwd(p), p).toBe(p);
+  });
+
+  it('tira o prefixo de caminho estendido do Windows (\\\\?\\ e \\\\?\\UNC\\)', () => {
+    expect(normalizeCwd(String.raw`\\?\D:\Projetos\x`)).toBe(String.raw`D:\Projetos\x`);
+    expect(normalizeCwd(String.raw`\\?\d:\Projetos\x`)).toBe(String.raw`D:\Projetos\x`);
+    expect(normalizeCwd(String.raw`\\?\UNC\srv\share\x`)).toBe(String.raw`\\srv\share\x`);
+    expect(normalizeCwd(String.raw`\\?\unc\srv\share\x`)).toBe(String.raw`\\srv\share\x`);
+  });
+
+  it('converte URI file:// em caminho nativo, decodificando %xx', () => {
+    expect(normalizeCwd('file:///d:/Projetos/x')).toBe(String.raw`D:\Projetos\x`);
+    expect(normalizeCwd('file:///C:/Meus%20Projetos/app')).toBe(String.raw`C:\Meus Projetos\app`);
+    // O VS Code codifica os dois-pontos do drive.
+    expect(normalizeCwd('file:///c%3A/Projetos/x')).toBe(String.raw`C:\Projetos\x`);
+    expect(normalizeCwd('file:///d:/Projetos/x/')).toBe(String.raw`D:\Projetos\x`);
+    expect(normalizeCwd('file:///C:/')).toBe('C:\\');
+    expect(normalizeCwd('file:///home/x')).toBe('/home/x');
+    expect(normalizeCwd('file:///home/x/meu%20app/')).toBe('/home/x/meu app');
+    expect(normalizeCwd('FILE:///home/x')).toBe('/home/x');
+    expect(normalizeCwd('file://localhost/home/x')).toBe('/home/x');
+  });
+
+  it('URI com %xx inválido não quebra', () => {
+    expect(() => normalizeCwd('file:///home/x/%zz')).not.toThrow();
+  });
+
+  it('letra do drive em maiúscula; barras e o resto do caminho não mudam', () => {
+    expect(normalizeCwd(String.raw`c:\x`)).toBe(String.raw`C:\x`);
+    expect(normalizeCwd(String.raw`d:\Projetos\MeuApp`)).toBe(String.raw`D:\Projetos\MeuApp`);
+    expect(normalizeCwd('c:/x')).toBe('C:/x');
+    expect(normalizeCwd('c:')).toBe('C:');
+  });
+
+  it('é idempotente', () => {
+    const casos = [String.raw`\\?\d:\x`, String.raw`\\?\UNC\srv\x`, 'file:///c%3A/x/', 'file:///home/x/%2541', String.raw`c:\x`, '/a//b/', '/'];
+    for (const p of casos) expect(normalizeCwd(normalizeCwd(p)), p).toBe(normalizeCwd(p));
   });
 
   it('desambigua basenames repetidos com o diretório pai', () => {
@@ -143,6 +193,48 @@ describe('NameStore: personagem de cada sala', () => {
     }
   });
 
+  it('sala gravada em outra grafia (drive minúsculo, \\\\?\\, file://): a chave vira o id normalizado; na colisão fica o uso mais recente', () => {
+    const tmp = tempDir();
+    try {
+      const file = join(tmp.dir, 'names.json');
+      writeFileSync(
+        file,
+        JSON.stringify({
+          version: 1,
+          names: {},
+          rooms: {
+            // Colisão com a mais recente primeiro e com a mais recente depois: a ordem no arquivo não decide.
+            [String.raw`d:\p\api`]: { name: 'Ana', look: 'f', seed: 1, parts: { hairStyle: 'bob' }, owner: 's1', at: NOW - DAY },
+            [String.raw`D:\p\api`]: { name: 'Bia', look: 'f', seed: 2, at: NOW - 2 * DAY },
+            [String.raw`C:\p\cli`]: { name: 'Caio', look: 'm', seed: 3, at: NOW - 2 * DAY },
+            [String.raw`c:\p\cli`]: { name: 'Davi', look: 'm', seed: 4, owner: 's4', at: NOW - DAY },
+            [String.raw`\\?\D:\p\web`]: { name: 'Eva', look: 'f', seed: 5, at: NOW },
+            'file:///d:/p/loja': { name: 'Gil', look: 'm', seed: 6, at: NOW },
+            // Já normalizadas: ficam iguais.
+            [String.raw`D:\p\site`]: { name: 'Iris', look: 'f', seed: 7, at: NOW },
+            '/p/srv': { name: 'Juca', look: 'm', seed: 8, at: NOW },
+          },
+        }),
+      );
+      const s = new NameStore(file, { now: () => NOW });
+      s.load();
+      expect(s.character(String.raw`D:\p\api`)).toEqual({ name: 'Ana', look: 'f', seed: 1, parts: { hairStyle: 'bob' }, owner: 's1', at: NOW - DAY });
+      expect(s.character(String.raw`C:\p\cli`)).toMatchObject({ name: 'Davi', owner: 's4' });
+      expect(s.character(String.raw`D:\p\web`)?.name).toBe('Eva');
+      expect(s.character(String.raw`D:\p\loja`)?.name).toBe('Gil');
+      expect(s.character(String.raw`D:\p\site`)?.name).toBe('Iris');
+      expect(s.character('/p/srv')?.name).toBe('Juca');
+      for (const r of [String.raw`d:\p\api`, String.raw`c:\p\cli`, String.raw`\\?\D:\p\web`, 'file:///d:/p/loja']) expect(s.character(r)).toBeUndefined();
+      expect([...s.reservedNames().keys()].sort()).toEqual(['Ana', 'Davi', 'Eva', 'Gil', 'Iris', 'Juca']);
+      s.flush();
+      expect(Object.keys(JSON.parse(readFileSync(file, 'utf8')).rooms).sort()).toEqual(
+        ['/p/srv', String.raw`C:\p\cli`, String.raw`D:\p\api`, String.raw`D:\p\loja`, String.raw`D:\p\site`, String.raw`D:\p\web`].sort(),
+      );
+    } finally {
+      tmp.cleanup();
+    }
+  });
+
   it('owner: claimCharacter troca o dono e ele é gravado; owner fora do formato é descartado sem perder a entrada', () => {
     const tmp = tempDir();
     try {
@@ -200,7 +292,7 @@ describe('NameStore: personagem de cada sala', () => {
   });
 });
 
-function makeOffice(names = new NameStore(null)) {
+function makeOffice(names = new NameStore(null), extra: Partial<OfficeDeps> = {}) {
   let clock = 1_000_000;
   const office = new Office({
     names,
@@ -210,6 +302,7 @@ function makeOffice(names = new NameStore(null)) {
     sources: () => [],
     accountName: () => 'Conta C',
     now: () => clock,
+    ...extra,
   });
   return { office, names, advance: (ms: number) => (clock += ms), now: () => clock };
 }
@@ -217,6 +310,32 @@ function makeOffice(names = new NameStore(null)) {
 const act = (id: string, at: number, kind: Activity['kind'] = 'read'): Activity => ({ id, at, kind, icon: '📖', text: 'Lendo x' });
 
 describe('Office', () => {
+  it('com roomTitles, a sala usa o título da sessão do agente principal; sem título, o nome da pasta', () => {
+    const { office, now } = makeOffice(undefined, { roomTitles: true });
+    const scratch = '/Users/x/Library/Application Support/Claude/scratch-workspaces/a/b/scratch-2026-10-18-ddf245';
+    office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: scratch, role: 'x', startedAt: now(), status: 'working' });
+    office.addMain({ id: 'acc:2', account: 'acc', sessionId: 's2', cwd: '/p/loja', role: 'x', startedAt: now(), status: 'working' });
+    expect(office.roomName(normalizeCwd(scratch))).toBe('scratch-2026-10-18-ddf245');
+    for (const id of ['acc:1', 'acc:2']) office.applyTranscript(id, { title: 'Desinstalar mod /office', tasks: [], stats: office.get(id)!.stats });
+    expect(office.roomName(normalizeCwd(scratch))).toBe('Desinstalar mod /office');
+    expect(office.roomName('/p/loja')).toBe('Desinstalar mod /office');
+    office.applyTranscript('acc:1', { title: `  ${'longo '.repeat(12)}`, tasks: [], stats: office.get('acc:1')!.stats });
+    const long = office.roomName(normalizeCwd(scratch));
+    expect(long.length).toBeLessThanOrEqual(40);
+    expect(long.endsWith('…')).toBe(true);
+  });
+
+  it('sem roomTitles a sala segue com o nome da pasta, e o apelido vence o título', () => {
+    const off = makeOffice();
+    off.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/loja', role: 'x', startedAt: off.now(), status: 'working' });
+    off.office.applyTranscript('acc:1', { title: 'Carrinho de compras', tasks: [], stats: off.office.get('acc:1')!.stats });
+    expect(off.office.roomName('/p/loja')).toBe('loja');
+    const on = makeOffice(undefined, { roomTitles: true, roomAlias: (p) => (p === '/p/loja' ? 'Minha loja' : undefined) });
+    on.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/loja', role: 'x', startedAt: on.now(), status: 'working' });
+    on.office.applyTranscript('acc:1', { title: 'Carrinho de compras', tasks: [], stats: on.office.get('acc:1')!.stats });
+    expect(on.office.roomName('/p/loja')).toBe('Minha loja');
+  });
+
   it('avisos com dedupe de 10 s e feed em lote', () => {
     const { office, advance, now } = makeOffice();
     office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/loja/', role: 'Agente principal', startedAt: now(), status: 'working' });
@@ -344,6 +463,129 @@ describe('Office', () => {
     expect(a.recent.filter((x) => x.kind === 'done')).toHaveLength(1);
   });
 
+  it('subagente: o "Concluiu" do transcript que chega depois do completeSub substitui o sintetizado, sem duplicar', () => {
+    const { office, advance, now } = makeOffice();
+    office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: now(), status: 'working' });
+    office.addSub({ id: 's1:x', parentId: 'acc:1', sessionId: 's1', role: 'Explore', background: false, startedAt: now() });
+    office.addActivity('s1:x', act('a1', now()), true);
+    advance(30_000);
+    office.completeSub('s1:x');
+    const synth = office.get('s1:x')!.activity!;
+    expect(synth).toMatchObject({ kind: 'done', durationMs: 30_000 });
+    advance(10);
+    office.addActivity('s1:x', { ...act('real', now(), 'done'), text: 'Concluiu em 29s', durationMs: 29_000 }, true);
+    const sub = office.get('s1:x')!;
+    expect(sub.activity).toMatchObject({ id: synth.id, text: 'Concluiu em 29s' });
+    expect(sub.recent.filter((x) => x.kind === 'done')).toHaveLength(1);
+    expect(office.detail('s1:x')!.history.filter((x) => x.kind === 'done')).toHaveLength(1);
+  });
+
+  it('subagente: a resposta final chega entre o completeSub e o "Concluiu" do transcript: um "Concluiu" só, e o balão termina nele', () => {
+    const { office, advance, now } = makeOffice();
+    office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: now(), status: 'working' });
+    office.addSub({ id: 's1:x', parentId: 'acc:1', sessionId: 's1', role: 'Explore', background: false, startedAt: now() });
+    office.addActivity('s1:x', act('a1', now()), true);
+    advance(30_000);
+    office.completeSub('s1:x');
+    advance(10);
+    office.addActivity('s1:x', { ...act('resp', now(), 'respond'), text: 'Escrevendo a resposta' }, true);
+    advance(1);
+    office.addActivity('s1:x', { ...act('real', now(), 'done'), text: 'Concluiu em 29s', durationMs: 29_000 }, true);
+    const sub = office.get('s1:x')!;
+    expect(sub.recent.filter((x) => x.kind === 'done')).toHaveLength(1);
+    expect(office.detail('s1:x')!.history.filter((x) => x.kind === 'done')).toHaveLength(1);
+    expect(sub.activity).toMatchObject({ kind: 'done', text: 'Concluiu em 29s' });
+    expect(sub.recent.some((x) => x.text === 'Escrevendo a resposta')).toBe(true);
+  });
+
+  it('subagente: reativado depois de entregar, o "Concluiu" do turno seguinte entra como um item novo (não troca o do turno anterior)', () => {
+    const { office, advance, now } = makeOffice();
+    office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: now(), status: 'working' });
+    office.addSub({ id: 's1:x', parentId: 'acc:1', sessionId: 's1', role: 'Explore', background: false, startedAt: now() });
+    office.addActivity('s1:x', act('a1', now()), true);
+    advance(5_000);
+    office.completeSub('s1:x');
+    advance(5_000);
+    office.addActivity('s1:x', { ...act('resp', now(), 'respond'), text: 'Escrevendo a resposta' }, true);
+    office.reactivateSub('s1:x');
+    expect(office.get('s1:x')!.status).toBe('working');
+    advance(1_000);
+    office.addActivity('s1:x', { ...act('fim2', now(), 'done'), text: 'Concluiu em 2s' }, true);
+    const done = office.get('s1:x')!.recent.filter((x) => x.kind === 'done');
+    expect(done).toHaveLength(2);
+    expect(done[1]).toMatchObject({ id: 'fim2', text: 'Concluiu em 2s' });
+  });
+
+  it('Codex: a troca do "Concluiu" sintetizado também atualiza o item do feed (mesmo id); já transmitido, vai de novo', () => {
+    const { office, advance, now } = makeOffice();
+    const done = (id: string, text: string): Activity => ({ ...act(id, now(), 'done'), text });
+    // Transmitido antes da troca (o Stop do hook numa rodada, o task_complete na seguinte).
+    office.addMain({ id: 'acc:1', provider: 'codex', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: now(), status: 'working' });
+    advance(96_000);
+    office.setStatus('acc:1', 'idle');
+    const synth = office.get('acc:1')!.activity!;
+    expect(office.commit().feed.map((f) => [f.id, f.activity.text])).toEqual([[synth.id, 'Concluiu em 1min 36s']]);
+    advance(10);
+    office.addActivity('acc:1', done('fim', 'Concluiu em 1min 41s'), true);
+    expect(office.commit().feed.map((f) => [f.id, f.activity.text])).toEqual([[synth.id, 'Concluiu em 1min 41s']]);
+    expect(office.recentFeed(10).map((f) => [f.id, f.activity.text])).toEqual([[synth.id, 'Concluiu em 1min 41s']]);
+    // Na mesma rodada: um item só, já com o texto do rollout.
+    office.addMain({ id: 'acc:2', provider: 'codex', account: 'acc', sessionId: 's2', cwd: '/p/b', role: 'x', startedAt: now(), status: 'working' });
+    office.commit();
+    advance(5_000);
+    office.setStatus('acc:2', 'idle');
+    office.addActivity('acc:2', done('fim2', 'Concluiu em 4s'), true);
+    expect(office.commit().feed.map((f) => f.activity.text)).toEqual(['Concluiu em 4s']);
+  });
+
+  it('Claude: a troca do "Concluiu" sintetizado não mexe no feed (como antes)', () => {
+    const { office, advance, now } = makeOffice();
+    office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: now(), status: 'working' });
+    advance(30_000);
+    office.setStatus('acc:1', 'idle');
+    const synth = office.get('acc:1')!.activity!;
+    office.commit();
+    office.addActivity('acc:1', { ...act('real', now(), 'done'), text: 'Concluiu em 29s', durationMs: 29_000 }, true);
+    expect(office.get('acc:1')!.activity).toMatchObject({ id: synth.id, text: 'Concluiu em 29s' });
+    expect(office.commit().feed).toEqual([]);
+    expect(office.recentFeed(10).map((f) => [f.id, f.activity.text])).toEqual([[synth.id, 'Concluiu em 30s']]);
+  });
+
+  it('subagente: com o "Concluiu" já na tela, o completeSub não sintetiza outro', () => {
+    const { office, now } = makeOffice();
+    office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: now(), status: 'working' });
+    office.addSub({ id: 's1:x', parentId: 'acc:1', sessionId: 's1', role: 'Explore', background: false, startedAt: now() });
+    office.addActivity('s1:x', { ...act('fim', now(), 'done'), text: 'Concluiu em 3s' }, true);
+    office.completeSub('s1:x');
+    expect(office.get('s1:x')!.recent.map((x) => x.id)).toEqual(['fim']);
+  });
+
+  it('mesmo id: sem replace fica a 1ª; com replace troca no lugar (mesmo horário), sem item novo no feed', () => {
+    const { office, advance, now } = makeOffice();
+    office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: now(), status: 'working' });
+    const t0 = now();
+    office.addActivity('acc:1', { ...act('c1', t0, 'run'), text: 'Rodando Get-Content' }, true);
+    office.addActivity('acc:1', act('outra', t0 + 1), false);
+    office.commit();
+    advance(1_000);
+    office.addActivity('acc:1', { ...act('c1', now()), text: 'Lendo soma.ts' }, true);
+    expect(office.get('acc:1')!.activity).toMatchObject({ id: 'c1', text: 'Rodando Get-Content' });
+    office.addActivity('acc:1', { ...act('c1', now()), text: 'Lendo soma.ts' }, true, { replace: true });
+    const a = office.get('acc:1')!;
+    expect(a.activity).toEqual({ ...act('c1', t0), text: 'Lendo soma.ts' });
+    expect(a.recent.map((x) => [x.id, x.text])).toEqual([
+      ['c1', 'Lendo soma.ts'],
+      ['outra', 'Lendo x'],
+    ]);
+    expect(office.detail('acc:1')!.history.map((x) => x.id)).toEqual(['c1', 'outra']);
+    const r = office.commit();
+    expect(r.changed).toBe(true);
+    expect(r.feed).toEqual([]);
+    // Id novo com replace: entra como sempre.
+    office.addActivity('acc:1', act('c2', now()), true, { replace: true });
+    expect(office.commit().feed.map((f) => f.id)).toEqual(['c2']);
+  });
+
   it('ocupado com o balão ainda em "Concluiu" antigo: mostra que acompanha os subagentes (fora do feed)', () => {
     const { office, advance, now } = makeOffice();
     office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: now(), status: 'working' });
@@ -425,6 +667,15 @@ describe('Office', () => {
     expect(office.get('acc:1')!.shells).toBeUndefined();
   });
 
+  it('subagente com conta própria (OpenCode sob um agente do Claude Code) leva a dela; sem ela, a do pai', () => {
+    const { office, now } = makeOffice();
+    office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: now(), status: 'working' });
+    office.addSub({ id: 's1:own', parentId: 'acc:1', sessionId: 's1', role: 'Explore', background: false, startedAt: now(), account: 'opencode' });
+    office.addSub({ id: 's1:par', parentId: 'acc:1', sessionId: 's1', role: 'Plan', background: false, startedAt: now() });
+    expect(office.get('s1:own')?.account).toBe('opencode');
+    expect(office.get('s1:par')?.account).toBe('acc');
+  });
+
   it('subagente concluído fica 25 s; principal offline fica 20 s e leva a sala junto', () => {
     const { office, advance, now } = makeOffice();
     office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: now(), status: 'working' });
@@ -461,6 +712,27 @@ describe('Office', () => {
     const off = office.commit().snapshot;
     expect(off.meta.demo).toBe(false);
     expect(off.agents.map((a) => a.id)).toEqual(['acc:1']);
+  });
+
+  it('mesma pasta no Claude e no Codex com grafias diferentes: uma sala só, com o id que o Claude já usava', () => {
+    const { office, now } = makeOffice();
+    const loja = String.raw`D:\Projetos\loja`;
+    // O Claude grava o cwd assim; o Codex pode trazer \\?\, URI file:// ou o drive em minúscula.
+    const grafias = [loja, String.raw`\\?\D:\Projetos\loja`, 'file:///d:/Projetos/loja', String.raw`d:\Projetos\loja`];
+    grafias.forEach((cwd, i) =>
+      office.addMain({ id: `acc:${i}`, account: 'acc', sessionId: `s${i}`, cwd, role: 'Agente principal', startedAt: now(), status: 'working' }),
+    );
+    office.addMain({ id: 'acc:p1', account: 'acc', sessionId: 'p1', cwd: '/home/x/api', role: 'Agente principal', startedAt: now(), status: 'working' });
+    office.addMain({ id: 'acc:p2', account: 'acc', sessionId: 'p2', cwd: 'file:///home/x/api/', role: 'Agente principal', startedAt: now(), status: 'idle' });
+    const snap = office.commit().snapshot;
+    expect(snap.rooms.map((r) => [r.id, r.path, r.name]).sort()).toEqual([
+      ['/home/x/api', '/home/x/api', 'api'],
+      [loja, loja, 'loja'],
+    ]);
+    const roomOf = new Map(snap.agents.map((a) => [a.id, a.roomId]));
+    for (let i = 0; i < grafias.length; i++) expect(roomOf.get(`acc:${i}`)).toBe(loja);
+    expect(roomOf.get('acc:p1')).toBe('/home/x/api');
+    expect(roomOf.get('acc:p2')).toBe('/home/x/api');
   });
 
   it('meta.terminal: só com o terminal ligado', () => {
@@ -718,6 +990,35 @@ describe('Office: personagem do projeto', () => {
       }
     });
 
+    it('personagem gravado na sala com o drive em minúscula: depois da atualização, continua na sala de id normalizado', () => {
+      const tmp = tempDir();
+      try {
+        const file = join(tmp.dir, 'names.json');
+        const at = Date.now();
+        writeFileSync(
+          file,
+          JSON.stringify({
+            version: 1,
+            names: {},
+            rooms: { [String.raw`d:\p\api`]: { name: 'Zé Backend', look: 'm', seed: 42, owner: 's1', at } },
+          }),
+        );
+        const names = new NameStore(file);
+        names.load();
+        const { office, now } = makeOffice(names);
+        office.addMain(main('acc:1', 's1', String.raw`D:\p\api`, now()));
+        office.addMain(main('acc:2', 's2', String.raw`d:\p\api`, now()));
+        expect(office.get('acc:1')).toMatchObject({ roomId: String.raw`D:\p\api`, name: 'Zé Backend', seed: 42, custom: true });
+        expect(office.get('acc:2')!.roomId).toBe(String.raw`D:\p\api`);
+        expect(office.get('acc:2')!.custom).toBeUndefined();
+        expect(names.character(String.raw`D:\p\api`)?.owner).toBe('s1');
+        names.flush();
+        expect(Object.keys(JSON.parse(readFileSync(file, 'utf8')).rooms)).toEqual([String.raw`D:\p\api`]);
+      } finally {
+        tmp.cleanup();
+      }
+    });
+
     it('/clear da dona: o personagem passa para a sessão nova, que o recebe depois do reinício', () => {
       const tmp = tempDir();
       try {
@@ -795,5 +1096,68 @@ describe('Office: personagem do projeto', () => {
     expect(names.character('/p/api')?.owner).toBe('s2');
     office.switchSession('acc:2', 's2b');
     expect(names.character('/p/api')?.owner).toBe('s2b');
+  });
+});
+
+describe('Office: aparência por sessão', () => {
+  it('a mesma conversa reaberta noutro processo volta com o mesmo visual', () => {
+    const names = new NameStore(null);
+    const a = makeOffice(names);
+    a.office.addMain({ id: 'acc:111', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: a.now(), status: 'working' });
+    const before = a.office.get('acc:111')!;
+    const b = makeOffice(names);
+    b.office.addMain({ id: 'acc:222', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: b.now(), status: 'working' });
+    const after = b.office.get('acc:222')!;
+    expect(after.name).toBe(before.name);
+    expect(after.seed).toBe(before.seed);
+  });
+
+  it('o visual salvo no editor fica com a sessão mesmo depois que outro agente da sala salva o dele', () => {
+    const names = new NameStore(null);
+    const a = makeOffice(names);
+    a.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: a.now(), status: 'working' });
+    a.office.addMain({ id: 'acc:2', account: 'acc', sessionId: 's2', cwd: '/p/a', role: 'x', startedAt: a.now(), status: 'working' });
+    expect(a.office.setCharacter('acc:1', { name: 'Sakura', seed: 1234, parts: {} }).result).toBe('ok');
+    expect(a.office.setCharacter('acc:2', { name: 'Naruto', seed: 5678, parts: {} }).result).toBe('ok');
+    const b = makeOffice(names);
+    b.office.addMain({ id: 'acc:9', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: b.now(), status: 'working' });
+    expect(b.office.get('acc:9')).toMatchObject({ name: 'Sakura', seed: 1234 });
+  });
+
+  it('names.json guarda e relê a aparência', () => {
+    const tmp = tempDir();
+    try {
+      const file = join(tmp.dir, 'names.json');
+      const a = new NameStore(file);
+      a.remember('s1', { name: 'Ana', look: 'f' }, { seed: 42, parts: { hairStyle: 'bob' } });
+      a.remember('s2', { name: 'Bia', look: 'f' });
+      a.flush();
+      const b = new NameStore(file);
+      b.load();
+      expect(b.appearance('s1')).toEqual({ seed: 42, parts: { hairStyle: 'bob' } });
+      expect(b.get('s1')).toEqual({ name: 'Ana', look: 'f' });
+      // Nome de versão anterior (sem aparência): continua valendo, e a aparência fica para a chegada.
+      expect(b.appearance('s2')).toBeUndefined();
+      expect(b.get('s2')).toEqual({ name: 'Bia', look: 'f' });
+    } finally {
+      tmp.cleanup();
+    }
+  });
+
+  it('a dona do personagem de outra sala (worktree que sumiu) mantém o nome e o visual no reinício', () => {
+    const names = new NameStore(null);
+    const a = makeOffice(names);
+    a.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/wt', role: 'x', startedAt: a.now(), status: 'working' });
+    expect(a.office.setCharacter('acc:1', { name: 'Sakura', seed: 77, parts: { hairStyle: 'bob' } }).result).toBe('ok');
+    const b = makeOffice(names);
+    b.office.addMain({ id: 'acc:2', account: 'acc', sessionId: 's1', cwd: '/p/main', role: 'x', startedAt: b.now(), status: 'working' });
+    expect(b.office.get('acc:2')).toMatchObject({ name: 'Sakura', seed: 77, parts: { hairStyle: 'bob' } });
+  });
+
+  it('nome trocado por conflito mantém o visual guardado', () => {
+    const names = new NameStore(null);
+    names.remember('s1', { name: 'Ana', look: 'f' }, { seed: 99, parts: { hairStyle: 'bob' } });
+    names.assign('s1', new Set(['Ana']));
+    expect(names.appearance('s1')).toEqual({ seed: 99, parts: { hairStyle: 'bob' } });
   });
 });

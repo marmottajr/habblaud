@@ -8,13 +8,25 @@
 // Término: <task-notification> (queue-operation 'enqueue', mensagem user ou anexo) casando task-id
 // ou tool-use-id; TaskStop/KillShell/KillBash com o id; fim de turno/interrupção (só os em primeiro
 // plano); /clear ou sessão encerrada (rastreador descartado); idade.
+import { tr } from '../../shared/i18n';
 import type { ShellJob } from '../../shared/types';
 import type { ShellOutcome } from '../../shared/activity';
+import type { Office, ShellDoneInput } from '../model/office';
 
 /** Jobs mais velhos que isso são descartados (o processo certamente já morreu ou a notificação se perdeu). */
 export const SHELL_MAX_AGE_MS = 24 * 3_600_000;
 /** Registro "idle" + shell em segundo plano sem notificação há menos disso = status 'shell' (CLIs antigas). */
 export const SHELL_FALLBACK_MAX_AGE_MS = 12 * 3_600_000;
+/** Só Bash em segundo plano mais velhos que isso (servidor de dev, watch): o agente não espera por eles, fica ocioso. */
+export const SHELL_LONG_RUNNING_MS = 10 * 60_000;
+
+/** Servidores de dev, watchers e afins: não terminam sozinhos, então ninguém espera por eles. */
+const LONG_RUNNING_COMMAND =
+  /\b(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start|serve|watch|preview)\b|vite(?!\s+build)\b|next\s+(?:dev|start)\b|nuxt\s+(?:dev|preview)\b|nodemon\b|tsx\s+watch\b|webpack\s+serve\b|ng\s+serve\b|http-server\b|live-server\b|(?:python3?\s+-m\s+)?http\.server\b|(?:uvicorn|gunicorn|flask\s+run|rails\s+s(?:erver)?|php\s+artisan\s+serve|manage\.py\s+runserver)\b|docker(?:-|\s+)compose\s+up(?![^|;&]*\s-d\b)|tail\s+-f\b)|--watch\b/;
+
+export function isLongRunningCommand(command: string | undefined): boolean {
+  return !!command && LONG_RUNNING_COMMAND.test(command);
+}
 /** Monitor: expira sozinho depois do timeout_ms (padrão 5 min, teto 1 h) + esta folga. */
 const MONITOR_DEFAULT_TIMEOUT_MS = 300_000;
 const MONITOR_MAX_TIMEOUT_MS = 3_600_000;
@@ -285,6 +297,14 @@ export class ShellTracker {
     return false;
   }
 
+  /** Há Bash em segundo plano que o agente pode estar esperando (nem processo de longa duração, nem velho demais)? */
+  awaitsBackgroundShell(now: number): boolean {
+    for (const job of this.jobs.values()) {
+      if (job.background && job.kind === 'shell' && now - job.startedAt < SHELL_LONG_RUNNING_MS && !isLongRunningCommand(job.command)) return true;
+    }
+    return false;
+  }
+
   /**
    * O registro (versão que grava "shell") diz que não há shell em segundo plano rodando: o que sobrou aqui
    * perdeu a notificação. Descarta os Bash em segundo plano (monitores não entram nessa conta do Claude Code).
@@ -335,4 +355,45 @@ export function toShellJob(j: TrackedShell): ShellJob {
   const job: ShellJob = { id: j.taskId ?? j.toolUseId, label: j.label, startedAt: j.startedAt, background: j.background, kind: j.kind };
   if (j.command) job.command = j.command;
   return job;
+}
+
+/** O que os shells de uma sessão usam do escritório (Office). */
+export type ShellOffice = Pick<Office, 'has' | 'isSubDone' | 'shellDone'>;
+
+/** O subagente dono saiu ou entregou (o principal `main` nunca: o que é dele fica nele). */
+function ownerGone(office: Pick<ShellOffice, 'has' | 'isSubDone'>, main: string, owner: string): boolean {
+  return owner !== main && (!office.has(owner) || office.isSubDone(owner));
+}
+
+/**
+ * Shells mostrados em cada agente de uma sessão (Claude Code) ou árvore (Codex), pelo principal `main`: cada job fica no
+ * dono enquanto ele está no escritório e ativo; o de um subagente que saiu ou entregou continua rodando e passa ao
+ * principal, se estiver em segundo plano (o em primeiro plano morreu com ele).
+ */
+export function shellsByOwner(office: Pick<ShellOffice, 'has' | 'isSubDone'>, main: string, jobs: readonly TrackedShell[]): Map<string, ShellJob[]> {
+  const byOwner = new Map<string, ShellJob[]>();
+  for (const job of jobs) {
+    let owner = job.owner;
+    if (ownerGone(office, main, owner)) {
+      if (!job.background) continue;
+      owner = main;
+    }
+    byOwner.set(owner, [...(byOwner.get(owner) ?? []), toShellJob(job)]);
+  }
+  return byOwner;
+}
+
+/**
+ * Um shell em segundo plano terminou: atividade 'ShellDone' no dono (ou no principal `main`, se o dono saiu ou
+ * entregou), com o detalhe "Código de saída N — comando" (senão o resumo da notificação). `live: false` = releitura.
+ */
+export function reportShellDone(office: ShellOffice, main: string, fin: ShellFinish, live: boolean): void {
+  const job = fin.job;
+  if (job.kind !== 'shell' || !job.background) return;
+  const owner = ownerGone(office, main, job.owner) ? main : job.owner;
+  const exit = fin.summary ? /exit code (-?\d+)/i.exec(fin.summary)?.[1] : undefined;
+  const detail = [exit !== undefined ? tr('Código de saída {0}', [exit]) : undefined, job.command].filter(Boolean).join(' — ') || fin.summary;
+  const input: ShellDoneInput = { id: job.taskId ?? job.toolUseId, label: job.label, startedAt: job.startedAt };
+  if (job.command) input.command = job.command;
+  office.shellDone(owner, input, fin.outcome, fin.at, detail ? { live, summary: detail } : { live });
 }

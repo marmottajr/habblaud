@@ -7,11 +7,21 @@ import { parseAppearanceParts, parseCharacterName, parseSeed, type AppearancePar
 import { pickName, type PersonName } from '../../shared/names';
 import { errMsg, log } from '../log';
 import { tr } from '../../shared/i18n';
+import { normalizeCwd } from './rooms';
 
 interface StoredName {
   name: string;
   look: 'f' | 'm';
+  /** Aparência da sessão (seed e peças do editor): a mesma conversa reaberta noutro processo volta igual. */
+  seed?: number;
+  parts?: AppearanceParts;
   at: number;
+}
+
+/** Aparência guardada de uma sessão. */
+export interface SessionLook {
+  seed: number;
+  parts?: AppearanceParts;
 }
 
 /**
@@ -77,13 +87,25 @@ export class NameStore {
       const j = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<NamesFile>;
       for (const [key, v] of Object.entries(j.names ?? {})) {
         if (v && typeof v.name === 'string' && (v.look === 'f' || v.look === 'm')) {
-          this.names.set(key, { name: v.name, look: v.look, at: typeof v.at === 'number' ? v.at : 0 });
+          const s: StoredName = { name: v.name, look: v.look, at: typeof v.at === 'number' ? v.at : 0 };
+          const seed = parseSeed(v.seed);
+          if (seed !== null) {
+            s.seed = seed;
+            const parts = v.parts === undefined ? undefined : parseAppearanceParts(v.parts);
+            if (parts && Object.keys(parts).length) s.parts = parts;
+          }
+          this.names.set(key, s);
         }
       }
       const rooms = j.rooms && typeof j.rooms === 'object' && !Array.isArray(j.rooms) ? j.rooms : {};
-      for (const [roomId, v] of Object.entries(rooms)) {
+      for (const [key, v] of Object.entries(rooms)) {
         const c = parseStoredCharacter(v);
-        if (c) this.rooms.set(roomId, c);
+        if (!c) continue;
+        // Sala gravada antes de o id ser normalizado (drive minúsculo, \\?\, file://): passa para o id de hoje; se as
+        // duas grafias existirem, fica a usada por último. Um id já normalizado não muda.
+        const roomId = normalizeCwd(key);
+        const prev = this.rooms.get(roomId);
+        if (!prev || c.at > prev.at) this.rooms.set(roomId, c);
       }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') log.warn(tr('names.json ilegível ({0}); começando do zero.', [errMsg(err)]));
@@ -99,19 +121,48 @@ export class NameStore {
       return { name: stored.name, look: stored.look };
     }
     const person = pickName(key, used);
-    this.remember(key, person);
+    // Nome trocado por conflito: a aparência guardada continua (é ela que reconhece o agente).
+    this.remember(key, person, stored?.seed !== undefined ? { seed: stored.seed, parts: stored.parts } : undefined);
     return person;
   }
 
-  /** Associa `person` a mais uma chave (ex.: a sessão nova depois de um /clear). */
-  remember(key: string, person: PersonName): void {
-    this.names.set(key, { name: person.name, look: person.look, at: this.now() });
+  /** Associa `person` (e, se vier, a aparência) a mais uma chave (ex.: a sessão nova depois de um /clear). */
+  remember(key: string, person: PersonName, look?: SessionLook): void {
+    const s: StoredName = { name: person.name, look: person.look, at: this.now() };
+    if (look) {
+      s.seed = look.seed;
+      if (look.parts && Object.keys(look.parts).length) s.parts = { ...look.parts };
+    }
+    this.names.set(key, s);
     this.scheduleFlush();
   }
 
   get(key: string): PersonName | undefined {
     const s = this.names.get(key);
     return s ? { name: s.name, look: s.look } : undefined;
+  }
+
+  /** Aparência guardada da sessão `key` (undefined = nunca guardada: nomes de versões anteriores). */
+  appearance(key: string): SessionLook | undefined {
+    const s = this.names.get(key);
+    if (!s || s.seed === undefined) return undefined;
+    return s.parts ? { seed: s.seed, parts: { ...s.parts } } : { seed: s.seed };
+  }
+
+  /** Guarda a aparência da sessão `key` (que já tem nome). */
+  setAppearance(key: string, look: SessionLook): void {
+    const s = this.names.get(key);
+    if (!s) return;
+    s.seed = look.seed;
+    if (look.parts && Object.keys(look.parts).length) s.parts = { ...look.parts };
+    else delete s.parts;
+    s.at = this.now();
+    this.scheduleFlush();
+  }
+
+  /** Esquece o nome e a aparência da sessão `key` ("Voltar ao sorteio"). */
+  forget(key: string): void {
+    if (this.names.delete(key)) this.scheduleFlush();
   }
 
   // ---------------------------------------------------------------- personagem de cada sala (projeto)
@@ -139,10 +190,13 @@ export class NameStore {
     if (this.rooms.delete(roomId)) this.scheduleFlush();
   }
 
-  /** Nomes escolhidos para as salas (nome -> sala), sem a `exceptRoom`. */
-  reservedNames(exceptRoom?: string): Map<string, string> {
+  /** Nomes escolhidos para as salas (nome -> sala), sem a `exceptRoom` nem os da sessão `exceptOwner`. */
+  reservedNames(exceptRoom?: string, exceptOwner?: string): Map<string, string> {
     const out = new Map<string, string>();
-    for (const [roomId, c] of this.rooms) if (roomId !== exceptRoom) out.set(c.name, roomId);
+    for (const [roomId, c] of this.rooms) {
+      if (roomId === exceptRoom || (exceptOwner !== undefined && c.owner === exceptOwner)) continue;
+      out.set(c.name, roomId);
+    }
     return out;
   }
 
