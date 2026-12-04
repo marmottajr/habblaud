@@ -32,6 +32,19 @@ describe('agendador de sons', () => {
     for (const k of Object.keys(CATEGORY_OF) as SoundKind[]) expect(DEFAULT_SOUND_SETTINGS[CATEGORY_OF[k]]).toBe(true);
   });
 
+  it('rua: car e door pertencem a street, respeitam a categoria e o intervalo mínimo', () => {
+    expect(CATEGORY_OF.car).toBe('street');
+    expect(CATEGORY_OF.door).toBe('street');
+    expect(sanitizeSoundSettings({}).street).toBe(true);
+    expect(on({ street: false }).decide('car', 0)).toBeNull();
+    expect(on({ street: false }).decide('door', 0)).toBeNull();
+    const s = on();
+    expect(s.decide('car', 0)).not.toBeNull();
+    expect(s.decide('car', MIN_GAP_MS.car - 1)).toBeNull();
+    expect(s.decide('car', MIN_GAP_MS.car)).not.toBeNull();
+    expect(s.decide('door', 10_000)).not.toBeNull();
+  });
+
   it('volume mestre: curva perceptual, zero emudece, proximidade atenua', () => {
     expect(masterGain(0)).toBe(0);
     expect(masterGain(1)).toBe(1);
