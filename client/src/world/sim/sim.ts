@@ -170,7 +170,7 @@ export class Sim {
   ) {
     this.visit = !!mode.visit;
     this.carsOn = !!mode.cars;
-    this.street = mode.street ?? new Street();
+    this.street = mode.street ?? new Street(Math.random, this.carsOn);
     this.social = new Social(this, storage);
     this.building = assembleBuilding(columnsFor([]), [], 0);
     this.finder = new PathFinder(this.building.grid);
