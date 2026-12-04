@@ -57,7 +57,7 @@ export function createWorld(canvas: HTMLCanvasElement, store: OfficeStore, o: Cr
   const visitMode = !!o.visit;
   const camera = new Camera();
   // Simulação e desenho são recriados quando o timelapse entra, pula ou sai (rebuild).
-  let sim = new Sim(art, () => options, undefined, { visit: visitMode });
+  let sim = new Sim(art, () => options, undefined, { visit: visitMode, cars: !visitMode });
   let renderer = new Renderer(canvas, art, sim, camera);
   /** Canvas da tela: sempre na densidade real (textos nítidos). */
   const view = renderer.ctx;
@@ -451,7 +451,7 @@ export function createWorld(canvas: HTMLCanvasElement, store: OfficeStore, o: Cr
   const rebuild = () => {
     // As carteiras ao vivo gravam a cada 5 s: não perde o que mudou desde a última vez (no replay, não grava nada).
     sim.social.wallets.save(Date.now());
-    sim = new Sim(art, () => options, playback ? null : undefined, { visit: visitMode });
+    sim = new Sim(art, () => options, playback ? null : undefined, { visit: visitMode, cars: !visitMode });
     renderer = new Renderer(scene ?? canvas, art, sim, camera);
     if (assets) renderer.setAssets(assets);
     if (playback) {

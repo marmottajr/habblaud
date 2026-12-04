@@ -7,8 +7,10 @@ import { hash32 } from '../../../shared/hash';
 import { TILE } from '../art/api';
 import type { Camera } from './camera';
 import type { Renderer } from './render/renderer';
+import type { CarKind } from './render/traffic';
 import { oldestShell } from './sim/shell';
 import type { Sim } from './sim/sim';
+import type { ArrivalPhase } from './sim/street';
 import type { GatherKind } from './social/gathering';
 
 /** Um shell para os cenários de depuração: campos de ShellJob opcionais + idade relativa. */
@@ -51,6 +53,10 @@ export interface WorldDebug {
   reset(): void;
   /** Força a hora do dia (0–24) para o ciclo dia/noite; null volta à hora local. */
   setHour(hour: number | null): void;
+  /** Carros na rua agora (tipo, sentido, posição, frenagem e, se for de quem chega, o agente e a fase). */
+  street(): Array<{ kind: CarKind; dir: 1 | -1; x: number; speed: number; braking: boolean; arrival: string | null; phase: ArrivalPhase | null }>;
+  /** Põe um carro na entrada da faixa (ou em `x`); `stopped` o deixa parado, formando fila. false se a entrada está ocupada. */
+  spawnCar(kind: CarKind, dir?: 1 | -1, opts?: { x?: number; stopped?: boolean; color?: number }): boolean;
   /** Centraliza a câmera num ponto (tiles) com zoom opcional, sem animação. */
   lookAt(tx: number, ty: number, zoom?: number): void;
   /** Centraliza a câmera numa sala (id ou nome). */
@@ -307,6 +313,10 @@ export function createDebug(sim: Sim, renderer: Renderer, camera: Camera, onCame
     setHour: (h) => {
       renderer.hourOverride = h;
     },
+
+    street: () => sim.street.cars.map((c) => ({ kind: c.kind, dir: c.dir, x: c.x, speed: c.speed, braking: !!c.braking, arrival: c.arrival, phase: c.phase })),
+
+    spawnCar: (kind, dir = 1, opts) => sim.street.spawn(kind, dir, opts),
 
     lookAt: (tx, ty, zoom) => {
       onCameraMoved();

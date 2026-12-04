@@ -31,6 +31,7 @@ import {
 } from './behavior';
 import { Character, dirOf, facing } from './character';
 import { Elevator } from './elevator';
+import { Street } from './street';
 import { RoomFxState } from './github';
 import { RoomState } from './room-state';
 import { countShells, latestShellDone, shellLabel, shellStage, shellWaitSince, spinDir, spinPhase, yawnPhase } from './shell';
@@ -58,6 +59,10 @@ export interface SimMode {
    * de quem está à toa há muito tempo, cronômetro do balão); mais o visitante e as luzes da visita.
    */
   visit?: boolean;
+  /** Trânsito e carros de quem chega. Padrão: desligado (testes e Visita; só o escritório liga). */
+  cars?: boolean;
+  /** Rua pronta (testes: `new Street(rngFixo, false)`). Padrão: uma nova. */
+  street?: Street;
 }
 
 /** Luzes da visita: 'away' (pausado) apaga tudo; 'discreet' acende as salas vazias; 'live' é o `Sim` de sempre. */
@@ -103,6 +108,8 @@ export class Sim {
   readonly rooms = new Map<string, RoomState>();
   readonly spots = new SpotRegistry();
   readonly elevators: Elevator[] = [];
+  readonly street: Street;
+  private readonly carsOn: boolean;
   building: BuildingLayout;
   readonly finder: PathFinder;
   /** Incrementa quando o prédio muda (salas surgem/somem, largura). */
@@ -155,6 +162,8 @@ export class Sim {
     mode: SimMode = {},
   ) {
     this.visit = !!mode.visit;
+    this.carsOn = !!mode.cars;
+    this.street = mode.street ?? new Street();
     this.social = new Social(this, storage);
     this.building = assembleBuilding(columnsFor([]), [], 0);
     this.finder = new PathFinder(this.building.grid);
@@ -613,6 +622,7 @@ export class Sim {
   update(dt: number, now: number): void {
     this.now = now;
     for (const e of this.elevators) e.update(dt, now);
+    if (this.carsOn) this.street.update(dt, now, this.building.cols, (id) => this.chars.has(id));
     this.updateRooms(now);
     this.social.update(now);
     if (this.roomFx.active.size) this.roomFx.update(this, now);
