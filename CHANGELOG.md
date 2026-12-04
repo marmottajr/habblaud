@@ -77,6 +77,12 @@ do meio (0.**3**.0).
   termina sozinho (`pnpm dev`, `vite`, `next dev`, `nodemon`, `--watch`, `docker compose up` sem `-d`...) não conta
   como espera desde o início; qualquer outro, depois de 10 minutos. O agente fica ocioso e o shell continua listado
   nos detalhes.
+### Adicionado
+
+- **Cidade dos projetos.** Um botão novo na barra do topo mostra uma rua em pixel art com um prédio por projeto
+  aberto no escritório, numa rua por disco (C:, D:). Os worktrees entram no prédio do projeto, os andares crescem
+  com os commits do git e cada janela acesa é uma sessão. Clicar num prédio deixa no escritório só as salas daquele
+  projeto; o selo “Prédio” na barra volta a mostrar todos.
 
 ## [1.0.3] - 2026-10-16
 
