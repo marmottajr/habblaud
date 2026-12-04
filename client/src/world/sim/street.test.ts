@@ -172,6 +172,18 @@ describe('Street', () => {
     expect(c.phase).toBe('merge');
   });
 
+  it('chamar o mesmo id enquanto o carro anterior faz merge enfileira um carro novo', () => {
+    const { st, clock } = fresh();
+    st.call('a', clock.now);
+    run(st, clock, 60_000, ALIVE, () => st.arrival('a')?.phase === 'stopped');
+    st.release('a', clock.now);
+    run(st, clock, 5_000, ALIVE, () => st.cars.some((c) => c.arrival === 'a' && c.phase === 'merge'));
+    expect(st.cars.some((c) => c.arrival === 'a' && c.phase === 'merge')).toBe(true);
+    st.call('a', clock.now);
+    run(st, clock, 100);
+    expect(st.arrival('a')?.phase).toBe('drive');
+  });
+
   it('20 s parado sem release: merge', () => {
     const { st, clock } = fresh();
     st.call('a', clock.now);

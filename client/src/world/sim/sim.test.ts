@@ -913,6 +913,34 @@ describe('chegada de carro', () => {
     expect(sim.entrance.door).toBe(0);
   });
 
+  it('mudança de status durante a espera e depois faixa travada: o agente chega visível pelo elevador', () => {
+    const [id] = ids(true, 1);
+    const { sim, clock } = start([]);
+    const g = streetGeometry(columnsFor([]));
+    expect(sim.street.spawn('sedan', 1, { x: g.x0 + 20, stopped: true })).toBe(true);
+    sim.applySnapshot(snap(rooms, [agent('ana', '/a', 'working'), agent(id, '/a', 'working')], 3), clock.now);
+    const ch = sim.chars.get(id)!;
+    run(sim, clock, 5);
+    expect(stepOf(ch)).toBe('car');
+    sim.applySnapshot(snap(rooms, [agent('ana', '/a', 'working'), agent(id, '/a', 'waiting')], 4), clock.now);
+    run(sim, clock, 60, () => stepOf(ch) === 'elevOut');
+    expect(stepOf(ch)).toBe('elevOut');
+    run(sim, clock, 30);
+    expect(ch.inside).toBe(false);
+    expect(ch.alpha).toBe(1);
+  });
+
+  it('fastForward com o agente ainda no carro e saindo: some sem aparecer no corredor', () => {
+    const [id] = ids(true, 1);
+    const { sim, clock } = start([agent(id, '/a', 'working')]);
+    const ch = sim.chars.get(id)!;
+    run(sim, clock, 0.1);
+    expect(ch.step?.t === 'car' && ch.step.phase).toBe(0);
+    ch.mode = 'leave';
+    sim.fastForward(clock.now);
+    expect(sim.chars.has(id)).toBe(false);
+  });
+
   it('fastForward na fase 2: no tile (1, ENTRANCE_ROW), fora do carro e porta solta', () => {
     const [id] = ids(true, 1);
     const { sim, clock } = start([agent(id, '/a', 'working')]);

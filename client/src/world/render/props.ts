@@ -370,7 +370,7 @@ const CAR_COLORS: [string, string, string][] = [
   ['#3f7fd8', '#2c5ea6', '#7fb0f0'],
   ['#f2f2ee', '#c4c6c8', '#ffffff'],
   ['#2fb3a3', '#1f8579', '#79dccf'],
-  ['#4a5468', '#323a4a', '#76819a'],
+  ['#5c667c', '#434b5e', '#8c96ac'],
   ['#8a5cc7', '#65419a', '#b592e6'],
   ['#3f9a52', '#2c733b', '#79c98a'],
   ['#c7c9cf', '#9a9da6', '#e8eaee'],
@@ -541,9 +541,9 @@ function taxiDetail(k: CarCtx): void {
   px.set(18, 1, '#e8b830');
   // faixa quadriculada na linha de cintura
   for (let x = 3; x <= 32; x++) px.set(x, 10, x % 2 ? CAR_OUT : '#fdfbf0');
-  // número na porta (dígitos de 2 px)
+  // número na porta (dígitos de 3 px de altura)
   px.rect(CAR_OUT, 20, 11, 1, 3);
-  px.set(19, 12, CAR_OUT);
+  px.set(19, 11, CAR_OUT);
   px.rect(CAR_OUT, 22, 11, 2, 1);
   px.rect(CAR_OUT, 23, 12, 1, 2);
   handle(k, 14, 12);
@@ -925,7 +925,6 @@ export function shadowSprite(): PropSprite {
   return s;
 }
 
-/** Brilho radial (desenhado com composição aditiva). */
 /**
  * Facho do farol: cone em V que abre a partir da lâmpada (vértice à esquerda, abrindo para a direita), mais forte
  * perto do carro e sumindo longe, com bordas suaves e um ponto quente na lâmpada. Desenhado virado para a direita.
@@ -962,6 +961,7 @@ export function headlightSprite(color: string, w = 84, h = 30): HTMLCanvasElemen
   return c;
 }
 
+/** Brilho radial (desenhado com composição aditiva). */
 export function glowSprite(color: string, size = 64): HTMLCanvasElement {
   const key = `glow:${color}:${size}`;
   const hit = cache.get(key);

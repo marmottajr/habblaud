@@ -44,15 +44,19 @@ const PULL_DIST = 72;
 /** Distância de segurança: o mínimo mais ~0,6 s na velocidade atual. */
 const safeGap = (speed: number) => MIN_GAP + 6 + speed * 0.6;
 
+/** Faixas reaproveitadas entre chamadas (o timelapse chama até 80 vezes por quadro); y > 0, então y·dir é único por faixa. */
+const laneBuckets = new Map<number, TrafficCar[]>();
+
 export function stepTraffic(cars: TrafficCar[], dt: number): void {
-  const lanes = new Map<string, TrafficCar[]>();
+  for (const l of laneBuckets.values()) l.length = 0;
   for (const c of cars) {
-    const k = `${c.y}:${c.dir}`;
-    const l = lanes.get(k);
+    const k = c.y * c.dir;
+    const l = laneBuckets.get(k);
     if (l) l.push(c);
-    else lanes.set(k, [c]);
+    else laneBuckets.set(k, [c]);
   }
-  for (const lane of lanes.values()) {
+  for (const lane of laneBuckets.values()) {
+    if (!lane.length) continue;
     // do mais adiantado para o mais atrasado: cada um já conhece a posição nova do da frente
     lane.sort((a, b) => b.dir * (b.x - a.x));
     let lead: TrafficCar | null = null;

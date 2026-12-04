@@ -86,7 +86,7 @@ export class SoundCues {
 
   /** Passagem do carro ao entrar na tela (uma vez por carro) e a porta batendo quando o carro de quem chega fecha. */
   private street(view: ViewRect, near: number, emit: (cue: SoundCue) => void): void {
-    const alive = new Set<string>();
+    let alive: Set<string> | null = null;
     for (const c of this.sim.street.cars) {
       const seen = this.inView(c.x, c.y, view, 0);
       if (seen && !this.seenCars.has(c)) {
@@ -94,14 +94,14 @@ export class SoundCues {
         emit({ kind: 'car', gain: near * (c.kind === 'bus' ? 1 : c.kind === 'coupe' ? 0.9 : 0.65), pan: this.pan(c.x, view) });
       }
       if (c.arrival === null) continue;
-      alive.add(c.arrival);
+      (alive ??= new Set()).add(c.arrival);
       const prev = this.phases.get(c.arrival);
       this.phases.set(c.arrival, c.phase);
       if (c.phase === 'closing' && prev !== undefined && prev !== 'closing') {
         emit({ kind: 'door', gain: this.inView(c.x, c.y, view, 24) ? near : 0.5 * near, pan: this.pan(c.x, view) });
       }
     }
-    for (const id of this.phases.keys()) if (!alive.has(id)) this.phases.delete(id);
+    if (this.phases.size) for (const id of this.phases.keys()) if (!alive?.has(id)) this.phases.delete(id);
   }
 
   /** Pingue-pongue (raquetadas e quiques no ritmo da bolinha desenhada) e o fliperama. */

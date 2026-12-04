@@ -650,7 +650,7 @@ export class Sim {
     this.now = now;
     for (const e of this.elevators) e.update(dt, now);
     this.entrance.update(dt, now);
-    if (this.carsOn) this.street.update(dt, now, this.building.cols, (id) => this.chars.has(id));
+    this.street.update(dt, now, this.building.cols, (id) => this.chars.has(id));
     this.updateRooms(now);
     this.social.update(now);
     if (this.roomFx.active.size) this.roomFx.update(this, now);
@@ -1061,8 +1061,11 @@ export class Sim {
       if (ch.stepT >= CAR_WAIT_MAX_MS && car?.phase !== 'stopped') {
         this.street.cancel(ch.id, now);
         const el = this.placeInElevator(ch, now);
-        ch.queue.unshift({ t: 'elevOut', elev: el.index, phase: 0 });
-        return true;
+        // vira o passo atual (não a fila): um replan pendente limparia a fila e deixaria o agente invisível
+        ch.step = { t: 'elevOut', elev: el.index, phase: 0 };
+        ch.stepT = 0;
+        ch.stepStarted = false;
+        return false;
       }
       ch.setPose('stand');
       if (car) {
@@ -2160,6 +2163,7 @@ export class Sim {
         break;
       }
       case 'car':
+        if (s.phase === 0 && ch.mode === 'leave') ch.gone = true;
         this.street.cancel(ch.id, now);
         this.entrance.release(ch.id, now);
         this.carWalk.delete(ch.id);

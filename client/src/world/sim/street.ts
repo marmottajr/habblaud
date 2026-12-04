@@ -81,11 +81,19 @@ export class Street {
   }
 
   arrival(id: string): StreetCar | undefined {
-    return this.cars.find((c) => c.arrival === id);
+    let merging: StreetCar | undefined;
+    for (const c of this.cars) {
+      if (c.arrival !== id) continue;
+      if (c.phase !== 'merge') return c;
+      merging = c;
+    }
+    return merging;
   }
 
   call(id: string, _now: number): void {
-    if (this.pending.includes(id) || this.arrival(id)) return;
+    // um carro anterior do mesmo id já saindo (merge) não impede uma chamada nova
+    const c = this.arrival(id);
+    if (this.pending.includes(id) || (c && c.phase !== 'merge')) return;
     this.pending.push(id);
   }
 
@@ -125,8 +133,8 @@ export class Street {
     const g = streetGeometry(cols);
     for (let i = 0; i < n; i++) {
       const t = now - dt * 1000 + h * 1000 * (i + 1);
-      for (const id of this.pending.filter((p) => !alive(p))) this.cancel(id, t);
-      for (const c of this.cars) if (c.arrival !== null && !alive(c.arrival)) this.cancel(c.arrival, t);
+      if (this.pending.length) for (const id of this.pending.filter((p) => !alive(p))) this.cancel(id, t);
+      for (const c of this.cars) if (c.arrival !== null && c.phase !== 'merge' && !alive(c.arrival)) this.cancel(c.arrival, t);
       this.spawnAmbient(t, g);
       this.spawnArrivals(g);
       stepTraffic(this.cars, h);

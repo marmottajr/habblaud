@@ -22,6 +22,7 @@ import { layerProps, overlaps, redrawSet, type DepthRect, type Rect } from './fu
 import { RoomFxRenderer } from './github-fx';
 import { Lighting } from './lighting';
 import { Particles } from './particles';
+import { CAR_DIMS } from './traffic';
 import { carLamps, carSprite, entranceDoorSprite, propSprite, shadowSprite, WHEEL_FRAMES } from './props';
 import { countBadge, fallbackIcon } from './shell-sprites';
 import { decorateElevator, drawSeasonalLights, drawSeasonalWindow, seasonalCostume, seasonalFurniture } from './seasonal';
@@ -127,7 +128,7 @@ export class Renderer {
   }
   /**
    * O último quadro desenhou algo andando (personagem andando/correndo, sala em montagem, partículas, pingue-pongue):
-   * o laço fica a 30 qps; sem isso cai para 10 (pacing.ts). Carro não conta: quase sempre há um passando.
+   * o laço fica a 30 qps; sem isso cai para 10 (pacing.ts). Carro ambiente não conta (quase sempre há um passando); carro de quem chega conta.
    */
   motion = false;
   private ents: Ent[] = [];
@@ -558,7 +559,10 @@ export class Renderer {
         push(K.Prop, prop.y, prop, null, alpha);
       }
     }
-    for (const car of this.cars) if (visible(car.x - 24, car.y - 24, 48, 28)) push(K.Car, car.y + car.dy, car, null, 1);
+    for (const car of this.cars) {
+      const d = CAR_DIMS[car.kind];
+      if (visible(car.x - d.w / 2 - 2, car.y + car.dy - d.h - 2, d.w + 4, d.h + 8)) push(K.Car, car.y + car.dy, car, null, 1);
+    }
     if (visible(0, ENTRANCE_ROW * TILE - 4, TILE, TILE + 8)) push(K.Door, ENTRANCE_ROW * TILE + FOOT_DY - 1, null, null, 1);
     ents.sort((a, b) => a.y - b.y || a.k - b.k);
 
