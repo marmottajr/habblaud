@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { canSpawn, CAR_HALF, stepTraffic, type TrafficCar } from './traffic';
+
+const car = (x: number, speed: number, over: Partial<TrafficCar> = {}): TrafficCar => ({ x, y: 100, dir: 1, speed, cruise: speed, kind: 'sedan', color: 0, odo: 0, ...over });
+const gap = (back: TrafficCar, front: TrafficCar) => Math.abs(front.x - back.x) - CAR_HALF[back.kind] - CAR_HALF[front.kind];
+
+describe('stepTraffic', () => {
+  it('um carro sozinho segue na velocidade de cruzeiro', () => {
+    const c = car(0, 50);
+    stepTraffic([c], 1);
+    expect(c.x).toBeCloseTo(50);
+    expect(c.odo).toBeCloseTo(50);
+  });
+
+  it('o mais rápido atrás nunca atravessa o da frente (nos dois sentidos)', () => {
+    for (const dir of [1, -1] as const) {
+      const front = car(dir * 60, 30, { dir });
+      const back = car(0, 70, { dir });
+      for (let i = 0; i < 600; i++) {
+        stepTraffic([back, front], 1 / 60);
+        expect(gap(back, front)).toBeGreaterThanOrEqual(3.99);
+        expect(dir * (front.x - back.x)).toBeGreaterThan(0);
+      }
+      // depois de alcançar, anda no ritmo do da frente
+      expect(back.speed).toBeCloseTo(front.speed, 0);
+    }
+  });
+
+  it('freia suave: a velocidade não cai mais que a frenagem máxima por quadro', () => {
+    const front = car(80, 20);
+    const back = car(0, 70);
+    let prev = back.speed;
+    for (let i = 0; i < 300; i++) {
+      stepTraffic([back, front], 1 / 60);
+      if (gap(back, front) > 4.5) expect(prev - back.speed).toBeLessThanOrEqual(140 / 60 + 1e-6);
+      prev = back.speed;
+    }
+  });
+
+  it('faixas diferentes não se atrapalham', () => {
+    const a = car(0, 70);
+    const b = car(20, 20, { y: 140, dir: -1 });
+    stepTraffic([a, b], 1);
+    expect(a.speed).toBe(70);
+  });
+
+  it('o da frente sumindo, o de trás volta a acelerar até o cruzeiro', () => {
+    const back = car(0, 10, { cruise: 60 });
+    for (let i = 0; i < 240; i++) stepTraffic([back], 1 / 60);
+    expect(back.speed).toBeCloseTo(60);
+  });
+});
+
+describe('canSpawn', () => {
+  it('não entra com a entrada da faixa ocupada', () => {
+    expect(canSpawn([car(10, 40)], 100, 1, 0, 'van')).toBe(false);
+    expect(canSpawn([car(200, 40)], 100, 1, 0, 'van')).toBe(true);
+    expect(canSpawn([car(10, 40, { y: 140 })], 100, 1, 0, 'van')).toBe(true);
+  });
+});

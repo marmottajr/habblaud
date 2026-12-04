@@ -20,7 +20,8 @@ import { layerProps, overlaps, redrawSet, type DepthRect, type Rect } from './fu
 import { RoomFxRenderer } from './github-fx';
 import { Lighting } from './lighting';
 import { Particles } from './particles';
-import { carSprite, propSprite, shadowSprite } from './props';
+import { CAR_COLOR_COUNT, carSprite, propSprite, shadowSprite, WHEEL_FRAMES } from './props';
+import { CAR_HALF, canSpawn, stepTraffic, type CarKind, type TrafficCar } from './traffic';
 import { countBadge, fallbackIcon } from './shell-sprites';
 import { decorateElevator, drawSeasonalLights, drawSeasonalWindow, seasonalCostume, seasonalFurniture } from './seasonal';
 import { buildAreaVis, furnitureSprites, opaqueBounds, paintShell, toWallVis, WALL_MARGIN, wallItemOrigin, wallSprites, type AreaVis, type FurnVis, type WallVis } from './scene';
@@ -65,13 +66,9 @@ interface FurnLayer {
   dynState: number[];
 }
 
-interface Car {
-  x: number;
-  y: number;
-  dir: 1 | -1;
-  speed: number;
-  variant: number;
-}
+type Car = TrafficCar & { half: number };
+/** Sedã e hatch mais comuns; van e táxi de vez em quando. */
+const CAR_KINDS: CarKind[] = ['sedan', 'sedan', 'sedan', 'hatch', 'hatch', 'van', 'taxi'];
 
 /** Posição da cabeça (px de mundo) de cada personagem desenhado neste frame. */
 export interface HeadInfo {
@@ -1364,8 +1361,10 @@ export class Renderer {
   }
 
   private drawCar(car: Car): void {
-    const s = carSprite(car.variant, car.dir < 0);
-    this.ctx.drawImage(s.canvas, Math.round(car.x - s.ax), Math.round(car.y - s.ay));
+    // rodas giram com a distância; a carroceria balança 1 px de leve enquanto anda
+    const s = carSprite(car.kind, car.color, car.dir < 0, Math.floor(car.odo / 3) % WHEEL_FRAMES);
+    const bob = car.speed > 5 && Math.floor(car.odo / 11) % 4 === 0 ? 1 : 0;
+    this.ctx.drawImage(s.canvas, Math.round(car.x - s.ax), Math.round(car.y - s.ay) - bob);
   }
 
   private updateCars(now: number, dt: number): void {
@@ -1375,9 +1374,15 @@ export class Renderer {
     if (now >= this.nextCarAt) {
       this.nextCarAt = now + 4000 + Math.random() * 9000;
       const lane = this.exterior.lanes[Math.floor(Math.random() * this.exterior.lanes.length)];
-      if (lane) this.cars.push({ x: lane.dir > 0 ? x0 : x1, y: lane.y, dir: lane.dir, speed: 38 + Math.random() * 30, variant: Math.floor(Math.random() * 6) });
+      const kind = CAR_KINDS[Math.floor(Math.random() * CAR_KINDS.length)];
+      const x = lane && (lane.dir > 0 ? x0 : x1);
+      // faixa com a entrada ocupada: esse carro não vem (sem nascer em cima de outro)
+      if (lane && canSpawn(this.cars, lane.y, lane.dir, x!, kind)) {
+        const cruise = (kind === 'van' ? 32 : 38) + Math.random() * 30;
+        this.cars.push({ x: x!, y: lane.y, dir: lane.dir, speed: cruise, cruise, kind, color: Math.floor(Math.random() * CAR_COLOR_COUNT), odo: 0, half: CAR_HALF[kind] });
+      }
     }
-    for (const c of this.cars) c.x += c.dir * c.speed * Math.min(dt, 0.1);
+    stepTraffic(this.cars, Math.min(dt, 0.1));
     if (this.cars.length) this.cars = this.cars.filter((c) => c.x >= x0 - 10 && c.x <= x1 + 10);
   }
 

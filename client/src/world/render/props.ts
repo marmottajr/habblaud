@@ -3,6 +3,7 @@
 // cinza-azulado escuro, 3–4 tons por material, luz vinda de cima/esquerda.
 import { mulberry32 } from '../../../../shared/hash';
 import type { ExteriorProp } from '../layout/types';
+import type { CarKind } from './traffic';
 
 export interface PropSprite {
   canvas: HTMLCanvasElement;
@@ -368,58 +369,100 @@ const CAR_COLORS: [string, string, string][] = [
   ['#d9534a', '#a83a33', '#f08a80'],
   ['#3f7fd8', '#2c5ea6', '#7fb0f0'],
   ['#f2f2ee', '#c4c6c8', '#ffffff'],
-  ['#f2b33d', '#c88a1f', '#ffd889'],
   ['#2fb3a3', '#1f8579', '#79dccf'],
   ['#4a5468', '#323a4a', '#76819a'],
+  ['#8a5cc7', '#65419a', '#b592e6'],
+  ['#3f9a52', '#2c733b', '#79c98a'],
+  ['#c7c9cf', '#9a9da6', '#e8eaee'],
 ];
+const TAXI: [string, string, string] = ['#f5c242', '#c9952a', '#ffe08a'];
+export const CAR_COLOR_COUNT = CAR_COLORS.length;
+/** Quadros de giro das rodas (o brilho do cubo dá a volta). */
+export const WHEEL_FRAMES = 4;
 
-/** Carro visto de lado (3/4), virado para a direita; `flip` desenha para a esquerda. */
-export function carSprite(variant: number, flip: boolean): PropSprite {
-  const key = `car:${variant % CAR_COLORS.length}:${flip ? 1 : 0}`;
+type R = [number, number, number, number];
+interface CarShape {
+  w: number;
+  h: number;
+  /** Silhueta da carroceria (contorno escuro em volta de cada retângulo). */
+  body: R[];
+  /** Linha de cintura: abaixo dela, a lataria em tom escuro. */
+  belt: number;
+  glass: R[];
+  wheels: number[];
+  /** Porta(s): emenda vertical e maçaneta. */
+  doors: number[];
+}
+
+const SHAPES: Record<CarKind, CarShape> = {
+  sedan: { w: 36, h: 20, body: [[2, 9, 32, 7], [9, 4, 16, 6], [25, 7, 4, 3], [5, 7, 4, 3]], belt: 12, glass: [[10, 5, 6, 3], [18, 5, 6, 3], [25, 7, 2, 2]], wheels: [7, 25], doors: [17] },
+  taxi: { w: 36, h: 20, body: [[2, 9, 32, 7], [9, 4, 16, 6], [25, 7, 4, 3], [5, 7, 4, 3]], belt: 12, glass: [[10, 5, 6, 3], [18, 5, 6, 3], [25, 7, 2, 2]], wheels: [7, 25], doors: [17] },
+  hatch: { w: 30, h: 20, body: [[2, 9, 26, 7], [4, 4, 16, 6], [20, 7, 4, 3]], belt: 12, glass: [[5, 5, 6, 3], [13, 5, 6, 3], [20, 7, 2, 2]], wheels: [5, 20], doors: [12] },
+  van: { w: 44, h: 24, body: [[2, 4, 38, 16], [36, 9, 6, 11]], belt: 15, glass: [[30, 6, 6, 5], [36, 10, 3, 4], [6, 6, 8, 4], [16, 6, 8, 4]], wheels: [7, 32], doors: [27, 15] },
+};
+
+/** Veículo visto de lado, virado para a direita; `flip` desenha para a esquerda. Âncora: centro, no chão. */
+export function carSprite(kind: CarKind, color: number, flip: boolean, wheel = 0): PropSprite {
+  const key = `car:${kind}:${color % CAR_COLORS.length}:${flip ? 1 : 0}:${wheel % WHEEL_FRAMES}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const [body, dark, light] = CAR_COLORS[variant % CAR_COLORS.length];
-  const [c, ctx] = makeCanvas(36, 20);
+  const sh = SHAPES[kind];
+  const [body, dark, light] = kind === 'taxi' ? TAXI : CAR_COLORS[color % CAR_COLORS.length];
+  const [c, ctx] = makeCanvas(sh.w, sh.h);
   if (flip) {
-    ctx.translate(36, 0);
+    ctx.translate(sh.w, 0);
     ctx.scale(-1, 1);
   }
-  shadowEllipse(ctx, 18, 17, 16, 2, 0.3);
+  const ground = sh.h - 3;
+  const fill = (col: string, x: number, y: number, w: number, h: number) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(x, y, w, h);
+  };
+  shadowEllipse(ctx, sh.w / 2, ground, sh.w / 2 - 2, 2, 0.32);
   const o = '#2e3648';
-  // carroceria
-  ctx.fillStyle = o;
-  ctx.fillRect(2, 8, 32, 8);
-  ctx.fillRect(8, 3, 18, 6);
-  ctx.fillStyle = body;
-  ctx.fillRect(3, 9, 30, 6);
-  ctx.fillRect(9, 4, 16, 5);
-  ctx.fillStyle = light;
-  ctx.fillRect(3, 9, 30, 1);
-  ctx.fillRect(9, 4, 16, 1);
-  ctx.fillStyle = dark;
-  ctx.fillRect(3, 13, 30, 2);
-  // vidros
-  ctx.fillStyle = '#3a5f86';
-  ctx.fillRect(10, 5, 6, 3);
-  ctx.fillRect(18, 5, 6, 3);
-  ctx.fillStyle = '#9cc7ec';
-  ctx.fillRect(10, 5, 2, 1);
-  ctx.fillRect(18, 5, 2, 1);
-  // farol e lanterna
-  ctx.fillStyle = '#fff3c4';
-  ctx.fillRect(32, 10, 2, 2);
-  ctx.fillStyle = '#e04a3a';
-  ctx.fillRect(2, 10, 1, 2);
-  // rodas
-  for (const wx of [7, 25]) {
-    ctx.fillStyle = o;
-    ctx.fillRect(wx, 13, 5, 5);
-    ctx.fillStyle = '#6b7385';
-    ctx.fillRect(wx + 1, 14, 3, 3);
-    ctx.fillStyle = '#9aa3b5';
-    ctx.fillRect(wx + 2, 15, 1, 1);
+  for (const [x, y, w, h] of sh.body) fill(o, x - 1, y - 1, w + 2, h + 2);
+  for (const [x, y, w, h] of sh.body) fill(body, x, y, w, h);
+  // luz de cima, lataria escura abaixo da cintura, friso e para-choques
+  for (const [x, y, w] of sh.body) fill(light, x, y, w, 1);
+  const [bx, by, bw, bh] = sh.body[0];
+  fill(dark, bx, sh.belt, bw, by + bh - sh.belt);
+  fill(light, bx + 1, sh.belt - 1, bw - 2, 1);
+  fill('#59627a', bx - 1, by + bh - 2, 3, 2);
+  fill('#59627a', bx + bw - 2, by + bh - 2, 3, 2);
+  // vidros com reflexo
+  for (const [x, y, w, h] of sh.glass) {
+    fill('#33506f', x, y, w, h);
+    fill('#9cc7ec', x, y, Math.max(1, Math.floor(w / 3)), 1);
+    if (h > 2) fill('#5f86ad', x + w - 1, y + h - 1, 1, 1);
   }
-  const s = { canvas: c, ax: 18, ay: 17 };
+  // portas: emenda e maçaneta
+  for (const dx of sh.doors) {
+    fill(dark, dx, sh.belt - 3, 1, by + bh - sh.belt + 2);
+    fill('#d9dde6', dx - 3, sh.belt, 2, 1);
+  }
+  // retrovisor, farol e lanterna
+  const front = bx + bw;
+  if (kind !== 'van') fill(o, sh.glass[sh.glass.length - 1][0] - 1, sh.glass[sh.glass.length - 1][1] + 1, 1, 2);
+  fill('#fff3c4', front - 2, by + 1, 2, 2);
+  fill('#ffffff', front - 1, by + 1, 1, 1);
+  fill('#e04a3a', bx, by + 1, 1, 3);
+  if (kind === 'taxi') {
+    fill(o, 14, 1, 7, 3);
+    fill('#fff6d0', 15, 2, 5, 1);
+    for (let x = bx + 2; x < bx + bw - 2; x += 2) fill('#2e3648', x, sh.belt + 1, 1, 1);
+  }
+  if (kind === 'van') fill(light, 4, 13, 22, 1);
+  // rodas: pneu, aro e o brilho do cubo girando
+  const spin: [number, number][] = [[2, 1], [3, 2], [2, 3], [1, 2]];
+  for (const wx of sh.wheels) {
+    const wy = ground - 4;
+    fill(o, wx, wy, 5, 5);
+    fill('#1f2533', wx, wy + 4, 5, 1);
+    fill('#6b7385', wx + 1, wy + 1, 3, 3);
+    const [sx, sy] = spin[wheel % WHEEL_FRAMES];
+    fill('#c3cad8', wx + sx, wy + sy, 1, 1);
+  }
+  const s = { canvas: c, ax: Math.round(sh.w / 2), ay: ground };
   cache.set(key, s);
   return s;
 }
