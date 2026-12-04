@@ -118,6 +118,11 @@ do meio (0.**3**.0).
 - **Terminal pronto para escrever:** ao abrir o terminal de um agente, ao maximizar e ao restaurar (botão ou duplo
   clique na barra), o foco vai para a caixa de mensagem. Com a sessão encerrada ou sem caixa de mensagem, o foco
   continua na conversa, como antes.
+### Corrigido
+
+- **Entregas: o avatar e o nome do agente continuam depois que ele sai do escritório.** A entrega só achava o agente
+  enquanto ele estava aberto; encerrado, o cartão caía para a inicial e o título da sessão. Agora o servidor guarda o
+  último nome e aparência de cada sessão e manda na entrega (só em memória: some ao reiniciar o servidor).
 
 ## [1.0.3] - 2026-10-16
 
