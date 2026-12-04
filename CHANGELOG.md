@@ -10,6 +10,14 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Codex no Windows: os hooks do Habblaud passam a rodar.** O `npm run codex:install` gravava o comando do hook com
+  aspas simples, como num shell POSIX, mas no Windows o Codex roda os hooks pelo `cmd.exe /C`, que não entende aspas
+  simples: os hooks falhavam em silêncio, e o Codex aparecia no escritório com atraso e sem avisar quando precisava de
+  você. No Windows o comando agora vai entre aspas duplas; rode `npm run codex:install` de novo e aprove os hooks em
+  `/hooks`.
+
 ## [1.0.3] - 2026-10-16
 
 ### Corrigido

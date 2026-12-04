@@ -75,11 +75,20 @@ function rec(v: unknown): Rec | undefined {
 }
 
 /**
+ * Um caminho no comando do hook. No Windows o Codex roda o hook por `cmd.exe /C "<comando>"`, que não entende aspas
+ * simples (as do quotePath para caminhos com `\`): lá vão sempre aspas duplas, que um caminho do Windows não pode
+ * conter. Nos outros sistemas, as do quotePath (shell POSIX).
+ */
+export function quoteHookPath(p: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? `"${p}"` : quotePath(p);
+}
+
+/**
  * `node "<hook>"` (ou `"<node>" "<hook>"` com um Node escolhido, ver chooseNode), sem opções: o comando entra no hash
  * da confiança do Codex.
  */
-export function hookCommand(scriptPath: string, nodeBin?: string): string {
-  return `${nodeBin ? quotePath(nodeBin) : 'node'} ${quotePath(scriptPath)}`;
+export function hookCommand(scriptPath: string, nodeBin?: string, platform: NodeJS.Platform = process.platform): string {
+  return `${nodeBin ? quoteHookPath(nodeBin, platform) : 'node'} ${quoteHookPath(scriptPath, platform)}`;
 }
 
 /** Major de uma versão como `node --version` imprime ("v24.17.0" → 24). */

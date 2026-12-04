@@ -148,6 +148,17 @@ describe('codex-install.ts (funções puras)', () => {
     expect(hookCommand('/repo/mod/habblaud-codex/hook.mjs', '/opt/homebrew/bin/node')).toBe('"/opt/homebrew/bin/node" "/repo/mod/habblaud-codex/hook.mjs"');
     expect(scriptPathOf('"/opt/homebrew/bin/node" "/repo/mod/habblaud-codex/hook.mjs"')).toBe('/repo/mod/habblaud-codex/hook.mjs');
   });
+
+  it('Windows: aspas duplas no comando (o Codex roda o hook por cmd.exe /C, que não entende aspas simples)', () => {
+    const script = 'C:\\Users\\a\\habblaud\\mod\\habblaud-codex\\hook.mjs';
+    const win = hookCommand(script, 'C:\\Program Files\\nodejs\\node.exe', 'win32');
+    expect(win).toBe(`"C:\\Program Files\\nodejs\\node.exe" "${script}"`);
+    expect(hookCommand(script, undefined, 'win32')).toBe(`node "${script}"`);
+    expect(scriptPathOf(win)).toBe(script);
+    expect(isOurHandler({ type: 'command', command: win })).toBe(true);
+    // Nos outros sistemas, como antes: caminho com `\` vai entre aspas simples (shell POSIX).
+    expect(hookCommand('/r/a\\b/mod/habblaud-codex/hook.mjs', undefined, 'linux')).toBe("node '/r/a\\b/mod/habblaud-codex/hook.mjs'");
+  });
 });
 
 describe('codex-install.ts (arquivos, HOME falso)', () => {
