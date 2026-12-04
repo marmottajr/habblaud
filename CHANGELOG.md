@@ -224,6 +224,11 @@ do meio (0.**3**.0).
   por um método que o Safari do iPhone não garante; agora pede à própria página, por mensagem, e a navegação pelo
   service worker fica como reserva.
 
+- **Subagente retomado com SendMessage volta a aparecer trabalhando.** Um subagente em segundo plano que já tinha
+  concluído e era retomado pela sessão (SendMessage) ficava invisível até terminar, mesmo reiniciando o Habblaud: a
+  conclusão da primeira execução continuava valendo. Agora ele volta à sala assim que retoma o trabalho e sai de novo
+  quando conclui.
+
 
 ## [1.0.4] - 2026-12-04
 
