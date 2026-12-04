@@ -10,13 +10,27 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+## [1.0.4] - 2026-12-04
+
 ### Corrigido
 
 - **Codex no Windows: os hooks do Habblaud passam a rodar.** O `npm run codex:install` gravava o comando do hook com
   aspas simples, como num shell POSIX, mas no Windows o Codex roda os hooks pelo PowerShell (ou pelo `cmd.exe`), e
   nenhum dos dois entende aspas simples: os hooks falhavam em silêncio, e o Codex aparecia no escritório com atraso e
   sem avisar quando precisava de você. No Windows o comando agora é `node "<caminho do hook>"`, que roda no PowerShell
-  e no cmd (precisa de um Node 22+ no PATH); rode `npm run codex:install` de novo e aprove os hooks em `/hooks`.
+  e no cmd (precisa de um Node 22+ no PATH); rode `npm run codex:install` de novo e aprove os hooks em `/hooks`. — [#275](https://github.com/marmottajr/habblaud/pull/275) (@pedwill57-sudo)
+- **Segurança: pedidos que mudam o escritório só são aceitos da própria página do Habblaud.** Uma página aberta em
+  outra porta do computador (por exemplo, `http://localhost:8080`) não consegue mais mandar mensagens, permissões ou
+  novo agente ao Habblaud rodando em `http://localhost:4747`: só a página servida pelo próprio Habblaud passa. Antes o
+  guard de Origin conferia só o protocolo e o hostname (`http://localhost`), e qualquer porta do localhost era aceita;
+  agora a porta também precisa bater. — [#187](https://github.com/marmottajr/habblaud/pull/187) (@andersonrfsilva)
+- **Segurança: acesso remoto — lista de tokens encerrados ilegível invalida as sessões anteriores (falha fechada); erro no aviso de versão nova não derruba o servidor.** — [#188](https://github.com/marmottajr/habblaud/pull/188) (@andersonrfsilva)
+- **Segurança: o cabeçalho Host com porta fora do intervalo (0 ou acima de 65535) passa a ser recusado.** — [#270](https://github.com/marmottajr/habblaud/pull/270) (@edu-lara)
+
+### Interno
+
+- **Testes: o teste do tema do uplink não depende mais da data** (o CI voltou a ficar verde). — [#264](https://github.com/marmottajr/habblaud/pull/264) (@diegotimoteo)
+- **Docker: imagem base node:24-alpine atualizada.** — [#166](https://github.com/marmottajr/habblaud/pull/166) (@dependabot)
 
 ## [1.0.3] - 2026-10-16
 
@@ -584,7 +598,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.3...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.4...HEAD
+[1.0.4]: https://github.com/marmottajr/habblaud/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/marmottajr/habblaud/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/marmottajr/habblaud/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/marmottajr/habblaud/compare/v1.0.0...v1.0.1
