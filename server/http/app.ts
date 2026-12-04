@@ -4,7 +4,8 @@ import { NAME_MAX, parseAppearanceParts, parseCharacterName, parseSeed } from '.
 import type { ProjectSize } from '../../shared/projects';
 import type { AccessInfo, AgentInfo, ModSummary, OfficeSnapshot, SourceInfo, UpdateStatus } from '../../shared/types';
 import type { AccountsService } from '../accounts/service';
-import { handleCodexEvent } from '../codex/http';
+import { type CodexHookAuth, handleCodexEvent, verifyHookCall } from '../codex/http';
+import { createProofChecker } from '../codex/key';
 import { handleExternalEvent } from '../external/http';
 import type { DayStatsService } from '../history/daystats';
 import type { Office } from '../model/office';
@@ -46,9 +47,12 @@ export interface ApiDeps {
   timeline?: (req: IncomingMessage, res: ServerResponse, url: URL) => boolean;
   /**
    * Rotas de /api/permissions (responder pelo escritório, server/permissions/http.ts). Só existem com bind
-   * local (ServerConfig.terminal); a trava do Host local é conferida aqui antes de chamá-las.
+   * local (ServerConfig.terminal); a trava do Host local é conferida aqui antes de chamá-las. `codexHook` é a guarda
+   * das chamadas do hook do Codex, a mesma de POST /api/codex/events (um conjunto só de nonces): só as chamadas do hook
+   * do Codex (provider 'codex') conferem com verifyHookCall (codex/http.ts) e recusam 'denied' com 403. As do hook do
+   * Claude nunca: no Docker elas também chegam pelo gateway e sem prova, e seguem só a trava de sempre.
    */
-  permissions?: (req: IncomingMessage, res: ServerResponse, path: string) => void;
+  permissions?: (req: IncomingMessage, res: ServerResponse, path: string, codexHook: CodexHookAuth) => void;
   /**
    * Rotas das mensagens pelo escritório (/api/messages, a caixa de entrada do plugin em /api/mod/inbox e a do auxiliar
    * do Codex em /api/codex/bridge/*, server/messages/http.ts). Só existem com ServerConfig.messages (a trava do
@@ -62,8 +66,8 @@ export interface ApiDeps {
   pty?: (req: IncomingMessage, res: ServerResponse, path: string) => void;
   /**
    * Fonte do Codex ao vivo: recebe os eventos dos hooks do Codex (POST /api/codex/events, server/codex/http.ts). Sem
-   * ela a rota responde {ok: false}. Só com Host local e, fora do Docker, conexão pelo loopback (os eventos só observam:
-   * não dependem da trava do terminal).
+   * ela a rota responde {ok: false}. Só com Host local e a guarda do hook (verifyHookCall: pelo loopback ou, no Docker,
+   * com nonce e prova da chave local do hook); os eventos só observam: não dependem da trava do terminal.
    */
   codexLive?: CodexLive;
   /**
@@ -71,6 +75,11 @@ export interface ApiDeps {
    * (server/external/http.ts). Ausente (HABBLAUD_EXTERNAL=0) = a rota responde 404. Mesma trava dos eventos do Codex.
    */
   externalLive?: ExternalLive;
+  /**
+   * Chave local do hook do Codex (server/codex/key.ts): fora do Docker, ~/.habblaud/codex-hook.key; no Docker, o arquivo
+   * que o docker:up monta. Sem ela, nenhuma chamada do hook vinda de fora do loopback é aceita.
+   */
+  codexHookKey?: Buffer;
   /** Novo agente pelo escritório (/api/spawn e, para o auxiliar do host, /api/host/spawn/*; server/spawn/spawn.ts). */
   spawn?: SpawnService;
   /** Pastas sugeridas no "Novo agente" (GET /api/spawn/folders; spawn/folders.ts): projetos recentes. */
@@ -281,6 +290,7 @@ export function modSummary(
 export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: ServerResponse, url: URL) => boolean {
   const { office, hub, accounts } = deps;
   const terminals = deps.terminal ? deps.terminals : undefined;
+  const codexHook: CodexHookAuth = { key: deps.codexHookKey, check: createProofChecker(deps.codexHookKey), inDocker: deps.inDocker };
 
   const isRemote = (req: IncomingMessage): boolean => !!deps.remote?.is(req);
   /**
@@ -474,7 +484,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       } else if (!trusted(req, 'permissions')) {
         sendJson(res, 403, { error: denied(req, tr('pedidos de permissão só são respondidos pelo próprio computador (http://localhost ou http://127.0.0.1)')) });
       } else {
-        deps.permissions(req, res, path);
+        deps.permissions(req, res, path, codexHook);
       }
       return true;
     }
@@ -507,12 +517,12 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       return true;
     }
     if (path === '/api/codex/events') {
-      // Eventos dos hooks do Codex: só observam, mas só valem vindos do próprio computador. Fora do Docker o hook
-      // sempre conecta pelo loopback (o Host sozinho um cliente da rede consegue imitar); no Docker ele chega pela porta
-      // publicada, com o endereço do gateway.
+      // Eventos dos hooks do Codex: só observam, mas só valem vindos do próprio computador. O Host sozinho um cliente da
+      // rede consegue imitar: fora do Docker o hook sempre conecta pelo loopback; no Docker ele chega pela porta
+      // publicada, com o endereço do gateway, e só vale com nonce e prova da chave local do hook (verifyHookCall).
       if (method !== 'POST') methodNotAllowed(res, 'POST');
-      else if (!trusted(req) || (!deps.inDocker && !isLoopbackAddress(req.socket.remoteAddress))) {
-        sendJson(res, 403, { error: denied(req, tr('eventos do Codex só são aceitos pelo próprio computador (http://localhost ou http://127.0.0.1)')) });
+      else if (!trusted(req) || verifyHookCall(req, res, codexHook) === 'denied') {
+        sendJson(res, 403, { error: denied(req, tr('eventos do Codex só são aceitos pelo próprio computador (http://localhost ou http://127.0.0.1; no Docker, com a prova da chave do hook)')) });
       } else handleCodexEvent(req, res, { live: deps.codexLive, entries: () => accounts.entriesOf('codex') }).catch((err) => fail(res, err));
       return true;
     }

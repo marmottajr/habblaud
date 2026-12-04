@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { panelCommandReason, rankFiles, slashCommandOf } from './messages';
+import { describeMessage, panelCommandReason, rankFiles, slashCommandOf } from './messages';
 
 describe('comandos de barra', () => {
   it('lê o comando como o plugin habblaud-mensagens: barra no começo, nome até o primeiro espaço, resto como argumentos', () => {
@@ -59,5 +59,12 @@ describe('rankFiles (o @ da caixa de mensagem)', () => {
     expect(rankFiles(FILES, 'readme')).toEqual(['README.md']);
     expect(rankFiles(FILES, '').slice(0, 2)).toEqual(['README.md', 'package.json']);
     expect(rankFiles(FILES, '', 3)).toHaveLength(3);
+  });
+});
+
+describe('describeMessage', () => {
+  it('mascara antes de cortar o detalhe, mesmo com brancos de sobra antes do segredo', () => {
+    const d = describeMessage(`${'\n'.repeat(1190)}ghp_${'A'.repeat(36)}`);
+    expect(d.detail).toBe('gh*_***');
   });
 });
