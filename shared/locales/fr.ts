@@ -3772,4 +3772,8 @@ export const FR: Readonly<Record<string, string>> = {
   "Um agente precisa de você": "Un agent a besoin de vous",
   "{0} avisos novos no Habblaud": "{0} nouvelles alertes dans Habblaud",
 
+  // chaves do PR
+  "Agente {0} ainda não tinha conversa: abrindo uma sessão nova na mesma pasta.": "L'agent {0} n'avait pas encore de conversation : ouverture d'une nouvelle session dans le même dossier.",
+  "não foi possível enviar: {0}": "envoi impossible : {0}",
+
 };

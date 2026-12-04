@@ -3755,4 +3755,8 @@ export const EN: Readonly<Record<string, string>> = {
   "Um agente precisa de você": "An agent needs you",
   "{0} avisos novos no Habblaud": "{0} new alerts in Habblaud",
 
+  // chaves do PR
+  "Agente {0} ainda não tinha conversa: abrindo uma sessão nova na mesma pasta.": "Agent {0} had no conversation yet: opening a new session in the same folder.",
+  "não foi possível enviar: {0}": "couldn't send: {0}",
+
 };
