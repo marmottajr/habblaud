@@ -113,6 +113,11 @@ do meio (0.**3**.0).
   aparecem o título e o "… +N linhas", que abre num clique (a busca abre sozinha o trecho achado). Saída de até 2
   linhas curtas continua à vista, e a saída com erro mostra as 6 primeiras linhas. A conversa fica cerca de 60% mais
   curta.
+### Alterado
+
+- **Terminal pronto para escrever:** ao abrir o terminal de um agente, ao maximizar e ao restaurar (botão ou duplo
+  clique na barra), o foco vai para a caixa de mensagem. Com a sessão encerrada ou sem caixa de mensagem, o foco
+  continua na conversa, como antes.
 
 ## [1.0.3] - 2026-10-16
 
