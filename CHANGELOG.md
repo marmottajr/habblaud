@@ -147,6 +147,14 @@ do meio (0.**3**.0).
   O pedaço principal do client (`app-*.js`) caiu de 718.878 bytes (236.489 com gzip) para 524.796 (173.383 com gzip); somando todo o JS carregado
   na abertura da página, de 827.223 (277.827 com gzip) para 769.582 (261.916 com gzip).
 
+- **Dispensar um personagem.** Sessão que você abriu só para ler e não vai mais mexer deixava o personagem no
+  escritório até desligar o computador. "Dispensar", nos detalhes do agente, manda ele embora pelo elevador: sai da
+  barra lateral, das contagens da sala e dos avisos, e a sala em que todos foram dispensados apaga a luz e some. A
+  sessão continua aberta no Claude Code — o servidor segue contando com ela, e o que sobe para o Habblaud World não
+  muda. Ele volta sozinho assim que a sessão registrar qualquer coisa nova, e "Trazer de volta", no fim da lista
+  lateral, traz todos de uma vez. A escolha é desta página (fica no navegador, não no servidor).
+
+
 ## [1.0.4] - 2026-12-04
 
 ### Corrigido
