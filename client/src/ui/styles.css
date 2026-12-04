@@ -4791,6 +4791,23 @@
   user-select: none;
 }
 
+/* Bloco recolhido sem nada à vista: só o "… +N linhas", sem moldura nem "$". */
+.ui-term__in.is-shut {
+  display: block;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.is-shut > .ui-term__pre,
+.is-shut > .ui-term__dollar {
+  display: none;
+}
+
+.is-shut > .ui-term__more {
+  margin-top: 0;
+}
+
 .ui-term__in--json,
 .ui-term__in--text {
   color: var(--term-dim);
@@ -5301,6 +5318,15 @@ button.ui-term__think:hover,
   cursor: help;
 }
 
+a.ui-md__link {
+  text-decoration-style: solid;
+  cursor: pointer;
+}
+
+a.ui-md__link:hover {
+  color: #cfe9ff;
+}
+
 .ui-md__block {
   position: relative;
   border-radius: 5px;
@@ -5341,6 +5367,33 @@ button.ui-term__think:hover,
 
 .ui-md__table {
   color: #c9d1e2;
+}
+
+.ui-md__tbl {
+  border-collapse: collapse;
+  font: inherit;
+}
+
+.ui-md__tbl th,
+.ui-md__tbl td {
+  padding: 3px 10px;
+  border: 1px solid var(--ui-line);
+  text-align: left;
+  vertical-align: top;
+  /* Célula quebra a linha só nos espaços; a caixa rola na horizontal se não couber. */
+  white-space: pre-wrap;
+  overflow-wrap: normal;
+  min-width: 4ch;
+}
+
+.ui-md__tbl th {
+  font-weight: 700;
+  color: #f3f6fc;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ui-md__tbl tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .ui-md__list {
@@ -5387,7 +5440,7 @@ button.ui-term__think:hover,
     z-index: 42;
     top: calc(var(--top-h) + var(--gap));
     right: var(--gap);
-    bottom: var(--gap);
+    bottom: calc(var(--gap) + var(--kb, 0px));
     left: var(--gap);
     width: auto;
     height: auto;
@@ -5397,7 +5450,7 @@ button.ui-term__think:hover,
 @media (max-width: 600px) {
   .ui-term {
     z-index: 58;
-    inset: 0;
+    inset: 0 0 var(--kb, 0px);
     border: 0;
     border-radius: 0;
   }
@@ -5750,6 +5803,35 @@ button.ui-term__think:hover,
 .ui-hist__item:hover,
 .ui-hist__item:focus-visible {
   background: var(--ui-bg-hover);
+}
+
+/* Linha do histórico com o botão de copiar o comando de retomada (irmão do botão da linha, nunca dentro dele). */
+.ui-hist__row {
+  position: relative;
+}
+
+.ui-hist__row.has-copy .ui-hist__item {
+  padding-right: 40px;
+}
+
+.ui-hist__copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.ui-hist__fallback {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% - 20px);
+  min-width: 0;
+  margin: 0 10px 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 6px;
+  background: var(--ui-bg-soft);
+  color: var(--ui-text);
+  font: 11px/1.3 monospace;
 }
 
 .ui-hist__text {
@@ -6253,11 +6335,139 @@ html.is-replay #world {
   padding-top: 2px;
 }
 
+/* Explicação em linguagem de leigo (PermissionRequestInfo.plain): o que o agente quer fazer, em destaque e maior que
+   o título técnico, com o selo de risco (verde, amarelo ou vermelho) e o porquê. */
+.ui-perm__plain {
+  margin-top: 10px;
+  padding: 10px 12px 11px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 226, 181, 0.16);
+}
+
+.ui-perm__risk {
+  display: inline-block;
+  padding: 2px 8px 2px;
+  border-radius: 999px;
+  font: 700 10.5px/1.5 var(--font-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+  margin-bottom: 6px;
+  cursor: help;
+}
+
+.ui-perm__risk.is-baixo {
+  color: #c2f7da;
+  background: rgba(79, 209, 139, 0.18);
+  border-color: rgba(79, 209, 139, 0.6);
+}
+
+.ui-perm__risk.is-medio {
+  color: #ffe6b0;
+  background: rgba(255, 181, 71, 0.18);
+  border-color: rgba(255, 181, 71, 0.65);
+}
+
+.ui-perm__risk.is-alto {
+  color: #ffd0cb;
+  background: rgba(255, 107, 107, 0.2);
+  border-color: rgba(255, 107, 107, 0.75);
+}
+
+.ui-perm.has-alto {
+  border-color: rgba(255, 107, 107, 0.6);
+  box-shadow: inset 3px 0 0 #ff6b6b;
+}
+
+.ui-perm__plain-what {
+  margin: 0;
+  font: 500 15px/1.45 var(--font-ui);
+  color: #fff6e6;
+  overflow-wrap: anywhere;
+}
+
+.ui-perm__plain-what.is-refined::after {
+  content: ' ✦';
+  color: rgba(255, 226, 181, 0.7);
+  font-size: 11px;
+}
+
+.ui-perm__plain-why,
+.ui-perm__plain-ctx {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: rgba(255, 232, 196, 0.86);
+  overflow-wrap: anywhere;
+}
+
+.ui-perm__plain-ctx {
+  color: rgba(255, 232, 196, 0.66);
+}
+
+/* "Detalhes técnicos": recolhidos quando há explicação; sem ela (is-flat), sempre abertos e sem o resumo. */
+.ui-perm__details {
+  margin-top: 8px;
+}
+
+.ui-perm__details-summary {
+  width: max-content;
+  list-style: none;
+  font-size: 11.5px;
+  color: rgba(255, 226, 181, 0.82);
+  cursor: pointer;
+  border-radius: 4px;
+  user-select: none;
+}
+
+.ui-perm__details-summary::-webkit-details-marker {
+  display: none;
+}
+
+.ui-perm__details-summary::before {
+  content: '▸ ';
+  display: inline-block;
+  transition: transform 0.15s var(--ease);
+}
+
+.ui-perm__details[open] > .ui-perm__details-summary::before {
+  transform: rotate(90deg);
+}
+
+.ui-perm__details-summary:hover {
+  color: #ffe8c4;
+}
+
+.ui-perm__details-summary:focus-visible {
+  outline: 2px solid var(--st-waiting);
+  outline-offset: 2px;
+}
+
+.ui-perm__details.is-flat {
+  margin-top: 0;
+}
+
+.ui-perm__details.is-flat > .ui-perm__details-summary {
+  display: none;
+}
+
+.ui-perm__tech-what {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: rgba(255, 232, 196, 0.8);
+  overflow-wrap: anywhere;
+}
+
 .ui-perm__tool {
   margin-top: 9px;
   font: 12px/1.45 var(--font-mono);
   color: #c9d1e2;
   overflow-wrap: anywhere;
+}
+
+.ui-perm__details:not(.is-flat) .ui-perm__tool {
+  margin-top: 6px;
 }
 
 .ui-perm__tool strong {
@@ -6651,6 +6861,7 @@ html.is-replay #world {
   border-radius: 6px;
   border: 1px solid var(--ui-line);
   background: rgba(0, 0, 0, 0.2);
+  text-align: center;
   font-size: 12px;
   color: var(--ui-muted);
   transition:
@@ -11146,4 +11357,106 @@ html.is-replay #world {
 
 .ui-world-chip__visitors[hidden] {
   display: none;
+}
+
+/* ---------------------------------------------------------------- cidade dos projetos (ui/project-city.ts) */
+
+.ui-pcity {
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1100px, calc(100vw - 24px));
+}
+
+.ui-pcity__hint {
+  padding: 0 16px 8px;
+  color: var(--ui-muted);
+}
+
+.ui-pcity__tabs,
+.ui-pcity__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 16px 10px;
+}
+
+.ui-pcity__tab,
+.ui-pcity__item {
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-bg-soft);
+  color: var(--ui-text);
+  font: 12px/1.3 var(--font-ui);
+  cursor: pointer;
+}
+
+.ui-pcity__tab:hover,
+.ui-pcity__item:hover {
+  background: var(--ui-bg-hover);
+}
+
+.ui-pcity__tab[aria-pressed='true'],
+.ui-pcity__item[aria-pressed='true'] {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent-soft);
+}
+
+.ui-pcity__street {
+  position: relative;
+  margin: 0 16px 10px;
+  overflow-x: auto;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-line);
+}
+
+.ui-pcity__canvas {
+  display: block;
+  height: min(52vh, 480px);
+  image-rendering: pixelated;
+}
+
+.ui-pcity__canvas.is-pointer {
+  cursor: pointer;
+}
+
+.ui-pcity__tip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 6px));
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--ui-bg-solid);
+  border: 1px solid var(--ui-line-strong);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ui-pcity__empty {
+  padding: 8px 16px 12px;
+  color: var(--ui-muted);
+}
+
+.ui-pcity-chip {
+  --chip: var(--ui-accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 5px 0 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--chip) 32%, transparent);
+  background: color-mix(in srgb, var(--chip) 10%, transparent);
+  font: 600 10.5px/1 var(--font-ui);
+  color: color-mix(in srgb, var(--chip) 70%, #fff);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ui-pcity-chip:hover {
+  background: color-mix(in srgb, var(--chip) 20%, transparent);
+}
+
+.ui-pcity-chip__x .ui-px-icon {
+  width: 10px;
+  height: 10px;
 }

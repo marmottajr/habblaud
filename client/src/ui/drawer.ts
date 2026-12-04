@@ -8,6 +8,7 @@ import { MessageComposer } from './composer';
 import type { UiComponent, UiContext } from './context';
 import { copyText, h, iconButton, KeyedList, setAttr, setHidden, setStyleVar, setText, setTitle, setVariant } from './dom';
 import {
+  compactionsValue,
   formatClock,
   formatDateTime,
   formatDuration,
@@ -392,6 +393,7 @@ class AgentView {
       ['cost', tr('Custo estimado')],
       ['lines', tr('Linhas'), h('span', { class: 'ui-lines' }, this.linesPlus, this.linesMinus)],
       ['subs', tr('Subagentes disparados')],
+      ['compactions', tr('Compactações')],
       ['model', tr('Modelo')],
       ['branch', 'Branch'],
       ['perm', tr('Permissões')],
@@ -584,7 +586,20 @@ class AgentView {
     // não responde perguntas pelo escritório.
     const answerable =
       !codex && !!asking?.questions?.length && !this.perm.visible && !this.ctx.store.mock && !!this.ctx.store.snapshot?.meta.terminal && access().permissions;
-    setHidden(this.alertAnswerHint, !answerable);
+    // Perguntas de mais para o escritório mostrar: responder por aqui não dá, e a página di-lo em vez de sugerir um
+    // plugin que já está instalado. O hook só responde quando TODAS as perguntas têm resposta.
+    //
+    // A frase só sai com perguntas à vista: com zero mostradas não há nada em que se encaixe, e dizia «são 1
+    // perguntas e o escritório mostra 0». O modo simulado não tem terminal, logo também não a mostra.
+    const shown = asking?.questions?.length ?? 0;
+    const hidden = shown > 0 && !this.ctx.store.mock ? (asking?.questionsHidden ?? 0) : 0;
+    setText(
+      this.alertAnswerHint,
+      hidden > 0
+        ? tr('Esta pergunta só se responde no terminal: são {0} perguntas e o escritório mostra {1}.', [hidden + shown, shown])
+        : tr('Com o plugin habblaud-permissoes (npm run mod:install), dá para responder as perguntas por aqui.'),
+    );
+    setHidden(this.alertAnswerHint, !answerable && !(hidden > 0 && !this.perm.visible));
 
     // Esperando o shell.
     setHidden(this.shellBox, !wait);
@@ -742,6 +757,7 @@ class AgentView {
     setText(this.linesPlus, `+${formatInt(s.linesAdded ?? 0)}`);
     setText(this.linesMinus, `−${formatInt(s.linesRemoved ?? 0)}`);
     st.set('subs', a.kind === 'main' ? formatInt(s.subagents) : null);
+    st.set('compactions', compactionsValue(s.compactions));
     st.set('model', prettyModel(a.model));
     st.set('branch', a.gitBranch ?? null);
     // Codex: a política de aprovação (quando o servidor a manda) no lugar do modo de permissão do Claude Code.
@@ -756,7 +772,7 @@ class AgentView {
   }
 }
 
-type StatKey = 'tools' | 'tokensIn' | 'tokensOut' | 'cost' | 'lines' | 'subs' | 'model' | 'branch' | 'perm' | 'session' | 'start' | 'duration' | 'bg';
+type StatKey = 'tools' | 'tokensIn' | 'tokensOut' | 'cost' | 'lines' | 'subs' | 'compactions' | 'model' | 'branch' | 'perm' | 'session' | 'start' | 'duration' | 'bg';
 
 /** Lista chave/valor de linhas fixas: cada linha é criada uma vez e só tem o texto/visibilidade atualizados. */
 class KvList<K extends string> {

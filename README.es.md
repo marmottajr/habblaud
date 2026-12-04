@@ -307,6 +307,36 @@ Sin HTTPS, el puerto remoto no se inicia; `HABBLAUD_REMOTE_INSECURE_HTTP=1` fuer
 la vista en la red). En modo Node: `HABBLAUD_REMOTE_PORT` y `HABBLAUD_REMOTE_HOST` (por defecto `0.0.0.0:4748`) y
 `HABBLAUD_REMOTE_TLS_DIR` (por defecto `~/.habblaud/remote-tls/server`).
 
+### Ejecutar como servicio (Linux y WSL)
+
+En Linux, o en WSL con systemd activado, Habblaud puede correr como servicio de usuario: la oficina se levanta con tu sesión, sin dejar una terminal abierta. Antes ejecuta `npm run build` (el servicio usa `dist/`, igual que `npm start`).
+
+```bash
+npm run build
+npm run service:install     # escribe ~/.config/systemd/user/habblaud.service y lo activa
+npm run service:status      # si está activo al iniciar, en ejecución y el linger
+npm run service:uninstall   # lo desactiva y borra la unidad
+```
+
+Las opciones van después de `--`, por ejemplo `npm run service:install -- --port 5000`; sin el `--`, npm consume `--force` y `--dry-run`.
+
+Opciones: `--port <n>` (un puerto distinto de 4747), `--dry-run` (muestra qué cambiaría sin escribir nada, en install y en uninstall) y `--force` (reemplaza o borra un `habblaud.service` escrito a mano). La unidad usa el `node` que ejecutó la instalación, esta carpeta y tu `PATH` (así el servidor encuentra `claude` y `codex`). Igual que `npm start`, el servicio no lee el `.env`, y tampoco hereda las variables exportadas en tu shell (como `HABBLAUD_LANG` o `HABBLAUD_CLAUDE_DIRS` en `~/.bashrc`). Para el puerto, usa `--port`.
+
+Si el servicio no arranca (por ejemplo, porque el puerto está ocupado por un `npm start` abierto), mira `npm run service:status` y `journalctl --user -u habblaud`.
+
+En WSL, systemd debe estar activado en `/etc/wsl.conf`:
+
+```ini
+[boot]
+systemd=true
+```
+
+Después ejecuta `wsl --shutdown` en Windows.
+
+> **Linger:** un servicio de usuario se detiene cuando cierras tu última sesión. Para que arranque con el sistema y siga activo sin iniciar sesión, ejecuta tú `loginctl enable-linger $USER` (el instalador solo muestra la sugerencia).
+
+**Después de un `git pull`:** el servicio sigue con el `dist/` anterior. Ejecuta `npm install`, `npm run build` y `systemctl --user restart habblaud`.
+
 ### Actualizar
 
 La versión en uso aparece en la barra superior, junto a "Conectado", y en **Configuración › Acerca de**. Cada 6 horas,
@@ -754,6 +784,7 @@ Todo funciona sin configurar nada. Si necesitas ajustar algo, usa variables de e
 | `HABBLAUD_TIMELINE` | activada | `0` desactiva la grabación de la línea de tiempo (los días ya grabados siguen en el timelapse). En Docker siempre está activada. |
 | `HABBLAUD_USAGE_DIR` | `~/.habblaud/usage` | Dónde guarda el uso el mod (o el tap de statusline). |
 | `HABBLAUD_DEMO` | desactivado | `1` activa el modo demostración al iniciar. |
+| `HABBLAUD_ROOM_TITLES` | desactivado | `1` da a cada sala el título de su sesión (la del agente principal) en lugar del nombre de la carpeta. El nombre que pongas con Renombrar sigue valiendo. |
 | `HABBLAUD_ALLOWED_HOSTS` | — | Nombres extra aceptados en la dirección (p. ej., `meu-mac.local`), además de `localhost` y las IP. |
 | `HABBLAUD_TERMINAL` | activada (solo con acceso local) | `0` desactiva la terminal, responder y enviar mensajes desde la oficina y el editor de personajes. Con el puerto expuesto ya quedan desactivados, sin opción de activarlos. |
 | `HABBLAUD_PTY` | desactivada | `1` activa la terminal interactiva (abrir, tomar el control y cerrar sesiones de Claude Code desde la oficina; solo con acceso local y fuera de Docker) y **Nuevo agente** (también en Docker, a través de `npm run codex:bridge`). Lee el aviso en [Privacidad y seguridad](#privacidad-y-seguridad). |
@@ -767,7 +798,7 @@ Todo funciona sin configurar nada. Si necesitas ajustar algo, usa variables de e
 | `HABBLAUD_LANG` | idioma del sistema (salvo inglés); si no, `pt-BR` | Idioma de los textos que arma el servidor (actividades, avisos, logs): `pt-BR`, `en`, `es` o `fr`. La interfaz sigue al navegador o la elección en Configuración › Idioma. Consulta [Idiomas](#idiomas). |
 | `HABBLAUD_ACCOUNTS` | — | JSON para personalizar el nombre, la letra o el color, emparejado por el nombre de la carpeta de la cuenta. P. ej.: `[{"id":".claude-conta2","name":"Trabalho","short":"T","color":"#5cc97b"}]`. |
 
-**En Docker**, valen `HABBLAUD_PORT`, `HABBLAUD_BIND`, `HABBLAUD_ALLOWED_HOSTS`, `HABBLAUD_DEMO`, `HABBLAUD_TERMINAL`,
+**En Docker**, valen `HABBLAUD_PORT`, `HABBLAUD_BIND`, `HABBLAUD_ALLOWED_HOSTS`, `HABBLAUD_DEMO`, `HABBLAUD_ROOM_TITLES`, `HABBLAUD_TERMINAL`,
 `HABBLAUD_MENSAGENS`, `HABBLAUD_CODEX`, `HABBLAUD_UPDATE_CHECK`, `HABBLAUD_LANG`, `HABBLAUD_PTY`, las `HABBLAUD_WORLD*` y las
 `HABBLAUD_REMOTE_*` (en el `.env` o en el entorno) y `HABBLAUD_CLAUDE_DIRS`, `HABBLAUD_CODEX_DIRS`, `HABBLAUD_USAGE_DIR` y
 `HABBLAUD_ACCOUNTS` (leídas por `docker:up` en el host); las demás quedan fijas dentro del contenedor. Opciones: `npm run docker:up -- --no-build` (inicia sin reconstruir),

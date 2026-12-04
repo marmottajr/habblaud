@@ -7,14 +7,14 @@
 // abertas e nas pastas subagents/ dessas sessões (nunca no acervo de transcripts antigos).
 // fs.watch é só um acelerador (no Docker com bind mount do macOS os eventos podem não chegar).
 import { existsSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { SPECIAL } from '../../shared/activity';
 import type { Activity, AgentStatus, SourceInfo } from '../../shared/types';
 import type { AccountsService } from '../accounts/service';
 import { errMsg, log } from '../log';
 import type { Office, TranscriptSummary } from '../model/office';
 import { compareVersions, registryStatus, RegistryReader, SHELL_STATUS_VERSION, type RegistryEntry } from './registry';
-import { SHELL_FALLBACK_MAX_AGE_MS, ShellTracker, toShellJob, type ShellFinish } from './shells';
+import { SHELL_FALLBACK_MAX_AGE_MS, SHELL_MAX_AGE_MS, ShellTracker, toShellJob, type ShellFinish } from './shells';
 import type { AgentSource } from './source';
 import {
   BOOT_RECENT_MS,
@@ -25,6 +25,7 @@ import {
   readSubagentMeta,
   sessionDirOf,
   subagentRole,
+  subagentTypeOf,
   type JournalAgent,
   type SubagentFile,
   type SubagentMeta,
@@ -327,6 +328,7 @@ export class ClaudeWatcher implements AgentSource {
       office.switchSession(key, entry.sessionId);
       t = fresh;
     }
+    if (t.entry.cwd !== entry.cwd) office.moveMain(key, entry.cwd);
     t.entry = entry;
     this.pumpMain(t);
     this.scanSubagents(t, boot);
@@ -348,6 +350,7 @@ export class ClaudeWatcher implements AgentSource {
       // CLIs antigas não gravam "shell": ocioso com Bash em segundo plano sem notificação = esperando o shell.
       if (status === 'idle' && t.shells.hasBackgroundShell(now, SHELL_FALLBACK_MAX_AGE_MS)) status = 'shell';
     }
+    if (status === 'shell' && t.shells.hasBackgroundShell(now, SHELL_MAX_AGE_MS) && !t.shells.awaitsBackgroundShell(now)) status = 'idle';
     office.setStatus(key, status, st.waitingFor);
     office.fillWorkingActivity(key);
     office.fillShellActivity(key);
@@ -456,6 +459,10 @@ export class ClaudeWatcher implements AgentSource {
     }
     for (let i = 0; i < 4; i++) {
       const r = t.tail.read();
+      if (r.missing) {
+        this.relocateTranscript(t);
+        return;
+      }
       if (r.reset) {
         log.warn(tr('Transcript da sessão {0} foi truncado/substituído; relendo.', [t.key]));
         this.loadMain(t, t.tail.path);
@@ -465,6 +472,29 @@ export class ClaudeWatcher implements AgentSource {
       if (r.lines.length) this.applyMainSummary(t);
       if (!r.more) break;
     }
+  }
+
+  /**
+   * O transcript sumiu do caminho conhecido: o Claude Code o move (com a pasta da sessão e dos subagentes) quando a
+   * sessão troca de cwd, como ao entrar numa worktree. Acha o novo pelo sessionId e segue lendo do mesmo ponto.
+   */
+  private relocateTranscript(t: SessionTracker): void {
+    const from = t.transcriptPath;
+    const to = this.resolveTranscript(t);
+    if (!from || !to || !t.tail || to === from) return;
+    const oldDir = sessionDirOf(from);
+    const newDir = sessionDirOf(to);
+    const move = (p: string) => (p.startsWith(oldDir + sep) ? newDir + p.slice(oldDir.length) : p);
+    t.tail.relocate(to);
+    t.transcriptPath = to;
+    for (const sub of t.subs.values()) {
+      sub.file = { ...sub.file, path: move(sub.file.path), metaPath: move(sub.file.metaPath) };
+      sub.tail.relocate(sub.file.path);
+    }
+    t.known = new Map([...t.known].map(([p, size]) => [move(p), size]));
+    this.closeWatchers(t);
+    this.watchSession(t);
+    log.info(tr('Sessão {0}: transcript mudou de pasta; seguindo em {1}.', [t.key, to]));
   }
 
   /** Lê o fim do transcript (≈1 MB) e agenda a leitura do começo em segundo plano. */
@@ -763,6 +793,7 @@ export class ClaudeWatcher implements AgentSource {
       parentId,
       sessionId: t.sessionId,
       role: subagentRole(meta, spawn?.subagentType),
+      subagentType: subagentTypeOf(meta, spawn?.subagentType),
       title,
       background,
       startedAt: state.firstAt ?? now,

@@ -40,9 +40,11 @@ import { CodexSource } from './sources/codex/source';
 import { createBuildReader, readBuildInfo } from './build';
 import { UpdateChecker } from './updates/checker';
 import { getLocale, tr } from '../shared/i18n';
+import type { PermissionRequestInfo, PlainExplanation } from '../shared/types';
 import type { WorldLocale } from '../shared/world/protocol';
 import { createCliRunner, createOpener, SpawnService } from './spawn/spawn';
 import { runnableClaudeBin } from './claude-bin';
+import { createClaudeRefiner } from './permissions/explain-claude';
 import { AttachmentStore } from './spawn/attachments';
 import { recentFolders } from './spawn/folders';
 import { isDemoId } from '../shared/timeline';
@@ -50,6 +52,7 @@ import { DictationService } from './dictation/dictation';
 import { createWhisperTranscriber, findWhisper } from './dictation/whisper';
 import { DeliveryIndex } from './deliveries/deliveries';
 import { FileFetcher } from './deliveries/fetcher';
+import type { AgentInfo } from '../shared/types';
 import { WorldClient } from './world/client';
 import { createWorldRoutes } from './world/http';
 import { WorldService } from './world/service';
@@ -58,6 +61,8 @@ import { OwnerSocial } from './world/social';
 import { BuildingTokens } from './world/tokens';
 import { BuildingUplink } from './world/uplink';
 import { WorldViewer } from './world/viewer';
+import { createProjectSizes } from './projects/sizes';
+import { groupProjects } from '../shared/projects';
 
 const config = loadConfig();
 const startedAt = Date.now();
@@ -116,6 +121,7 @@ const accounts = new AccountsService({
 const office = new Office({
   names,
   roomAlias: (path) => roomAliases.get(path),
+  roomTitles: config.roomTitles,
   version: config.version,
   // No modo dev o Vite serve o cliente direto do código-fonte: não há build para comparar.
   build: config.dev ? undefined : createBuildReader(config.rootDir),
@@ -196,6 +202,12 @@ const history = config.terminal
   ? new HistorySet([new SessionHistory({ accounts: () => accounts.entries(), openAgentOf: (acc, sid) => openMainAgent(office.list(), acc, sid) })])
   : undefined;
 if (history && codex) history.add(new CodexHistory({ accounts: () => accounts.entriesOf('codex'), openAgentOf: (acc, sid) => openMainAgent(office.list(), acc, sid) }));
+// Último estado do agente de cada sessão: entregas de quem já saiu do escritório (sem agentId) mantêm nome e avatar.
+// shortcut: só em memória, some ao reiniciar o servidor; persistir se isso incomodar.
+const seenAgents = new Map<string, AgentInfo>();
+office.onChange(() => {
+  for (const a of office.list()) if (a.kind === 'main') seenAgents.set(`${a.account}:${a.sessionId}`, a);
+});
 // Entregas: o fim de cada pedido, lido dos transcripts do histórico (mesma trava do terminal). Os arquivos entregues
 // são lidos aqui (Node, ou pasta de conta montada no Docker) ou pelo auxiliar do host.
 const deliveries = history
@@ -210,6 +222,10 @@ const deliveries = history
         return st === 'working' || st === 'waiting' || st === 'shell';
       },
       agentName: (id) => office.list().find((a) => a.id === id)?.name,
+      lastSeen: (account, sessionId) => {
+        const a = seenAgents.get(`${account}:${sessionId}`);
+        return a && { name: a.name, appearance: { seed: a.seed, look: a.look, kind: a.kind, ...(a.parts ? { parts: a.parts } : {}) } };
+      },
     })
   : undefined;
 const deliveryFiles = deliveries
@@ -228,6 +244,20 @@ const deliveryFiles = deliveries
 const timelineDir = join(config.dataDir, TIMELINE_DIR);
 const timeline = config.timeline ? new TimelineRecorder({ dir: timelineDir }) : undefined;
 if (timeline) hub.onSnapshot((snap) => timeline.ingest(snap));
+// Explicação em linguagem de leigo dos pedidos (shared/explain.ts) refinada pelo Claude Code local: opt-in com
+// HABBLAUD_EXPLICAR=claude (usa o plano de quem roda o Habblaud; sem o `claude`, fica só a explicação automática).
+const explicar = process.env.HABBLAUD_EXPLICAR?.trim().toLowerCase();
+let explainRefiner: ((info: PermissionRequestInfo, plain: PlainExplanation) => Promise<string | undefined>) | undefined;
+if (explicar === 'claude') {
+  const bin = runnableClaudeBin();
+  if (bin) {
+    explainRefiner = createClaudeRefiner({ claudeBin: bin });
+    log.info(tr('Explicação dos pedidos refinada pelo Claude Code local (HABBLAUD_EXPLICAR=claude): usa o seu plano, uma chamada curta por pedido.'));
+  } else log.warn(tr('HABBLAUD_EXPLICAR=claude, mas o executável "claude" não foi encontrado: fica só a explicação automática.'));
+} else if (explicar && explicar !== '0' && explicar !== 'off' && explicar !== 'false' && explicar !== 'no') {
+  log.warn(tr('HABBLAUD_EXPLICAR={0} não é reconhecido (só "claude"): fica só a explicação automática.', [explicar]));
+}
+
 // Responder pelo escritório (hook PermissionRequest): age sobre as sessões, então segue a mesma trava.
 const permissions = config.terminal
   ? new PermissionRegistry({
@@ -240,6 +270,8 @@ const permissions = config.terminal
       codexAccount: (account, codexHome) => codexAccountOf(accounts.entriesOf('codex'), account, codexHome),
       demoDecide: (id, d) => office.decideDemoPermission(id, d),
       demoDetail: (id) => office.demoPermission(id),
+      home: () => config.home,
+      refine: explainRefiner,
     })
   : undefined;
 late.permissions = permissions;
@@ -338,6 +370,7 @@ const ticker = setInterval(() => {
   }
 }, 250);
 
+const projectSizes = createProjectSizes();
 const api = createApiHandler({
   renameRoom: (id, name) => {
     const path = office.roomPath(id);
@@ -372,6 +405,10 @@ const api = createApiHandler({
     return recentFolders(history ? await history.list().catch(() => []) : [], rooms);
   },
   codexLive,
+  projects: () => {
+    const snap = hub.current();
+    return projectSizes(groupProjects({ rooms: snap.rooms.filter((r) => !isDemoId(r.id)), agents: [] }).map((g) => g.root));
+  },
   stats,
   updates,
   remote: config.remote ? { is: isRemoteRequest, allows: (f) => config.remote!.allow.has(f) } : undefined,

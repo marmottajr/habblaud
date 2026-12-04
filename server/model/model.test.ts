@@ -8,7 +8,7 @@ import { NAME_POOL } from '../../shared/names';
 import { setQuiet } from '../log';
 import { tempDir } from '../test/fixtures';
 import { NameStore } from './names';
-import { DONE_GRACE_MS, Office, OFFLINE_GRACE_MS, SNAPSHOT_RECENT } from './office';
+import { DONE_GRACE_MS, Office, OFFLINE_GRACE_MS, SNAPSHOT_RECENT, type OfficeDeps } from './office';
 import { normalizeCwd, roomDisplayNames, SlotAllocator } from './rooms';
 
 setQuiet(true);
@@ -200,7 +200,7 @@ describe('NameStore: personagem de cada sala', () => {
   });
 });
 
-function makeOffice(names = new NameStore(null)) {
+function makeOffice(names = new NameStore(null), extra: Partial<OfficeDeps> = {}) {
   let clock = 1_000_000;
   const office = new Office({
     names,
@@ -210,6 +210,7 @@ function makeOffice(names = new NameStore(null)) {
     sources: () => [],
     accountName: () => 'Conta C',
     now: () => clock,
+    ...extra,
   });
   return { office, names, advance: (ms: number) => (clock += ms), now: () => clock };
 }
@@ -217,6 +218,32 @@ function makeOffice(names = new NameStore(null)) {
 const act = (id: string, at: number, kind: Activity['kind'] = 'read'): Activity => ({ id, at, kind, icon: '📖', text: 'Lendo x' });
 
 describe('Office', () => {
+  it('com roomTitles, a sala usa o título da sessão do agente principal; sem título, o nome da pasta', () => {
+    const { office, now } = makeOffice(undefined, { roomTitles: true });
+    const scratch = '/Users/x/Library/Application Support/Claude/scratch-workspaces/a/b/scratch-2026-10-18-ddf245';
+    office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: scratch, role: 'x', startedAt: now(), status: 'working' });
+    office.addMain({ id: 'acc:2', account: 'acc', sessionId: 's2', cwd: '/p/loja', role: 'x', startedAt: now(), status: 'working' });
+    expect(office.roomName(normalizeCwd(scratch))).toBe('scratch-2026-10-18-ddf245');
+    for (const id of ['acc:1', 'acc:2']) office.applyTranscript(id, { title: 'Desinstalar mod /office', tasks: [], stats: office.get(id)!.stats });
+    expect(office.roomName(normalizeCwd(scratch))).toBe('Desinstalar mod /office');
+    expect(office.roomName('/p/loja')).toBe('Desinstalar mod /office');
+    office.applyTranscript('acc:1', { title: `  ${'longo '.repeat(12)}`, tasks: [], stats: office.get('acc:1')!.stats });
+    const long = office.roomName(normalizeCwd(scratch));
+    expect(long.length).toBeLessThanOrEqual(40);
+    expect(long.endsWith('…')).toBe(true);
+  });
+
+  it('sem roomTitles a sala segue com o nome da pasta, e o apelido vence o título', () => {
+    const off = makeOffice();
+    off.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/loja', role: 'x', startedAt: off.now(), status: 'working' });
+    off.office.applyTranscript('acc:1', { title: 'Carrinho de compras', tasks: [], stats: off.office.get('acc:1')!.stats });
+    expect(off.office.roomName('/p/loja')).toBe('loja');
+    const on = makeOffice(undefined, { roomTitles: true, roomAlias: (p) => (p === '/p/loja' ? 'Minha loja' : undefined) });
+    on.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/loja', role: 'x', startedAt: on.now(), status: 'working' });
+    on.office.applyTranscript('acc:1', { title: 'Carrinho de compras', tasks: [], stats: on.office.get('acc:1')!.stats });
+    expect(on.office.roomName('/p/loja')).toBe('Minha loja');
+  });
+
   it('avisos com dedupe de 10 s e feed em lote', () => {
     const { office, advance, now } = makeOffice();
     office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/loja/', role: 'Agente principal', startedAt: now(), status: 'working' });
@@ -795,5 +822,68 @@ describe('Office: personagem do projeto', () => {
     expect(names.character('/p/api')?.owner).toBe('s2');
     office.switchSession('acc:2', 's2b');
     expect(names.character('/p/api')?.owner).toBe('s2b');
+  });
+});
+
+describe('Office: aparência por sessão', () => {
+  it('a mesma conversa reaberta noutro processo volta com o mesmo visual', () => {
+    const names = new NameStore(null);
+    const a = makeOffice(names);
+    a.office.addMain({ id: 'acc:111', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: a.now(), status: 'working' });
+    const before = a.office.get('acc:111')!;
+    const b = makeOffice(names);
+    b.office.addMain({ id: 'acc:222', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: b.now(), status: 'working' });
+    const after = b.office.get('acc:222')!;
+    expect(after.name).toBe(before.name);
+    expect(after.seed).toBe(before.seed);
+  });
+
+  it('o visual salvo no editor fica com a sessão mesmo depois que outro agente da sala salva o dele', () => {
+    const names = new NameStore(null);
+    const a = makeOffice(names);
+    a.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: a.now(), status: 'working' });
+    a.office.addMain({ id: 'acc:2', account: 'acc', sessionId: 's2', cwd: '/p/a', role: 'x', startedAt: a.now(), status: 'working' });
+    expect(a.office.setCharacter('acc:1', { name: 'Sakura', seed: 1234, parts: {} }).result).toBe('ok');
+    expect(a.office.setCharacter('acc:2', { name: 'Naruto', seed: 5678, parts: {} }).result).toBe('ok');
+    const b = makeOffice(names);
+    b.office.addMain({ id: 'acc:9', account: 'acc', sessionId: 's1', cwd: '/p/a', role: 'x', startedAt: b.now(), status: 'working' });
+    expect(b.office.get('acc:9')).toMatchObject({ name: 'Sakura', seed: 1234 });
+  });
+
+  it('names.json guarda e relê a aparência', () => {
+    const tmp = tempDir();
+    try {
+      const file = join(tmp.dir, 'names.json');
+      const a = new NameStore(file);
+      a.remember('s1', { name: 'Ana', look: 'f' }, { seed: 42, parts: { hairStyle: 'bob' } });
+      a.remember('s2', { name: 'Bia', look: 'f' });
+      a.flush();
+      const b = new NameStore(file);
+      b.load();
+      expect(b.appearance('s1')).toEqual({ seed: 42, parts: { hairStyle: 'bob' } });
+      expect(b.get('s1')).toEqual({ name: 'Ana', look: 'f' });
+      // Nome de versão anterior (sem aparência): continua valendo, e a aparência fica para a chegada.
+      expect(b.appearance('s2')).toBeUndefined();
+      expect(b.get('s2')).toEqual({ name: 'Bia', look: 'f' });
+    } finally {
+      tmp.cleanup();
+    }
+  });
+
+  it('a dona do personagem de outra sala (worktree que sumiu) mantém o nome e o visual no reinício', () => {
+    const names = new NameStore(null);
+    const a = makeOffice(names);
+    a.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/wt', role: 'x', startedAt: a.now(), status: 'working' });
+    expect(a.office.setCharacter('acc:1', { name: 'Sakura', seed: 77, parts: { hairStyle: 'bob' } }).result).toBe('ok');
+    const b = makeOffice(names);
+    b.office.addMain({ id: 'acc:2', account: 'acc', sessionId: 's1', cwd: '/p/main', role: 'x', startedAt: b.now(), status: 'working' });
+    expect(b.office.get('acc:2')).toMatchObject({ name: 'Sakura', seed: 77, parts: { hairStyle: 'bob' } });
+  });
+
+  it('nome trocado por conflito mantém o visual guardado', () => {
+    const names = new NameStore(null);
+    names.remember('s1', { name: 'Ana', look: 'f' }, { seed: 99, parts: { hairStyle: 'bob' } });
+    names.assign('s1', new Set(['Ana']));
+    expect(names.appearance('s1')).toEqual({ seed: 99, parts: { hairStyle: 'bob' } });
   });
 });

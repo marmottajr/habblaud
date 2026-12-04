@@ -298,6 +298,36 @@ Without HTTPS the remote port doesn't start; `HABBLAUD_REMOTE_INSECURE_HTTP=1` f
 in the clear on the network). In Node mode: `HABBLAUD_REMOTE_PORT` and `HABBLAUD_REMOTE_HOST` (default
 `0.0.0.0:4748`) and `HABBLAUD_REMOTE_TLS_DIR` (default `~/.habblaud/remote-tls/server`).
 
+### Running as a service (Linux and WSL)
+
+On Linux, or on WSL with systemd on, Habblaud can run as a user service, so the office comes up with your session without a terminal open. Run `npm run build` first: the service runs `dist/`, the same as `npm start`.
+
+```bash
+npm run build
+npm run service:install     # writes ~/.config/systemd/user/habblaud.service and turns it on
+npm run service:status      # unit, enabled at boot, running, and linger
+npm run service:uninstall   # turns it off and deletes the unit
+```
+
+Put options after `--`, e.g. `npm run service:install -- --port 5000`; without `--`, npm swallows `--force` and `--dry-run`.
+
+Options: `--port <n>` (a port other than 4747), `--dry-run` (shows what would change without writing anything, for install and uninstall) and `--force` (replaces or deletes a `habblaud.service` you wrote by hand). The unit uses the `node` that ran the install, this folder and your `PATH` (so the server finds `claude` and `codex`). Like `npm start`, the service does not read `.env`, and it does not inherit variables exported in your shell either (like `HABBLAUD_LANG` or `HABBLAUD_CLAUDE_DIRS` in `~/.bashrc`). For the port, use `--port`.
+
+If the service does not come up (for example, the port is already taken by an open `npm start`), check `npm run service:status` and `journalctl --user -u habblaud`.
+
+On WSL, systemd must be on in `/etc/wsl.conf`:
+
+```ini
+[boot]
+systemd=true
+```
+
+Then run `wsl --shutdown` in Windows.
+
+> **Linger:** a user service stops when your last session closes. For it to start at boot and stay up without a login, run `loginctl enable-linger $USER` yourself (the installer only prints the hint).
+
+**After `git pull`:** the service keeps running the old `dist/`. Run `npm install`, `npm run build` and `systemctl --user restart habblaud`.
+
 ### Updating
 
 The version in use shows up in the top bar, next to "Connected", and in **Settings › About**. Every 6 hours
@@ -461,6 +491,11 @@ is busy, it goes in when the agent finishes what it's doing. Subagents and sessi
 - **Session history:** the clock in the top bar lists the sessions from the last 7 days across all accounts (up to 150), grouped
   by day, with search by title, project or account. An ended session opens in the terminal with the project, title and date in the
   header and "Session ended at …" at the bottom; a session that's still open opens the agent's live terminal.
+  Next to each ended session, **Copy resume command** copies a one-line command to your clipboard
+  (`cd <folder> && [CLAUDE_CONFIG_DIR=<account> ]claude --resume <id>`, or `codex resume <id>` for Codex) so you can
+  pick the conversation up in your own terminal. It only copies text: nothing is run, and it doesn't need `HABBLAUD_PTY`.
+  The button is for POSIX shells only (Linux, macOS, WSL), so a session whose folder is a Windows path (`C:\...`)
+  has no button, and neither does a session that's still open.
 
 Since the terminal (and the history) shows the whole conversation, it only exists when Habblaud is reachable **only from the
 computer it runs on** (the default), and it only opens through `http://localhost` or `http://127.0.0.1`. With the port open to the network
@@ -720,6 +755,7 @@ Everything works without configuring anything. If you need to adjust something, 
 | `HABBLAUD_TIMELINE` | on | `0` turns off timeline recording (the days already recorded stay in the timelapse). In Docker it's always on. |
 | `HABBLAUD_USAGE_DIR` | `~/.habblaud/usage` | Where the mod (or the statusline tap) writes usage. |
 | `HABBLAUD_DEMO` | off | `1` turns on demo mode at startup. |
+| `HABBLAUD_ROOM_TITLES` | off | `1` names each room after the title of its session (the main agent's) instead of the folder name. A name you set with Rename still wins. |
 | `HABBLAUD_ALLOWED_HOSTS` | — | Extra names accepted in the address (e.g. `meu-mac.local`), besides `localhost` and IPs. |
 | `HABBLAUD_TERMINAL` | on (local access only) | `0` turns off the terminal, answering and sending messages from the office, and the character editor. With the port exposed they're already off, with no way to turn them on. |
 | `HABBLAUD_PTY` | off | `1` turns on the interactive terminal (open, take over and end Claude Code sessions from the office; local access only and outside Docker) and **New agent** (also in Docker, through `npm run codex:bridge`). Read the warning in [Privacy and security](#privacy-and-security). |
@@ -733,7 +769,7 @@ Everything works without configuring anything. If you need to adjust something, 
 | `HABBLAUD_LANG` | system language (except English), otherwise `pt-BR` | Language of the texts the server builds (activities, notices, logs): `pt-BR`, `en`, `es` or `fr`. The interface follows the browser or the choice in Settings › Language. See [Languages](#languages). |
 | `HABBLAUD_ACCOUNTS` | — | JSON to customize name, letter or color, matched by the account folder name. E.g. `[{"id":".claude-conta2","name":"Trabalho","short":"T","color":"#5cc97b"}]`. |
 
-**In Docker**, `HABBLAUD_PORT`, `HABBLAUD_BIND`, `HABBLAUD_ALLOWED_HOSTS`, `HABBLAUD_DEMO`, `HABBLAUD_TERMINAL`,
+**In Docker**, `HABBLAUD_PORT`, `HABBLAUD_BIND`, `HABBLAUD_ALLOWED_HOSTS`, `HABBLAUD_DEMO`, `HABBLAUD_ROOM_TITLES`, `HABBLAUD_TERMINAL`,
 `HABBLAUD_MENSAGENS`, `HABBLAUD_CODEX`, `HABBLAUD_UPDATE_CHECK`, `HABBLAUD_LANG`, `HABBLAUD_PTY`, the `HABBLAUD_WORLD*` and the
 `HABBLAUD_REMOTE_*` apply (in `.env` or in the environment), as do `HABBLAUD_CLAUDE_DIRS`, `HABBLAUD_CODEX_DIRS`, `HABBLAUD_USAGE_DIR` and
 `HABBLAUD_ACCOUNTS` (read by `docker:up` on the host); the rest are fixed inside the container. Options: `npm run docker:up -- --no-build` (starts without rebuilding),

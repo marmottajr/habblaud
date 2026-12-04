@@ -1,5 +1,5 @@
 // Integração: registro + transcript + subagentes em um config dir temporário.
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo, Notice } from '../../shared/types';
@@ -461,7 +461,7 @@ describe('ClaudeWatcher', () => {
     expect(a.role).toBe('Agente frinus');
     const texts = c.notices.map((n) => n.text);
     expect(texts).toContain('🏗️ Nova sala: loja');
-    expect(texts).toContain(`👋 ${a.name} chegou em loja (Conta A)`);
+    expect(texts).toContain(`👋 ${a.name} chegou em loja (Claude Code)`);
   });
 });
 
@@ -550,6 +550,31 @@ describe('ClaudeWatcher — esperando o shell', () => {
     expect(c.office.recentFeed(2).map((f) => f.activity.text)).toEqual(['Shell terminou: Rodar a suíte comp… (1min 10s)', 'Recebeu resultado em segundo plano']);
     // Nenhum "concluiu" no caminho: o fim do turno virou espera pelo shell.
     expect(c.notices.some((n) => n.text.includes('concluiu'))).toBe(false);
+  });
+
+  it('shell em segundo plano há mais de 10 min (servidor de dev): o agente fica ocioso, o shell continua listado', () => {
+    const t0 = c.now();
+    writeLines(c.transcript('sess-l'), backgroundTurn(t0 - 10_000));
+    c.openSession(705, 'sess-l', { status: 'shell' });
+    c.watcher.boot();
+    const id = '.claude:705';
+    expect(c.agent(id)!.status).toBe('shell');
+    c.advance(10 * 60_000);
+    c.poll();
+    const a = c.agent(id)!;
+    expect(a.status).toBe('idle');
+    expect(a.shells).toHaveLength(1);
+  });
+
+  it('servidor de dev em segundo plano: ocioso desde o início, sem aviso de espera', () => {
+    writeLines(c.transcript('sess-d'), backgroundTurn(c.now() - 10_000, 'toolu_d', 'bdev1', { command: 'pnpm dev', description: 'Sobe o servidor de dev', run_in_background: true }));
+    c.openSession(706, 'sess-d', { status: 'shell' });
+    c.watcher.boot();
+    c.poll();
+    const a = c.agent('.claude:706')!;
+    expect(a.status).toBe('idle');
+    expect(a.shells).toHaveLength(1);
+    expect(c.notices.some((n) => n.text.includes('esperando o shell'))).toBe(false);
   });
 
   it('boot em "shell": balão sem aviso; só a mensagem (sem fila) encerra; falha => error e aviso de alerta amarelo', () => {
@@ -738,6 +763,138 @@ describe('ClaudeWatcher — shell lançado no começo de um transcript maior que
       const a = c.agent('.claude:800')!;
       expect(a.shells?.map((j) => [j.id, j.label, j.startedAt])).toEqual([['bcedo', 'Testes de ponta a ponta', t0 + 100]]);
       expect(a.activity?.text).toBe('Esperando o shell: Testes de ponta a ponta');
+    } finally {
+      c.watcher.stop();
+      c.tmp.cleanup();
+    }
+  });
+});
+
+describe('ClaudeWatcher — sessão que troca de worktree', () => {
+  let c: Ctx;
+  beforeEach(() => {
+    c = setup();
+  });
+  afterEach(() => {
+    c.watcher.stop();
+    c.tmp.cleanup();
+  });
+
+  it('segue o transcript movido para o projeto novo, muda de sala e mantém os subagentes', () => {
+    const NEW = '/projetos/loja/.claude/worktrees/t1.2-sync';
+    writeLines(c.transcript('sess-a'), [
+      L.prompt('Arruma o total do carrinho', { at: c.now() - 5000 }),
+      L.assistant([L.tool('r1', 'Read', { file_path: `${CWD}/src/Cart.tsx` })], { at: c.now() - 4000 }),
+    ]);
+    c.openSession(100, 'sess-a');
+    c.watcher.boot();
+    c.office.commit();
+    appendLines(c.transcript('sess-a'), [L.assistant([L.tool('toolu_f', 'Agent', { description: 'Mapear arquivos', subagent_type: 'Explore', prompt: 'x' })])]);
+    const oldSub = c.subFile('sess-a', 'f1', { agentType: 'Explore', description: 'Mapear arquivos', toolUseId: 'toolu_f', spawnDepth: 1, requestShape: 'foreground' }, [
+      L.prompt('Mapeie os arquivos do carrinho', { agentId: 'f1' }),
+      L.assistant([L.tool('g1', 'Grep', { pattern: 'useCart' })], { agentId: 'f1' }),
+    ]);
+    c.poll();
+    const mainId = '.claude:100';
+    expect(c.agent('sess-a:f1')).toMatchObject({ status: 'working', roomId: CWD });
+    const toolCalls = c.agent(mainId)!.stats.toolCalls;
+
+    // O Claude Code entra na worktree: transcript e pasta da sessão vão para o projeto do cwd novo.
+    const oldProject = join(c.dir, 'projects', encodeCwd(CWD));
+    const newProject = join(c.dir, 'projects', encodeCwd(NEW));
+    mkdirSync(newProject, { recursive: true });
+    renameSync(c.transcript('sess-a'), join(newProject, 'sess-a.jsonl'));
+    renameSync(join(oldProject, 'sess-a'), join(newProject, 'sess-a'));
+    c.openSession(100, 'sess-a', { cwd: NEW });
+    c.advance(4_000);
+    c.poll();
+
+    appendLines(join(newProject, 'sess-a.jsonl'), [L.assistant([L.tool('e1', 'Edit', { file_path: `${NEW}/src/Cart.tsx` })])]);
+    appendLines(oldSub.replace(oldProject, newProject), [L.assistant([L.tool('g2', 'Grep', { pattern: 'total' })], { agentId: 'f1' })]);
+    c.advance(1_000);
+    c.poll();
+
+    const main = c.agent(mainId)!;
+    expect(main.roomId).toBe(NEW);
+    expect(main.activity?.text).toBe('Editando Cart.tsx');
+    // Mesmo arquivo, só mudou de pasta: nada é contado de novo.
+    expect(main.stats.toolCalls).toBe(toolCalls + 1);
+    expect(c.agent('sess-a:f1')).toMatchObject({ status: 'working', roomId: NEW });
+    expect(c.agent('sess-a:f1')!.activity?.text).toBe('Buscando “total”');
+    c.advance(1_000);
+    c.poll();
+    expect(c.office.commit().snapshot.rooms.map((r) => r.id)).toEqual([NEW]);
+  });
+});
+
+describe('ClaudeWatcher — compactações', () => {
+  const boundary = (trigger?: string) => L.system('compact_boundary', trigger ? { compactMetadata: { trigger } } : {});
+  const reads = (n: number, from = 0) => Array.from({ length: n }, (_, i) => L.assistant([L.tool(`r${from + i}`, 'Read', { file_path: `${CWD}/src/arquivo${from + i}.ts` })]));
+
+  it('COMPACT-08 e COMPACT-10: agente principal com janela + prefixo + linha ao vivo', async () => {
+    const c = setup({ tailBytes: 1_500 });
+    try {
+      writeLines(c.transcript('sess-c'), [boundary('auto'), ...reads(30), boundary('manual'), boundary()]);
+      c.openSession(900, 'sess-c');
+      c.watcher.boot();
+      c.notices.push(...c.office.commit().notices);
+      // Só a janela final foi lida: o prefixo (1 fronteira) ainda não entrou.
+      expect(c.agent('.claude:900')!.stats.compactions).toBeLessThan(3);
+      await c.watcher.idle();
+      c.poll();
+      expect(c.agent('.claude:900')!.stats.compactions).toBe(3);
+
+      appendLines(c.transcript('sess-c'), [boundary('auto')]);
+      c.poll();
+      expect(c.agent('.claude:900')!.stats.compactions).toBe(4);
+    } finally {
+      c.watcher.stop();
+      c.tmp.cleanup();
+    }
+  });
+
+  it('COMPACT-09: releitura do começo não acumula o valor anterior', async () => {
+    const c = setup({ tailBytes: 1_500 });
+    try {
+      writeLines(c.transcript('sess-d'), [boundary(), ...reads(30), boundary(), boundary()]);
+      c.openSession(901, 'sess-d');
+      c.watcher.boot();
+      await c.watcher.idle();
+      c.poll();
+      expect(c.agent('.claude:901')!.stats.compactions).toBe(3);
+
+      // Arquivo substituído por outro menor, com 2 fronteiras.
+      writeLines(c.transcript('sess-d'), [boundary(), ...reads(2), boundary()]);
+      c.poll();
+      await c.watcher.idle();
+      c.poll();
+      expect(c.agent('.claude:901')!.stats.compactions).toBe(2);
+    } finally {
+      c.watcher.stop();
+      c.tmp.cleanup();
+    }
+  });
+
+  it('COMPACT-07 e COMPACT-11: subagente grande conta as fronteiras do começo do próprio transcript e não soma ao principal', async () => {
+    const c = setup({ tailBytes: 600 });
+    try {
+      writeLines(c.transcript('sess-a'), [
+        L.prompt('Mapeia o projeto', { at: c.now() - 5000 }),
+        L.assistant([L.tool('toolu_s', 'Agent', { description: 'Mapear tudo', subagent_type: 'Explore', prompt: 'x' })], { at: c.now() - 4000 }),
+      ]);
+      c.openSession(902, 'sess-a');
+      c.watcher.boot();
+      const work = Array.from({ length: 12 }, (_, i) => L.assistant([L.tool(`g${i}`, 'Grep', { pattern: `padrao${i}` })], { agentId: 'sg1' }));
+      c.subFile('sess-a', 'sg1', { agentType: 'Explore', description: 'Mapear tudo', toolUseId: 'toolu_s', spawnDepth: 1, requestShape: 'foreground' }, [
+        boundary('auto'),
+        boundary(),
+        ...work,
+      ]);
+      c.poll();
+      await c.watcher.idle();
+      c.poll();
+      expect(c.agent('sess-a:sg1')!.stats.compactions).toBe(2);
+      expect(c.agent('.claude:902')!.stats.compactions).toBeUndefined();
     } finally {
       c.watcher.stop();
       c.tmp.cleanup();
