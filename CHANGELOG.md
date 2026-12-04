@@ -390,6 +390,12 @@ do meio (0.**3**.0).
 
 - **OpenCode no escritório (opcional).** Com `HABBLAUD_OPENCODE_URL` apontando para o `opencode serve`, as sessões dele entram no escritório como agentes principais, na sala da pasta do projeto, e os subagentes como subagentes do principal, com as atividades das ferramentas. Se o servidor cai, os agentes saem e voltam quando ele volta, sem poluir o log. Só leitura por enquanto e desligado por padrão.
 
+- **Agentes externos: outras ferramentas no escritório (ex.: Grok).** Uma ferramenta sem suporte próprio entra no
+  escritório mandando eventos para `POST /api/external/events` (de um script, hook ou wrapper; o
+  `scripts/agent-event.mjs` faz isso pela linha de comando): `start`, `prompt`, `activity`, `waiting`, `idle` e `end`.
+  Cada ferramenta vira uma conta e cada sessão, um personagem na sala do projeto, com o nome da ferramenta no selo
+  (como o **CODEX**). Só vale pelo próprio computador, nunca sobe ao Habblaud World e `HABBLAUD_EXTERNAL=0` desliga.
+
 
 ## [1.0.4] - 2026-12-04
 

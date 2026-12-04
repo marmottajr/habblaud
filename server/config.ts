@@ -58,6 +58,10 @@ export interface ServerConfig {
   opencode?: OpenCodeConfig;
   /** Por que a fonte do OpenCode ficou desligada com a configuração errada (vai para o log ao iniciar). */
   opencodeWarning?: string;
+  /** Aceita agentes externos (POST /api/external/events, sources/external/); HABBLAUD_EXTERNAL=0 desliga. */
+  external: boolean;
+  /** Minutos sem eventos até um agente externo sair sozinho (HABBLAUD_EXTERNAL_TTL; padrão 30). */
+  externalTtlMin?: number;
   /** Segunda porta, com login, para o celular na rede local (http/remote.ts); ausente = desligada. */
   remote?: RemoteConfig;
   /** Por que o acesso remoto ficou desligado quando as variáveis estão incompletas. */
@@ -125,6 +129,12 @@ export function parseOpenCodeConfig(env: NodeJS.ProcessEnv): { config?: OpenCode
     password = env.HABBLAUD_OPENCODE_PASSWORD?.trim() || undefined;
   }
   return { config: { url: url.origin, ...(password ? { password } : {}) } };
+}
+
+/** HABBLAUD_EXTERNAL_TTL: minutos (inteiro de 1 a 1440); inválido ou ausente = o padrão da fonte. */
+export function externalTtlOf(v: string | undefined): number | undefined {
+  const n = Number.parseInt(v?.trim() ?? '', 10);
+  return Number.isInteger(n) && n >= 1 && n <= 1440 ? n : undefined;
 }
 
 export function isTruthy(v: string | undefined): boolean {
@@ -300,6 +310,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: string[] 
     codex: !env.HABBLAUD_CODEX?.trim() || isTruthy(env.HABBLAUD_CODEX),
     opencode: opencode.config,
     opencodeWarning: opencode.warning,
+    external: !env.HABBLAUD_EXTERNAL?.trim() || isTruthy(env.HABBLAUD_EXTERNAL),
+    externalTtlMin: externalTtlOf(env.HABBLAUD_EXTERNAL_TTL),
     remote: remote.config,
     remoteWarning: remote.warning,
     world: parseWorldConfig(env, argv),
