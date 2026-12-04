@@ -1998,6 +1998,7 @@ export const EN: Readonly<Record<string, string>> = {
   "Nenhuma pasta do Codex encontrada (~/.codex ou CODEX_HOME). Use HABBLAUD_CODEX_DIRS se ela estiver em outro lugar.": "No Codex folder found (~/.codex or CODEX_HOME). Use HABBLAUD_CODEX_DIRS if it's somewhere else.",
   "nenhum Node": "no Node",
   "i O shell de login (onde o Codex roda os hooks) tem {0}; o hook precisa do {1}+ e vai usar {2} ({3}).": "i The login shell (where Codex runs the hooks) has {0}; the hook needs {1}+ and will use {2} ({3}).",
+  "! No Windows o Codex roda os hooks pelo PowerShell, que não roda um caminho entre aspas no começo do comando: os hooks podem falhar. Ponha um Node {0}+ no PATH e rode o codex:install de novo.": "! On Windows, Codex runs hooks through PowerShell, which does not run a quoted path at the start of a command: the hooks may fail. Put a Node {0}+ on the PATH and run codex:install again.",
   "! O shell de login (onde o Codex roda os hooks) tem {0} e não achei um Node {1}+: os hooks podem falhar. Use --node <caminho de um Node {2}+>.": "! The login shell (where Codex runs the hooks) has {0} and no Node {1}+ was found: the hooks may fail. Use --node <path to a Node {2}+>.",
   "• {0}: não instalado": "• {0}: not installed",
   " (esse arquivo não existe mais: os hooks falham e nada chega ao escritório)": " (that file no longer exists: the hooks fail and nothing reaches the office)",

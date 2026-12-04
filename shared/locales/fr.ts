@@ -1222,6 +1222,7 @@ export const FR: Readonly<Record<string, string>> = {
   "Nenhuma pasta do Codex encontrada (~/.codex ou CODEX_HOME). Use HABBLAUD_CODEX_DIRS se ela estiver em outro lugar.": "Aucun dossier Codex trouvé (~/.codex ou CODEX_HOME). Utilisez HABBLAUD_CODEX_DIRS s'il est ailleurs.",
   "nenhum Node": "aucun Node",
   "i O shell de login (onde o Codex roda os hooks) tem {0}; o hook precisa do {1}+ e vai usar {2} ({3}).": "i Le shell de connexion (où Codex lance les hooks) a {0} ; le hook a besoin de {1}+ et utilisera {2} ({3}).",
+  "! No Windows o Codex roda os hooks pelo PowerShell, que não roda um caminho entre aspas no começo do comando: os hooks podem falhar. Ponha um Node {0}+ no PATH e rode o codex:install de novo.": "! Sous Windows, Codex lance les hooks avec PowerShell, qui n'exécute pas un chemin entre guillemets au début de la commande : les hooks risquent d'échouer. Mettez un Node {0}+ dans le PATH et relancez codex:install.",
   "! O shell de login (onde o Codex roda os hooks) tem {0} e não achei um Node {1}+: os hooks podem falhar. Use --node <caminho de um Node {2}+>.": "! Le shell de connexion (où Codex lance les hooks) a {0} et aucun Node {1}+ n'a été trouvé : les hooks risquent d'échouer. Utilisez --node <chemin d'un Node {2}+>.",
   "• {0}: não instalado": "• {0} : non installé",
   " (esse arquivo não existe mais: os hooks falham e nada chega ao escritório)": " (ce fichier n'existe plus : les hooks échouent et rien n'arrive au bureau)",
