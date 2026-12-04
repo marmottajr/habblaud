@@ -148,6 +148,18 @@ describe('codex-install.ts (funções puras)', () => {
     expect(hookCommand('/repo/mod/habblaud-codex/hook.mjs', '/opt/homebrew/bin/node')).toBe('"/opt/homebrew/bin/node" "/repo/mod/habblaud-codex/hook.mjs"');
     expect(scriptPathOf('"/opt/homebrew/bin/node" "/repo/mod/habblaud-codex/hook.mjs"')).toBe('/repo/mod/habblaud-codex/hook.mjs');
   });
+
+  it('Windows: node "<hook>" com aspas duplas e barras / (roda no PowerShell e no cmd, que não entendem aspas simples)', () => {
+    const script = 'C:\\Users\\a\\habblaud\\mod\\habblaud-codex\\hook.mjs';
+    const win = hookCommand(script, undefined, 'win32');
+    expect(win).toBe('node "C:/Users/a/habblaud/mod/habblaud-codex/hook.mjs"');
+    // Com um Node escolhido (fora do PATH): roda no cmd, não no PowerShell (o instalador avisa).
+    expect(hookCommand(script, 'C:\\Program Files\\nodejs\\node.exe', 'win32')).toBe('"C:/Program Files/nodejs/node.exe" "C:/Users/a/habblaud/mod/habblaud-codex/hook.mjs"');
+    expect(scriptPathOf(win)).toBe('C:/Users/a/habblaud/mod/habblaud-codex/hook.mjs');
+    expect(isOurHandler({ type: 'command', command: win })).toBe(true);
+    // Nos outros sistemas, como antes: caminho com `\` vai entre aspas simples (shell POSIX).
+    expect(hookCommand('/r/a\\b/mod/habblaud-codex/hook.mjs', undefined, 'linux')).toBe("node '/r/a\\b/mod/habblaud-codex/hook.mjs'");
+  });
 });
 
 describe('codex-install.ts (arquivos, HOME falso)', () => {

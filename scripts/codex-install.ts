@@ -75,11 +75,23 @@ function rec(v: unknown): Rec | undefined {
 }
 
 /**
- * `node "<hook>"` (ou `"<node>" "<hook>"` com um Node escolhido, ver chooseNode), sem opções: o comando entra no hash
- * da confiança do Codex.
+ * Um caminho no comando do hook. No Windows o Codex roda o hook pelo shell da sessão: o PowerShell
+ * (`powershell.exe -NoProfile -Command "<comando>"`, no Codex 0.173) ou o `cmd.exe /C "<comando>"`. Nenhum dos dois
+ * entende aspas simples (as do quotePath para caminhos com `\`), e o PowerShell não roda um caminho entre aspas no
+ * começo da linha. Por isso lá o comando é `node "<hook>"` (ver chooseNode/probeNode), com aspas duplas, que um
+ * caminho do Windows não pode conter, e barras `/`, que o Node aceita. Nos outros sistemas, as do quotePath (shell
+ * POSIX).
  */
-export function hookCommand(scriptPath: string, nodeBin?: string): string {
-  return `${nodeBin ? quotePath(nodeBin) : 'node'} ${quotePath(scriptPath)}`;
+export function quoteHookPath(p: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? `"${p.replace(/\\/g, '/')}"` : quotePath(p);
+}
+
+/**
+ * `node "<hook>"` (ou `"<node>" "<hook>"` com um Node escolhido, ver chooseNode), sem opções: o comando entra no hash
+ * da confiança do Codex. No Windows, só o `node "<hook>"` roda tanto no PowerShell quanto no cmd.
+ */
+export function hookCommand(scriptPath: string, nodeBin?: string, platform: NodeJS.Platform = process.platform): string {
+  return `${nodeBin ? quoteHookPath(nodeBin, platform) : 'node'} ${quoteHookPath(scriptPath, platform)}`;
 }
 
 /** Major de uma versão como `node --version` imprime ("v24.17.0" → 24). */
@@ -439,6 +451,8 @@ export async function run(opts: RunOptions, ctx: RunContext): Promise<number> {
     else if ((nodeMajor(pick.login) ?? 0) < MIN_NODE_MAJOR)
       out(tr('! O shell de login (onde o Codex roda os hooks) tem {0} e não achei um Node {1}+: os hooks podem falhar. Use --node <caminho de um Node {2}+>.', [login, MIN_NODE_MAJOR, MIN_NODE_MAJOR]));
   }
+  if (nodeBin && process.platform === 'win32')
+    out(tr('! No Windows o Codex roda os hooks pelo PowerShell, que não roda um caminho entre aspas no começo do comando: os hooks podem falhar. Ponha um Node {0}+ no PATH e rode o codex:install de novo.', [MIN_NODE_MAJOR]));
   const command = hookCommand(ctx.hookPath, nodeBin);
   let failures = 0;
   let changed = 0;
@@ -555,11 +569,18 @@ export async function run(opts: RunOptions, ctx: RunContext): Promise<number> {
   return failures ? 1 : 0;
 }
 
-/** Versão de um Node: o do shell de login do Codex (`$SHELL -lc`, bin ausente) ou de um caminho. Falha = undefined. */
+/**
+ * Versão de um Node: o do shell de login do Codex (bin ausente: `$SHELL -lc`; no Windows, o `node` do PATH, que é o
+ * que o PowerShell e o cmd do Codex acham) ou de um caminho. Falha = undefined.
+ */
 function probeNode(bin: string | undefined): string | undefined {
   try {
     const opts = { encoding: 'utf8' as const, timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] as ['ignore', 'pipe', 'ignore'] };
-    const out = bin ? execFileSync(bin, ['--version'], opts) : execFileSync(process.env.SHELL || '/bin/sh', ['-lc', 'node --version'], opts);
+    const out = bin
+      ? execFileSync(bin, ['--version'], opts)
+      : process.platform === 'win32'
+        ? execFileSync('node', ['--version'], opts)
+        : execFileSync(process.env.SHELL || '/bin/sh', ['-lc', 'node --version'], opts);
     return out.trim().split('\n').pop();
   } catch {
     return undefined;
