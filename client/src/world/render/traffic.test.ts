@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSpawn, CAR_HALF, stepTraffic, type TrafficCar } from './traffic';
+import { canSpawn, CAR_DIMS, CAR_HALF, stepTraffic, type CarKind, type TrafficCar } from './traffic';
 
 const car = (x: number, speed: number, over: Partial<TrafficCar> = {}): TrafficCar => ({ x, y: 100, dir: 1, speed, cruise: speed, kind: 'sedan', color: 0, odo: 0, ...over });
 const gap = (back: TrafficCar, front: TrafficCar) => Math.abs(front.x - back.x) - CAR_HALF[back.kind] - CAR_HALF[front.kind];
@@ -56,5 +56,14 @@ describe('canSpawn', () => {
     expect(canSpawn([car(10, 40)], 100, 1, 0, 'van')).toBe(false);
     expect(canSpawn([car(200, 40)], 100, 1, 0, 'van')).toBe(true);
     expect(canSpawn([car(10, 40, { y: 140 })], 100, 1, 0, 'van')).toBe(true);
+  });
+});
+
+describe('CAR_HALF', () => {
+  it('é metade da largura do sprite menos 2, para os oito tipos', () => {
+    const kinds = Object.keys(CAR_DIMS) as CarKind[];
+    expect(kinds).toHaveLength(8);
+    for (const k of kinds) expect(CAR_HALF[k]).toBe(CAR_DIMS[k].w / 2 - 2);
+    expect(CAR_HALF).toEqual({ hatch: 13, sedan: 16, taxi: 16, coupe: 17, suv: 18, pickup: 20, van: 20, bus: 37 });
   });
 });

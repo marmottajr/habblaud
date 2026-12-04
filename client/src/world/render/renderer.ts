@@ -68,7 +68,7 @@ interface FurnLayer {
 
 type Car = TrafficCar & { half: number };
 /** Sedã e hatch mais comuns; van e táxi de vez em quando. */
-const CAR_KINDS: CarKind[] = ['sedan', 'sedan', 'sedan', 'hatch', 'hatch', 'van', 'taxi'];
+const CAR_KINDS: CarKind[] = ['sedan', 'sedan', 'sedan', 'sedan', 'hatch', 'hatch', 'hatch', 'suv', 'suv', 'suv', 'taxi', 'taxi', 'pickup', 'pickup', 'van', 'coupe', 'bus'];
 
 /** Posição da cabeça (px de mundo) de cada personagem desenhado neste frame. */
 export interface HeadInfo {

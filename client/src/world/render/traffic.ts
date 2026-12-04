@@ -1,6 +1,6 @@
 // Trânsito da rua (puro): cada carro segue o da frente na mesma faixa, com aceleração e frenagem suaves, sem
 // nunca atravessá-lo; um carro novo só entra com a entrada da faixa livre.
-export type CarKind = 'sedan' | 'hatch' | 'van' | 'taxi';
+export type CarKind = 'sedan' | 'hatch' | 'suv' | 'pickup' | 'van' | 'taxi' | 'coupe' | 'bus';
 
 export interface TrafficCar {
   x: number;
@@ -15,8 +15,20 @@ export interface TrafficCar {
   odo: number;
 }
 
+/** Tamanho (px) do sprite de cada tipo; o `props.ts` pinta exatamente nesse retângulo. */
+export const CAR_DIMS: Record<CarKind, { w: number; h: number }> = {
+  hatch: { w: 30, h: 20 },
+  sedan: { w: 36, h: 20 },
+  taxi: { w: 36, h: 20 },
+  coupe: { w: 38, h: 18 },
+  suv: { w: 40, h: 23 },
+  pickup: { w: 44, h: 22 },
+  van: { w: 44, h: 24 },
+  bus: { w: 78, h: 32 },
+};
+
 /** Meio comprimento (px) de cada tipo: da roda ao para-choque, para o espaço entre carros e os faróis. */
-export const CAR_HALF: Record<CarKind, number> = { sedan: 16, hatch: 13, van: 20, taxi: 16 };
+export const CAR_HALF = Object.fromEntries((Object.keys(CAR_DIMS) as CarKind[]).map((k) => [k, CAR_DIMS[k].w / 2 - 2])) as Record<CarKind, number>;
 
 const ACCEL = 30;
 const BRAKE = 140;
