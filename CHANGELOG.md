@@ -10,27 +10,6 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
-## [1.0.4] - 2026-12-04
-
-### Corrigido
-
-- **Codex no Windows: os hooks do Habblaud passam a rodar.** O `npm run codex:install` gravava o comando do hook com
-  aspas simples, como num shell POSIX, mas no Windows o Codex roda os hooks pelo PowerShell (ou pelo `cmd.exe`), e
-  nenhum dos dois entende aspas simples: os hooks falhavam em silêncio, e o Codex aparecia no escritório com atraso e
-  sem avisar quando precisava de você. No Windows o comando agora é `node "<caminho do hook>"`, que roda no PowerShell
-  e no cmd (precisa de um Node 22+ no PATH); rode `npm run codex:install` de novo e aprove os hooks em `/hooks`. — [#275](https://github.com/marmottajr/habblaud/pull/275) (@pedwill57-sudo)
-- **Segurança: pedidos que mudam o escritório só são aceitos da própria página do Habblaud.** Uma página aberta em
-  outra porta do computador (por exemplo, `http://localhost:8080`) não consegue mais mandar mensagens, permissões ou
-  novo agente ao Habblaud rodando em `http://localhost:4747`: só a página servida pelo próprio Habblaud passa. Antes o
-  guard de Origin conferia só o protocolo e o hostname (`http://localhost`), e qualquer porta do localhost era aceita;
-  agora a porta também precisa bater. — [#187](https://github.com/marmottajr/habblaud/pull/187) (@andersonrfsilva)
-- **Segurança: acesso remoto — lista de tokens encerrados ilegível invalida as sessões anteriores (falha fechada); erro no aviso de versão nova não derruba o servidor.** — [#188](https://github.com/marmottajr/habblaud/pull/188) (@andersonrfsilva)
-- **Segurança: o cabeçalho Host com porta fora do intervalo (0 ou acima de 65535) passa a ser recusado.** — [#270](https://github.com/marmottajr/habblaud/pull/270) (@edu-lara)
-
-### Interno
-
-- **Testes: o teste do tema do uplink não depende mais da data** (o CI voltou a ficar verde). — [#264](https://github.com/marmottajr/habblaud/pull/264) (@diegotimoteo)
-- **Docker: imagem base node:24-alpine atualizada.** — [#166](https://github.com/marmottajr/habblaud/pull/166) (@dependabot)
 ### Adicionado
 
 - **Habblaud como serviço de usuário no Linux e no WSL (`npm run service:install`).** O escritório sobe com a sessão, sem
@@ -160,6 +139,35 @@ do meio (0.**3**.0).
   daí, cada leitura nova descartava os arquivos antigos: a mesma entrega era lida do disco (ou pedida ao auxiliar do
   computador) outra vez a cada clique. Agora quem remove uma entrada devolve os bytes dela, e o total é sempre a soma
   real do que está guardado.
+
+### Alterado
+
+- **Página abre mais leve:** o player do timelapse e a janela do Habblaud World passam a ser baixados só quando usados
+  (o timelapse na primeira abertura; a janela do World quando o servidor do mundo está configurado ou ao abri-la).
+  O pedaço principal do client (`app-*.js`) caiu de 718.878 bytes (236.489 com gzip) para 524.796 (173.383 com gzip); somando todo o JS carregado
+  na abertura da página, de 827.223 (277.827 com gzip) para 769.582 (261.916 com gzip).
+
+## [1.0.4] - 2026-12-04
+
+### Corrigido
+
+- **Codex no Windows: os hooks do Habblaud passam a rodar.** O `npm run codex:install` gravava o comando do hook com
+  aspas simples, como num shell POSIX, mas no Windows o Codex roda os hooks pelo PowerShell (ou pelo `cmd.exe`), e
+  nenhum dos dois entende aspas simples: os hooks falhavam em silêncio, e o Codex aparecia no escritório com atraso e
+  sem avisar quando precisava de você. No Windows o comando agora é `node "<caminho do hook>"`, que roda no PowerShell
+  e no cmd (precisa de um Node 22+ no PATH); rode `npm run codex:install` de novo e aprove os hooks em `/hooks`. — [#275](https://github.com/marmottajr/habblaud/pull/275) (@pedwill57-sudo)
+- **Segurança: pedidos que mudam o escritório só são aceitos da própria página do Habblaud.** Uma página aberta em
+  outra porta do computador (por exemplo, `http://localhost:8080`) não consegue mais mandar mensagens, permissões ou
+  novo agente ao Habblaud rodando em `http://localhost:4747`: só a página servida pelo próprio Habblaud passa. Antes o
+  guard de Origin conferia só o protocolo e o hostname (`http://localhost`), e qualquer porta do localhost era aceita;
+  agora a porta também precisa bater. — [#187](https://github.com/marmottajr/habblaud/pull/187) (@andersonrfsilva)
+- **Segurança: acesso remoto — lista de tokens encerrados ilegível invalida as sessões anteriores (falha fechada); erro no aviso de versão nova não derruba o servidor.** — [#188](https://github.com/marmottajr/habblaud/pull/188) (@andersonrfsilva)
+- **Segurança: o cabeçalho Host com porta fora do intervalo (0 ou acima de 65535) passa a ser recusado.** — [#270](https://github.com/marmottajr/habblaud/pull/270) (@edu-lara)
+
+### Interno
+
+- **Testes: o teste do tema do uplink não depende mais da data** (o CI voltou a ficar verde). — [#264](https://github.com/marmottajr/habblaud/pull/264) (@diegotimoteo)
+- **Docker: imagem base node:24-alpine atualizada.** — [#166](https://github.com/marmottajr/habblaud/pull/166) (@dependabot)
 
 ## [1.0.3] - 2026-10-16
 
