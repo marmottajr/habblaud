@@ -52,6 +52,11 @@ do meio (0.**3**.0).
   agente principal (o mesmo da lista lateral) em vez do nome da pasta, o que ajuda nas sessões sem projeto, cujas
   pastas têm nomes como `scratch-2026-10-18-ddf245`. O nome dado em Renomear continua valendo, e sem título a sala
   mantém o nome da pasta. Desligado por padrão.
+### Corrigido
+
+- **Contagem regressiva no idioma escolhido.** Em inglês, espanhol e francês, a contagem até o reinício do uso (e as
+  outras contagens regressivas) saía com o "em" em português ("resets at 18:50 (em 3 h 52 min)"); em francês, as
+  durações de dias usavam "d" no lugar de "j".
 
 ## [1.0.3] - 2026-10-16
 
