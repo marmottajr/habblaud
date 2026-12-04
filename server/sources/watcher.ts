@@ -19,6 +19,7 @@ import type { AgentSource } from './source';
 import {
   BOOT_RECENT_MS,
   concludedByIdle,
+  isTeammate,
   PENDING_TOOL_TIMEOUT_MS,
   listSubagentFiles,
   parseJournal,
@@ -721,11 +722,15 @@ export class ClaudeWatcher implements AgentSource {
       }
       const known = t.known.get(file.path);
       if (known === undefined) {
-        if (firstScan && now - mtimeMs > BOOT_RECENT_MS && !this.maybeStillRunning(t, file, now - mtimeMs)) {
+        const stale = firstScan && now - mtimeMs > BOOT_RECENT_MS;
+        // O meta é lido uma vez e segue para o openSub. Membro de equipe ocioso continua vivo (o openSub decide:
+        // fica de fora o de um processo anterior); a checagem dele é barata e vem antes de ler o fim do transcript.
+        const meta = stale ? readSubagentMeta(file.metaPath) : undefined;
+        if (stale && !isTeammate(meta) && !this.maybeStillRunning(t, file, now - mtimeMs)) {
           t.known.set(file.path, size);
           continue;
         }
-        this.openSub(t, file, firstScan ? 'replay' : 'new');
+        this.openSub(t, file, firstScan ? 'replay' : 'new', meta);
       } else if (size > known) {
         // Voltou a ser escrito depois de sair: retomado por SendMessage (o toolUseId ainda é o do spawn concluído).
         addBounded(t.resumed, file.agentId);
@@ -754,9 +759,9 @@ export class ClaudeWatcher implements AgentSource {
    * Coloca um subagente no escritório. 'new' = arquivo surgiu agora (tudo é novidade);
    * 'replay' = já existia ao abrir a sessão; 'regrown' = voltou a ser escrito depois de sair.
    */
-  private openSub(t: SessionTracker, file: SubagentFile, mode: 'new' | 'replay' | 'regrown'): void {
+  private openSub(t: SessionTracker, file: SubagentFile, mode: 'new' | 'replay' | 'regrown', meta?: SubagentMeta): void {
     try {
-      this.openSubUnsafe(t, file, mode);
+      this.openSubUnsafe(t, file, mode, meta);
     } catch (err) {
       // Arquivo problemático: ignora até ele mudar de tamanho de novo.
       try {
@@ -768,10 +773,10 @@ export class ClaudeWatcher implements AgentSource {
     }
   }
 
-  private openSubUnsafe(t: SessionTracker, file: SubagentFile, mode: 'new' | 'replay' | 'regrown'): void {
+  private openSubUnsafe(t: SessionTracker, file: SubagentFile, mode: 'new' | 'replay' | 'regrown', knownMeta?: SubagentMeta): void {
     const office = this.opts.office;
     const now = this.now();
-    const meta = readSubagentMeta(file.metaPath);
+    const meta = knownMeta ?? readSubagentMeta(file.metaPath);
     const tail = new FileTail(file.path);
     // Arquivo novo e pequeno: seekTail devolve 0 e lê tudo; grande: só o fim.
     const start = tail.seekTail(this.tailBytes);
@@ -783,9 +788,13 @@ export class ClaudeWatcher implements AgentSource {
       for (const line of r.lines) results.push(parseWatchedLine(state, line, { idPrefix: id, now }));
       if (!r.more) break;
     }
+    const teammate = isTeammate(meta);
+    const quiet = mode !== 'new' && concludedByIdle({ now, lastWriteAt: tail.mtimeMs, ended: state.ended, pendingTool: state.pendingTools.size > 0 });
+    // Membro de equipe quieto está ocioso, não concluído; só morre com o shutdown ou com o processo.
     const finished =
       this.isFinished(t, file, meta) ||
-      (mode !== 'new' && concludedByIdle({ now, lastWriteAt: tail.mtimeMs, ended: state.ended, pendingTool: state.pendingTools.size > 0 }));
+      (teammate && state.shutdown === true) ||
+      (teammate ? this.teammateFromOlderProcess(t, tail.mtimeMs, mode === 'replay' && quiet) : quiet);
     if (finished) {
       t.resumed.delete(file.agentId);
       t.known.set(file.path, tail.size);
@@ -805,6 +814,7 @@ export class ClaudeWatcher implements AgentSource {
       title,
       background,
       startedAt: state.firstAt ?? now,
+      idle: teammate && quiet,
     });
     if (!added) return;
     t.known.delete(file.path);
@@ -817,6 +827,16 @@ export class ClaudeWatcher implements AgentSource {
       this.applySubSummary(sub);
       this.mergeOlderShells(t, id, shellEvents);
     });
+  }
+
+  /**
+   * Membro de equipe escrito pela última vez antes do processo atual começar (sessão retomada): já morreu.
+   * Sem o início do processo no registro não dá para saber; então, ao reabrir a sessão, o que já está quieto
+   * (`replayQuiet`) é tratado como de um processo anterior, o comportamento de antes dos membros ociosos.
+   */
+  private teammateFromOlderProcess(t: SessionTracker, lastWriteAt: number, replayQuiet: boolean): boolean {
+    const processStartedAt = t.entry.startedAt;
+    return processStartedAt !== undefined ? lastWriteAt < processStartedAt : replayQuiet;
   }
 
   private applySubSummary(sub: SubTracker): void {
@@ -861,17 +881,28 @@ export class ClaudeWatcher implements AgentSource {
       }
       if (office.isSubDone(sub.id)) {
         const since = office.get(sub.id)?.statusSince ?? now;
-        if (fresh > 0 && now - since > 3_000 && !sub.meta?.finished) {
+        const stopped = sub.meta?.finished || (isTeammate(sub.meta) && sub.state.shutdown) || this.isFinished(t, sub.file, sub.meta);
+        if (fresh > 0 && now - since > 3_000 && !stopped) {
           // Escreveu de novo depois de concluir (retomado ainda no período de graça).
           addBounded(t.resumed, sub.agentId);
           office.reactivateSub(sub.id);
         }
         continue;
       }
-      const done =
-        this.isFinished(t, sub.file, sub.meta) ||
-        concludedByIdle({ now, lastWriteAt: sub.tail.mtimeMs, ended: sub.state.ended, pendingTool: sub.state.pendingTools.size > 0 });
-      if (done) {
+      const finished = this.isFinished(t, sub.file, sub.meta) || (isTeammate(sub.meta) && sub.state.shutdown === true);
+      const quiet = () => concludedByIdle({ now, lastWriteAt: sub.tail.mtimeMs, ended: sub.state.ended, pendingTool: sub.state.pendingTools.size > 0 });
+      if (!finished && isTeammate(sub.meta)) {
+        // Membro de equipe: terminou o turno = ocioso na mesa, à espera da próxima mensagem.
+        const status = office.get(sub.id)?.status;
+        if (fresh > 0 && status === 'idle') {
+          office.setStatus(sub.id, 'working');
+        } else if (status === 'working' && quiet()) {
+          office.setStatus(sub.id, 'idle');
+          t.shells.endForeground(sub.id, now);
+        }
+        continue;
+      }
+      if (finished || quiet()) {
         t.resumed.delete(sub.agentId);
         office.completeSub(sub.id);
         // Concluiu: nada dele roda em primeiro plano (o que estiver em segundo plano passa para o principal).
