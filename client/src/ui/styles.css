@@ -2404,6 +2404,45 @@
   margin: 0 -6px;
 }
 
+/* Linha do agente na sala com a estrela de favoritar ao lado (a linha é um botão: a estrela não cabe dentro). */
+.ui-agent-slot {
+  display: flex;
+  align-items: center;
+}
+
+.ui-agent-slot > .ui-agent {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+/* Estrela de favorita: discreta até passar o mouse/foco; marcada fica sempre visível, em destaque. */
+.ui-agent-slot__star {
+  flex: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.ui-agent-slot:hover .ui-agent-slot__star,
+.ui-agent-slot__star:focus-visible,
+.ui-fav-star.is-on {
+  opacity: 1;
+}
+
+.ui-fav-star.is-on {
+  color: var(--ui-accent);
+}
+
+@media (hover: none) {
+  .ui-agent-slot__star {
+    opacity: 0.55;
+  }
+
+  .ui-agent-slot__star.is-on {
+    opacity: 1;
+  }
+}
+
 .ui-timeline {
   display: flex;
   flex-direction: column;
@@ -5828,24 +5867,27 @@ a.ui-md__link:hover {
   background: var(--ui-bg-hover);
 }
 
-/* Linha do histórico com o botão de copiar o comando de retomada (irmão do botão da linha, nunca dentro dele). */
+/* Linha da sessão: o item, a estrela de favoritar e o botão de copiar o comando de retomada. */
 .ui-hist__row {
-  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
 }
 
-.ui-hist__row.has-copy .ui-hist__item {
-  padding-right: 40px;
+.ui-hist__row > .ui-hist__item {
+  flex: 1;
+  width: auto;
+  min-width: 0;
 }
 
 .ui-hist__copy {
-  position: absolute;
-  top: 6px;
-  right: 6px;
+  flex: none;
 }
 
 .ui-hist__fallback {
   display: block;
   box-sizing: border-box;
+  flex: 1 0 100%;
   width: calc(100% - 20px);
   min-width: 0;
   margin: 0 10px 6px;
@@ -5855,6 +5897,32 @@ a.ui-md__link:hover {
   background: var(--ui-bg-soft);
   color: var(--ui-text);
   font: 11px/1.3 monospace;
+}
+
+/* Estrela de favorita: discreta até passar o mouse/foco na linha; marcada fica sempre visível, em destaque. */
+.ui-hist__fav {
+  flex: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.ui-hist__row:hover .ui-hist__fav,
+.ui-hist__fav:focus-visible,
+.ui-hist__fav.is-on {
+  opacity: 1;
+}
+
+.ui-hist__fav.is-on {
+  color: var(--ui-accent);
+}
+
+@media (hover: none) {
+  .ui-hist__fav {
+    opacity: 0.55;
+  }
+  .ui-hist__fav.is-on {
+    opacity: 1;
+  }
 }
 
 .ui-hist__text {

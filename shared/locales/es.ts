@@ -3686,4 +3686,10 @@ export const ES: Readonly<Record<string, string>> = {
   "O Habblaud em {0} está numa versão sem a rota do mod. Para atualizar: git pull e npm run docker:up na pasta do Habblaud.": "Habblaud en {0} usa una versión sin la ruta del mod. Para actualizar: git pull y npm run docker:up en la carpeta de Habblaud.",
   "Resumo do Habblaud: quantos agentes, quem trabalha e quem precisa de você": "Resumen de Habblaud: cuántos agentes hay, quién trabaja y quién te necesita",
 
+  // chaves do PR
+  "  Conta {0} ({1}): {2}{3}": "  Cuenta {0} ({1}): {2}{3}",
+  "Favoritas": "Favoritas",
+  "Favoritar sessão": "Marcar sesión como favorita",
+  "Tirar dos favoritos": "Quitar de favoritos",
+
 };

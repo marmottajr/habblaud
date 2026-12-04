@@ -179,6 +179,12 @@ do meio (0.**3**.0).
   fluida: o terminal não usa mais `backdrop-filter` (com o fundo quase opaco o desfoque não aparecia e era refeito a
   cada quadro) e, no celular, fica opaco e sem sombra.
 
+- **Sessões favoritas no Histórico:** cada sessão do Histórico ganha uma estrela. A favorita vai para a seção
+  "Favoritas", no topo, e continua lá depois dos 7 dias (abre a conversa normalmente). A mesma estrela aparece na
+  gaveta: ao lado do id da sessão do agente e em cada agente da lista "Agentes" da sala (subagentes e o demo ficam
+  sem estrela) e na barra do terminal (sessão ao vivo ou do histórico). Ficam guardadas no navegador (até 100), sem
+  sincronizar entre aparelhos.
+
 
 ## [1.0.4] - 2026-12-04
 
