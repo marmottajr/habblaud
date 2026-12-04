@@ -33,11 +33,19 @@ export function hostnameOf(value: string | undefined): string | undefined {
     const end = v.indexOf(']');
     if (end < 0) return undefined;
     const rest = v.slice(end + 1);
-    if (rest && !/^:\d{1,5}$/.test(rest)) return undefined;
+    if (rest && !validPortSuffix(rest)) return undefined;
     return v.slice(1, end);
   }
-  const m = /^([a-z0-9._-]+)(?::\d{1,5})?$/.exec(v);
+  const m = /^([a-z0-9._-]+)(:\d{1,5})?$/.exec(v);
+  if (m?.[2] && !validPortSuffix(m[2])) return undefined;
   return m ? m[1].replace(/\.$/, '') : undefined;
+}
+
+/** Valida se a `:porta` possui formato, conversão e intervalo corretos. */
+function validPortSuffix(suffix: string): boolean {
+  if (!/^:\d{1,5}$/.test(suffix)) return false;
+  const port = Number(suffix.slice(1));
+  return port >= 1 && port <= 65_535;
 }
 
 function isLoopbackName(name: string): boolean {
