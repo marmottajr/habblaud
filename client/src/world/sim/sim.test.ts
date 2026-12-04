@@ -3,9 +3,15 @@ import { describe, expect, it } from 'vitest';
 import type { AppearanceParts } from '../../../../shared/appearance';
 import type { AgentInfo, OfficeSnapshot, RoomInfo, ShellJob } from '../../../../shared/types';
 import type { Appearance, ArtModule, RoomTheme } from '../../art/api';
+import { mulberry32 } from '../../../../shared/hash';
 import { DEFAULT_WORLD_OPTIONS } from '../api';
+import { MISSING_DEBOUNCE_MS } from '../constants';
+import { ENTRANCE_ROW } from '../layout/corridor';
+import { streetGeometry } from '../layout/exterior';
+import { columnsFor } from '../layout/geometry';
 import type { Character } from './character';
 import { SHELL_DONE_TOOL, Sim } from './sim';
+import { arrivesByCar, CAR_WAIT_MAX_MS, Street } from './street';
 
 const theme: RoomTheme = {
   carpet: '#4f6d8f',
@@ -799,5 +805,127 @@ describe('espera de shell', () => {
     expect(ana.mode).toBe('shell');
     expect(ana.shellCount).toBe(1);
     expect(ana.pose).toBe('wait');
+  });
+});
+
+describe('chegada de carro', () => {
+  const ids = (want: boolean, n: number, tag = 'c') => {
+    const out: string[] = [];
+    for (let i = 0; out.length < n; i++) if (arrivesByCar(`${tag}${i}`) === want) out.push(`${tag}${i}`);
+    return out;
+  };
+  const carSim = () => new Sim(art, () => ({ ...DEFAULT_WORLD_OPTIONS, liveliness: 'calm' }), null, { cars: true, street: new Street(mulberry32(5), false) });
+  const rooms = [room('/a', 0)];
+  const stepOf = (c: Character) => c.step?.t ?? c.queue[0]?.t;
+  const seated = (c: Character) => !!c.homeSpot && c.atSpot === c.homeSpot && !c.step && !c.queue.length;
+  /** ana carrega o prédio; depois `others` chegam num snapshot novo (nunca na carga inicial). */
+  function start(others: AgentInfo[]) {
+    const sim = carSim();
+    const clock = { now: T0 };
+    sim.applySnapshot(snap(rooms, [agent('ana', '/a', 'working')]), clock.now);
+    run(sim, clock, 0.2);
+    sim.applySnapshot(snap(rooms, [agent('ana', '/a', 'working'), ...others], 2), clock.now);
+    return { sim, clock };
+  }
+
+  it('principal com id de carro: passo car, abre a porta de vidro, não usa elevador e senta', () => {
+    const [id] = ids(true, 1);
+    const { sim, clock } = start([agent(id, '/a', 'working')]);
+    const ch = sim.chars.get(id)!;
+    expect(stepOf(ch)).toBe('car');
+    let door = 0;
+    let elev = 0;
+    run(sim, clock, 120, () => {
+      door = Math.max(door, sim.entrance.door);
+      for (const e of sim.elevators) elev = Math.max(elev, e.door);
+      return seated(ch);
+    });
+    expect(seated(ch)).toBe(true);
+    expect(door).toBeGreaterThanOrEqual(3);
+    expect(elev).toBe(0);
+  });
+
+  it('subagente com id de carro sai do elevador; a carga inicial nunca tem carro', () => {
+    const [id] = ids(true, 1);
+    const { sim } = start([agent(id, '/a', 'working', { kind: 'sub', parentId: 'ana' })]);
+    expect(stepOf(sim.chars.get(id)!)).toBe('elevOut');
+    const first = carSim();
+    first.applySnapshot(snap(rooms, [agent(id, '/a', 'working')]), T0);
+    const c = first.chars.get(id)!;
+    expect([c.step?.t, ...c.queue.map((s) => s.t)]).not.toContain('car');
+  });
+
+  it('determinismo: dt = 1/60 e dt = 4 s entregam os mesmos ids de carro e todos sentam', () => {
+    const list = [...ids(true, 3), ...ids(false, 2, 'e')];
+    const play = (dt: number) => {
+      const { sim, clock } = start(list.map((id) => agent(id, '/a', 'working')));
+      const byCar = new Set<string>();
+      for (let t = 0; t < 300; t += dt) {
+        clock.now += dt * 1000;
+        sim.update(dt, clock.now);
+        for (const id of list) {
+          const c = sim.chars.get(id);
+          if (c?.step?.t === 'car' && c.step.phase >= 2) byCar.add(id);
+        }
+        if (list.every((id) => seated(sim.chars.get(id)!))) break;
+      }
+      return { byCar: [...byCar].sort(), all: list.every((id) => seated(sim.chars.get(id)!)) };
+    };
+    const fine = play(1 / 60);
+    const coarse = play(4);
+    expect(fine.all).toBe(true);
+    expect(coarse.all).toBe(true);
+    expect(fine.byCar).toEqual([...ids(true, 3)].sort());
+    expect(coarse.byCar).toEqual(fine.byCar);
+  });
+
+  it('a sessão acaba dentro do carro: some sem aparecer e o carro não para', () => {
+    const [id] = ids(true, 1);
+    const { sim, clock } = start([agent(id, '/a', 'working')]);
+    const ch = sim.chars.get(id)!;
+    sim.applySnapshot(snap(rooms, [agent('ana', '/a', 'working')], 3), clock.now);
+    let alpha = 0;
+    let stopped = false;
+    run(sim, clock, 20, () => {
+      alpha = Math.max(alpha, ch.alpha);
+      stopped ||= sim.street.cars.some((c) => c.phase === 'stopped');
+      return !sim.chars.has(id);
+    });
+    expect(sim.chars.has(id)).toBe(false);
+    expect(clock.now - T0).toBeGreaterThanOrEqual(MISSING_DEBOUNCE_MS);
+    expect(alpha).toBe(0);
+    expect(stopped).toBe(false);
+  });
+
+  it('faixa travada: passa de CAR_WAIT_MAX_MS e chega pelo elevador', () => {
+    const [id] = ids(true, 1);
+    const { sim, clock } = start([]);
+    const g = streetGeometry(columnsFor([]));
+    expect(sim.street.spawn('sedan', 1, { x: g.x0 + 20, stopped: true })).toBe(true);
+    sim.applySnapshot(snap(rooms, [agent('ana', '/a', 'working'), agent(id, '/a', 'working')], 3), clock.now);
+    const ch = sim.chars.get(id)!;
+    const t0 = clock.now;
+    expect(stepOf(ch)).toBe('car');
+    run(sim, clock, 60, () => stepOf(ch) === 'elevOut');
+    expect(clock.now - t0).toBeGreaterThanOrEqual(CAR_WAIT_MAX_MS);
+    run(sim, clock, 120, () => seated(ch));
+    expect(seated(ch)).toBe(true);
+    expect(sim.entrance.door).toBe(0);
+  });
+
+  it('fastForward na fase 2: no tile (1, ENTRANCE_ROW), fora do carro e porta solta', () => {
+    const [id] = ids(true, 1);
+    const { sim, clock } = start([agent(id, '/a', 'working')]);
+    const ch = sim.chars.get(id)!;
+    run(sim, clock, 120, () => ch.step?.t === 'car' && ch.step.phase === 2);
+    expect(ch.step?.t === 'car' && ch.step.phase).toBe(2);
+    sim.fastForward(clock.now);
+    expect(ch.inside).toBe(false);
+    expect(ch.alpha).toBe(1);
+    expect(sim.entrance.door).toBe(0);
+    expect(['merge', undefined]).toContain(sim.street.arrival(id)?.phase);
+    // o passo car termina em (1, ENTRANCE_ROW) e o resto do plano segue dali até a mesa
+    expect(ENTRANCE_ROW).toBeGreaterThan(0);
+    expect(ch.atSpot).toBe(ch.homeSpot);
   });
 });

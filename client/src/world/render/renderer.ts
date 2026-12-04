@@ -5,7 +5,8 @@ import { TILE, type ArtModule, type CharacterFrameRequest, type IconName, type S
 import type { SeasonalTheme, WorldOptions } from '../api';
 import type { WorldAssets } from '../assets';
 import type { Camera } from '../camera';
-import { BUILDING_H, COL_W, coreCols, CORRIDOR_Y } from '../constants';
+import { BUILDING_H, COL_W, coreCols, CORRIDOR_Y, FOOT_DY } from '../constants';
+import { ENTRANCE_ROW } from '../layout/corridor';
 import { layoutExterior, slotShell, type ExteriorLayout, type SlotShell } from '../layout/exterior';
 import { slotAt } from '../layout/geometry';
 import type { ExteriorProp } from '../layout/types';
@@ -21,7 +22,7 @@ import { layerProps, overlaps, redrawSet, type DepthRect, type Rect } from './fu
 import { RoomFxRenderer } from './github-fx';
 import { Lighting } from './lighting';
 import { Particles } from './particles';
-import { carLamps, carSprite, propSprite, shadowSprite, WHEEL_FRAMES } from './props';
+import { carLamps, carSprite, entranceDoorSprite, propSprite, shadowSprite, WHEEL_FRAMES } from './props';
 import { countBadge, fallbackIcon } from './shell-sprites';
 import { decorateElevator, drawSeasonalLights, drawSeasonalWindow, seasonalCostume, seasonalFurniture } from './seasonal';
 import { buildAreaVis, furnitureSprites, opaqueBounds, paintShell, toWallVis, WALL_MARGIN, wallItemOrigin, wallSprites, type AreaVis, type FurnVis, type WallVis } from './scene';
@@ -34,6 +35,7 @@ const enum K {
   Char,
   Prop,
   Car,
+  Door,
 }
 
 interface Ent {
@@ -557,6 +559,7 @@ export class Renderer {
       }
     }
     for (const car of this.cars) if (visible(car.x - 24, car.y - 24, 48, 28)) push(K.Car, car.y + car.dy, car, null, 1);
+    if (visible(0, ENTRANCE_ROW * TILE - 4, TILE, TILE + 8)) push(K.Door, ENTRANCE_ROW * TILE + FOOT_DY - 1, null, null, 1);
     ents.sort((a, b) => a.y - b.y || a.k - b.k);
 
     if (layer) {
@@ -613,6 +616,11 @@ export class Renderer {
         case K.Car:
           this.drawCar(e.ref as StreetCar);
           break;
+        case K.Door: {
+          const d = entranceDoorSprite(this.sim.entrance.state);
+          this.ctx.drawImage(d.canvas, -d.ax, (ENTRANCE_ROW + 1) * TILE - d.ay);
+          break;
+        }
       }
     }
     this.blitLayer(this.propsFront, vx0, vy0, vx1, vy1);

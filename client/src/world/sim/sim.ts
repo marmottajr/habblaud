@@ -7,6 +7,8 @@ import type { WorldOptions } from '../api';
 import { COL_W, COMPACT_DELAY_MS, DISMANTLE_DELAY_MS, FOOT_DX, FOOT_DY, MISSING_DEBOUNCE_MS, RUN_SPEED, TILE, WALK_SPEED } from '../constants';
 import { assembleBuilding, type BuildingLayout } from '../layout/building';
 import { RECEPTION_ID } from '../layout/core';
+import { ENTRANCE_ROW } from '../layout/corridor';
+import { streetGeometry } from '../layout/exterior';
 import { columnsFor, inRect } from '../layout/geometry';
 import { layoutProjectRoom } from '../layout/room';
 import type { SpotDef, SpotKind } from '../layout/types';
@@ -31,7 +33,7 @@ import {
 } from './behavior';
 import { Character, dirOf, facing } from './character';
 import { Elevator } from './elevator';
-import { Street } from './street';
+import { arrivesByCar, CAR_WAIT_MAX_MS, entrancePath, Street } from './street';
 import { RoomFxState } from './github';
 import { RoomState } from './room-state';
 import { countShells, latestShellDone, shellLabel, shellStage, shellWaitSince, spinDir, spinPhase, yawnPhase } from './shell';
@@ -109,6 +111,11 @@ export class Sim {
   readonly spots = new SpotRegistry();
   readonly elevators: Elevator[] = [];
   readonly street: Street;
+  /** Porta de vidro da fachada oeste (fora de `elevators`: sem aviso sonoro). */
+  readonly entrance = new Elevator(-1, 'entrance');
+  /** Força o meio de chegada de um agente principal (depuração). */
+  readonly arrivalOverride = new Map<string, 'car' | 'elevator'>();
+  private readonly carWalk = new Map<string, { doorX: number; path: { x: number; y: number }[] }>();
   private readonly carsOn: boolean;
   building: BuildingLayout;
   readonly finder: PathFinder;
@@ -475,7 +482,30 @@ export class Sim {
     ch.shellDoneAt = latestShellDone(a)?.at ?? 0;
     this.chars.set(a.id, ch);
     if (first) return ch;
+    const byCar = this.carsOn && a.kind === 'main' && (this.arrivalOverride.get(a.id) ?? (arrivesByCar(a.id) ? 'car' : 'elevator')) === 'car';
+    if (byCar) {
+      const g = streetGeometry(this.building.cols);
+      this.street.call(a.id, now);
+      ch.placeAtTile(1, ENTRANCE_ROW);
+      ch.x = g.x0;
+      ch.y = g.lanes.find((l) => l.dir > 0)!.y;
+      ch.alpha = 0;
+      ch.inside = true;
+      ch.arriving = true;
+      ch.dir = 'up';
+      ch.queue.push({ t: 'car', phase: 0, i: 0 });
+      return ch;
+    }
     // chegada pelo elevador
+    const el = this.placeInElevator(ch, now);
+    // subagentes disparados juntos não saem do elevador no mesmo instante
+    if (a.kind === 'sub') ch.hiddenUntil += Math.floor(ch.rng() * 600);
+    ch.queue.push({ t: 'elevOut', elev: el.index, phase: 0 });
+    return ch;
+  }
+
+  /** Põe o personagem escondido dentro de um elevador, pronto para o passo `elevOut`. */
+  private placeInElevator(ch: Character, now: number): Elevator {
     const el = this.pickElevator(ch);
     const spot = this.spots.get(el.spotId)!;
     ch.placeAtTile(spot.tx, spot.ty);
@@ -486,10 +516,7 @@ export class Sim {
     ch.inside = true;
     ch.arriving = true;
     ch.hiddenUntil = el.reserveAppear(now);
-    // subagentes disparados juntos não saem do elevador no mesmo instante
-    if (a.kind === 'sub') ch.hiddenUntil += Math.floor(ch.rng() * 600);
-    ch.queue.push({ t: 'elevOut', elev: el.index, phase: 0 });
-    return ch;
+    return el;
   }
 
   /**
@@ -622,6 +649,7 @@ export class Sim {
   update(dt: number, now: number): void {
     this.now = now;
     for (const e of this.elevators) e.update(dt, now);
+    this.entrance.update(dt, now);
     if (this.carsOn) this.street.update(dt, now, this.building.cols, (id) => this.chars.has(id));
     this.updateRooms(now);
     this.social.update(now);
@@ -929,6 +957,8 @@ export class Sim {
         if (ch.stepT >= s.maxMs) return true;
         return ch.stepT >= s.minMs && s.cond();
       }
+      case 'car':
+        return this.stepCar(ch, s, dt, now);
       case 'elevOut':
         return this.stepElevOut(ch, s, dt, now);
       case 'elevIn':
@@ -1015,6 +1045,97 @@ export class Sim {
       return true;
     }
     if (moved) ch.setPose(s.run ? 'run' : 'walk', s.held ?? 'none');
+    return false;
+  }
+
+  /** Chegada de carro: espera o carro parar, desce atrás da carroceria, anda até a porta de vidro e entra. */
+  private stepCar(ch: Character, s: Extract<Step, { t: 'car' }>, dt: number, now: number): boolean {
+    const g = streetGeometry(this.building.cols);
+    if (s.phase === 0) {
+      const car = this.street.arrival(ch.id);
+      if (ch.mode === 'leave') {
+        this.street.cancel(ch.id, now);
+        ch.gone = true;
+        return true;
+      }
+      if (ch.stepT >= CAR_WAIT_MAX_MS && car?.phase !== 'stopped') {
+        this.street.cancel(ch.id, now);
+        const el = this.placeInElevator(ch, now);
+        ch.queue.unshift({ t: 'elevOut', elev: el.index, phase: 0 });
+        return true;
+      }
+      ch.setPose('stand');
+      if (car) {
+        ch.x = car.x;
+        ch.y = car.y + car.dy;
+      }
+      if (car?.phase === 'stopped') {
+        const doorX = car.x - car.dir * 4;
+        this.carWalk.set(ch.id, { doorX, path: entrancePath(doorX, g) });
+        ch.x = doorX;
+        ch.y = car.y + car.dy - 3;
+        ch.dir = 'up';
+        s.phase = 1;
+      }
+      return false;
+    }
+    const walk = this.carWalk.get(ch.id) ?? { doorX: g.stopX, path: entrancePath(g.stopX, g) };
+    this.carWalk.set(ch.id, walk);
+    let budget = WALK_SPEED * ch.speedK * dt;
+    let moved = false;
+    if (s.phase === 1) {
+      ch.inside = false;
+      ch.alpha = Math.min(1, ch.alpha + dt * 4);
+      const dy = g.curbY - ch.y;
+      ch.x = walk.doorX;
+      if (Math.abs(dy) <= budget) {
+        ch.y = g.curbY;
+        budget -= Math.abs(dy);
+        if (ch.alpha >= 1) {
+          this.street.release(ch.id, now);
+          s.i = 0;
+          s.phase = 2;
+        }
+      } else {
+        ch.y += Math.sign(dy) * budget;
+        budget = 0;
+        moved = true;
+      }
+      ch.setPose(moved ? 'walk' : 'stand');
+      if (s.phase === 1) return false;
+    }
+    const path = walk.path;
+    while (budget > 0.0001 && s.i < path.length) {
+      if (s.i === 3) {
+        this.entrance.request(ch.id);
+        if (this.entrance.door < 3) break;
+      }
+      const p = path[s.i];
+      const dx = p.x - ch.x;
+      const dy = p.y - ch.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 0.001) ch.dir = dirOf(dx, dy, ch.dir);
+      if (d <= budget) {
+        ch.x = p.x;
+        ch.y = p.y;
+        budget -= d;
+        s.i++;
+      } else {
+        ch.x += (dx / d) * budget;
+        ch.y += (dy / d) * budget;
+        budget = 0;
+      }
+      moved = true;
+    }
+    if (s.i >= path.length) {
+      this.entrance.release(ch.id, now);
+      this.carWalk.delete(ch.id);
+      ch.tx = 1;
+      ch.ty = ENTRANCE_ROW;
+      ch.setPose('stand');
+      return true;
+    }
+    ch.setPose(moved ? 'walk' : 'stand');
     return false;
   }
 
@@ -1930,6 +2051,7 @@ export class Sim {
     }
     this.updateRooms(now);
     for (const e of this.elevators) e.reset();
+    this.entrance.reset();
     this.machineUntil.clear();
     this.social.reset(now);
     for (const ch of [...this.chars.values()]) {
@@ -2037,6 +2159,12 @@ export class Sim {
         if (spot) ch.placeAtTile(spot.tx, spot.ty);
         break;
       }
+      case 'car':
+        this.street.cancel(ch.id, now);
+        this.entrance.release(ch.id, now);
+        this.carWalk.delete(ch.id);
+        ch.placeAtTile(1, ENTRANCE_ROW);
+        break;
       case 'do':
         s.fn();
         break;

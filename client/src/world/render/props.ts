@@ -882,6 +882,38 @@ export function carSprite(kind: CarKind, color: number, flip: boolean, wheel = 0
   return s;
 }
 
+/** Porta de vidro automática da fachada oeste (visão de cima, tile 16×16): duas folhas que correm para os lados. 0 fechada .. 4 aberta. */
+export function entranceDoorSprite(state: number): PropSprite {
+  const st = Math.max(0, Math.min(4, Math.round(state)));
+  const key = `entrance:${st}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const [c, ctx] = makeCanvas(16, 16);
+  // trilho e montantes de alumínio (mesmas cores da divisória de vidro)
+  const cols = ['#aab2be', '#fbfbf9', '#f0f0ec', '#dce9f3', 'rgba(130,190,230,0.75)', '#e1e1dc', '#d0d0cb', '#9aa2ae'];
+  cols.forEach((col, i) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(4 + i, 0, 1, 16);
+  });
+  // abertura: o vidro some das duas folhas (8 px cada) conforme a porta corre
+  const open = Math.round((st / 4) * 7);
+  if (open > 0) {
+    ctx.clearRect(4, 8 - open, 8, open * 2);
+    ctx.fillStyle = '#9aa2ae';
+    ctx.fillRect(4, 8 - open - 1, 8, 1);
+    ctx.fillRect(4, 8 + open, 8, 1);
+  } else {
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.fillRect(8, 3, 1, 1);
+    ctx.fillRect(8, 10, 1, 1);
+    ctx.fillStyle = '#9aa2ae';
+    ctx.fillRect(4, 8, 8, 1);
+  }
+  const sp = { canvas: c, ax: 0, ay: 16 };
+  cache.set(key, sp);
+  return sp;
+}
+
 /** Sombra de contato sob os personagens. */
 export function shadowSprite(): PropSprite {
   const hit = cache.get('shadow');

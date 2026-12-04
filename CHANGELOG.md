@@ -10,6 +10,16 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Rua com trânsito e chegada de carro.** Passam 8 tipos de veículo (hatch, sedã, táxi, cupê, SUV, picape, van e ônibus),
+  com luz de freio e seta, e o movimento acompanha a hora do dia: mais carros no rush, poucos de madrugada. Cerca de um
+  em cada quatro agentes principais chega de carro: o carro pisca, encosta no meio-fio, o agente desce, o carro segue
+  viagem e ele anda pela calçada e pelo caminho de pedra até uma nova porta de vidro automática na fachada oeste, que
+  abre para ele entrar. Subagentes e quem já estava no escritório ao abrir continuam como antes, e a linha do tempo
+  reproduz as mesmas chegadas.
+- Sons da rua: passagem de carro e porta do carro batendo, em nova categoria "Rua" (ligada por padrão, toca quando os sons estão ligados).
+
 ## [1.0.5] - 2026-12-04
 
 ### Adicionado

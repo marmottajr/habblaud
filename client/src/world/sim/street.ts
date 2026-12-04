@@ -1,7 +1,9 @@
 // Rua da simulação: trânsito ambiente (densidade pela hora) e a máquina de estados do carro de quem chega de carro.
 // Anda no relógio da simulação (dt do timelapse inclusive), em passos de no máximo 0,05 s.
 import { hash32, mulberry32 } from '../../../../shared/hash';
-import { streetGeometry } from '../layout/exterior';
+import { FOOT_DX, FOOT_DY, TILE } from '../constants';
+import { ENTRANCE_ROW } from '../layout/corridor';
+import { streetGeometry, type StreetGeometry } from '../layout/exterior';
 import { columnsFor } from '../layout/geometry';
 import { FIXED_DAY_HOUR } from '../render/daylight';
 import { CAR_COLOR_COUNT } from '../render/props';
@@ -41,6 +43,18 @@ export function arrivesByCar(id: string): boolean {
 export function arrivalCar(id: string): { kind: CarKind; color: number } {
   const rng = mulberry32(hash32('carro:' + id));
   return { kind: ARRIVAL_KINDS[Math.floor(rng() * ARRIVAL_KINDS.length)], color: Math.floor(rng() * CAR_COLOR_COUNT) };
+}
+
+/** Trajeto a pé do meio-fio até o pé do tile (1, ENTRANCE_ROW): calçada, caminho de pedra a oeste, tile da porta e entrada. */
+export function entrancePath(doorX: number, g: StreetGeometry): { x: number; y: number }[] {
+  const y = ENTRANCE_ROW * TILE + FOOT_DY;
+  return [
+    { x: doorX, y: g.curbY },
+    { x: -32, y: 512 },
+    { x: -32, y },
+    { x: TILE / 2, y },
+    { x: TILE + FOOT_DX, y },
+  ];
 }
 
 interface Merge {

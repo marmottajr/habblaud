@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../../../shared/hash';
 import { columnsFor } from '../layout/geometry';
-import { streetGeometry } from '../layout/exterior';
-import { arrivalCar, arrivesByCar, CAR_WAIT_MAX_MS, DOOR_CLOSE_MS, Street } from './street';
+import { CORRIDOR_Y, TILE } from '../constants';
+import { ENTRANCE_ROW } from '../layout/corridor';
+import { layoutExterior, streetGeometry } from '../layout/exterior';
+import { arrivalCar, arrivesByCar, CAR_WAIT_MAX_MS, DOOR_CLOSE_MS, entrancePath, Street } from './street';
 
 const COLS = columnsFor([]);
 const G = streetGeometry(COLS);
@@ -210,5 +212,25 @@ describe('Street', () => {
     const night = count(3);
     expect(rush.spawned).toBeGreaterThan(night.spawned * 3);
     expect(night.kinds.has('bus')).toBe(false);
+  });
+});
+
+describe('entrancePath', () => {
+  const path = entrancePath(-24, G);
+  const sidewalks = layoutExterior(COLS).floors.filter((f) => f.kind === 'sidewalk');
+  const onSidewalk = (x: number, y: number) => sidewalks.some((f) => x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h);
+  const onEntranceTiles = (x: number, y: number) => x >= 0 && x <= 2 * TILE && y >= ENTRANCE_ROW * TILE && y <= (ENTRANCE_ROW + 1) * TILE;
+
+  it('começa na calçada e termina no pé do tile (1, ENTRANCE_ROW)', () => {
+    expect(ENTRANCE_ROW).toBe(CORRIDOR_Y + 2);
+    expect(path[0]).toEqual({ x: -24, y: G.curbY });
+    const last = path[path.length - 1];
+    expect(Math.floor(last.x / TILE)).toBe(1);
+    expect(Math.floor(last.y / TILE)).toBe(ENTRANCE_ROW);
+  });
+  it('todo ponto (e o meio de cada trecho) fica na calçada, no capacho ou nos tiles da porta', () => {
+    const pts = [...path];
+    for (let i = 1; i < path.length; i++) pts.push({ x: (path[i].x + path[i - 1].x) / 2, y: (path[i].y + path[i - 1].y) / 2 });
+    for (const p of pts) expect(onSidewalk(p.x, p.y) || onEntranceTiles(p.x, p.y)).toBe(true);
   });
 });
