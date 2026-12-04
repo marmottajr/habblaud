@@ -3765,4 +3765,12 @@ export const EN: Readonly<Record<string, string>> = {
   "o mod não ficou instalado em todas as contas; veja acima ou rode npm run mod:install.": "the mod wasn't installed in every account; see above or run npm run mod:install.",
   "não consegui instalar o mod do Habblaud ({0}); rode npm run mod:install.": "couldn't install the Habblaud mod ({0}); run npm run mod:install.",
 
+  // chaves do PR
+  "⚠️ {0}: {1}% da sessão de 5 h usados (reinicia {2})": "⚠️ {0}: {1}% of the 5 h session used (resets {2})",
+  "⚠️ {0}: {1}% da semana usados (reinicia {2})": "⚠️ {0}: {1}% of the week used (resets {2})",
+  "🚨 {0}: perto do limite, {1}% da sessão de 5 h usados (reinicia {2})": "🚨 {0}: near the limit, {1}% of the 5 h session used (resets {2})",
+  "🚨 {0}: perto do limite, {1}% da semana usados (reinicia {2})": "🚨 {0}: near the limit, {1}% of the week used (resets {2})",
+  "Avisos de limite de uso": "Usage limit alerts",
+  "Avisa uma vez quando uma janela de 5 h ou da semana chega a 80% e a 95% (por conta, até reiniciar).": "Warns once when a 5 h or weekly window reaches 80% and 95% (per account, until it resets).",
+
 };
