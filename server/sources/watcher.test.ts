@@ -824,6 +824,8 @@ describe('ClaudeWatcher — sessão que troca de worktree', () => {
     c.advance(1_000);
     c.poll();
     expect(c.office.commit().snapshot.rooms.map((r) => r.id)).toEqual([NEW]);
+  });
+});
 
 describe('ClaudeWatcher — compactações', () => {
   const boundary = (trigger?: string) => L.system('compact_boundary', trigger ? { compactMetadata: { trigger } } : {});
@@ -897,7 +899,5 @@ describe('ClaudeWatcher — compactações', () => {
       c.watcher.stop();
       c.tmp.cleanup();
     }
-});
-});
   });
 });
