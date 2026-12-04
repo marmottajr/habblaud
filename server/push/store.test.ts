@@ -4,7 +4,6 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { HAS_POSIX_MODES } from '../test/fixtures';
 import { endpointTag, FILE_NAME, LABEL_MAX, PushStore } from './store';
 
 const KEYS = { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' };
@@ -22,7 +21,8 @@ describe('PushStore', () => {
     store.upsert({ endpoint: ENDPOINT, keys: KEYS });
     const file = join(d, FILE_NAME);
     expect(readFileSync(file, 'utf8')).toContain(ENDPOINT);
-    if (HAS_POSIX_MODES) expect(statSync(file).mode & 0o777).toBe(0o600);
+    // No Windows o stat devolve 0666: o sistema não guarda o bit 0600. A checagem do modo só vale no POSIX.
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
   it('não deixa um temporário frouxo virar o arquivo final', () => {
@@ -34,7 +34,8 @@ describe('PushStore', () => {
     const file = join(d, FILE_NAME);
     expect(readFileSync(file, 'utf8')).toContain(ENDPOINT);
     expect(readFileSync(file, 'utf8')).not.toContain('sobra');
-    if (HAS_POSIX_MODES) expect(statSync(file).mode & 0o777).toBe(0o600);
+    // No Windows o stat devolve 0666: o sistema não guarda o bit 0600. A checagem do modo só vale no POSIX.
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
   it('o mesmo aparelho reinscrito não vira uma segunda linha', () => {

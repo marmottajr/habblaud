@@ -119,6 +119,7 @@ describe('ClaudeWatcher', () => {
 
   it('sessão do Claude Code do Windows (vista pelo WSL): sala no caminho montado e transcript na pasta do Windows', () => {
     c.watcher.stop();
+    // O cenário é o Habblaud no WSL. No runner Windows a sessão win32 é local, então o teste declara a plataforma linux.
     c = setup({ platform: 'linux' });
     const winCwd = 'C:\\Users\\Fulano\\loja';
     writeLines(join(c.dir, 'projects', encodeCwd(winCwd), 'sess-w.jsonl'), [L.raw('ai-title', { aiTitle: 'Loja no Windows' })]);

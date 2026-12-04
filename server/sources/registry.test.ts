@@ -82,6 +82,7 @@ describe('registro de sessões', () => {
     writeFileSync(join(sessions, '31.json'), entry(31, { pidDomain: 'win32:arthur' }));
     writeFileSync(join(sessions, '32.json'), entry(32, { pidDomain: 'linux:abc:pid:[1]' }));
     const windows = new Set([30]);
+    // O cenário é o Habblaud no WSL (linux) olhando o PID do Windows. No runner Windows esse PID é local, então o teste declara a plataforma.
     const reader = new RegistryReader(tmp.dir, { checkPid: true, platform: 'linux', isAlive: (pid) => pid === 32, isWindowsAlive: (pid) => windows.has(pid) });
     expect(reader.poll().entries.map((e) => e.pid).sort()).toEqual([30, 32]);
   });
