@@ -3760,4 +3760,10 @@ export const ES: Readonly<Record<string, string>> = {
   "Agente {0} ainda não tinha conversa: abrindo uma sessão nova na mesma pasta.": "El agente {0} aún no tenía conversación: abriendo una sesión nueva en la misma carpeta.",
   "não foi possível enviar: {0}": "no se pudo enviar: {0}",
 
+  // chaves do PR
+  "Uso: npm run docker:up [-- opções]\n\nOpções:\n  --no-build   sobe sem reconstruir a imagem\n  --no-mod     não instala o mod do Habblaud nas contas do Claude Code que ainda não o têm\n  --down       derruba o container (o mesmo que npm run docker:down)\n  -h, --help   mostra esta ajuda\n\nVariáveis: HABBLAUD_PORT (porta no host, padrão {0}), HABBLAUD_CLAUDE_DIRS\n(config dirs separados por vírgula, se as contas não estiverem em ~/.claude*), HABBLAUD_CODEX_DIRS\n(pastas do Codex, se não estiverem em ~/.codex* nem em CODEX_HOME) e HABBLAUD_CODEX=0 (sem o Codex).": "Uso: npm run docker:up [-- opciones]\n\nOpciones:\n  --no-build   inicia sin reconstruir la imagen\n  --no-mod     no instala el mod de Habblaud en las cuentas de Claude Code que todavía no lo tienen\n  --down       detiene el contenedor (lo mismo que npm run docker:down)\n  -h, --help   muestra esta ayuda\n\nVariables: HABBLAUD_PORT (puerto en el host, por defecto {0}), HABBLAUD_CLAUDE_DIRS\n(carpetas de configuración separadas por comas, si las cuentas no están en ~/.claude*), HABBLAUD_CODEX_DIRS\n(carpetas de Codex, si no están en ~/.codex* ni en CODEX_HOME) y HABBLAUD_CODEX=0 (sin Codex).",
+  "  Instalando o mod do Habblaud no Claude Code: uso de 5h/semanal ao vivo, responder e mandar mensagens pelo escritório (para pular: --no-mod).": "  Instalando el mod de Habblaud en Claude Code: uso de 5h/semanal en vivo, responder y mandar mensajes desde la oficina (para omitir: --no-mod).",
+  "o mod não ficou instalado em todas as contas; veja acima ou rode npm run mod:install.": "el mod no quedó instalado en todas las cuentas; mira arriba o ejecuta npm run mod:install.",
+  "não consegui instalar o mod do Habblaud ({0}); rode npm run mod:install.": "no pude instalar el mod de Habblaud ({0}); ejecuta npm run mod:install.",
+
 };

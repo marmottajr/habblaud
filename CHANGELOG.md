@@ -350,6 +350,12 @@ do meio (0.**3**.0).
   `hooks:install`, `usage:install`) não mexem no Claude Code do Windows. `HABBLAUD_CLAUDE_DIRS` continua
   substituindo a detecção.
 
+### Mudado
+
+- O `docker:up` instala o mod do Habblaud nas contas do Claude Code que ainda não o têm (uso de 5h/semanal ao vivo,
+  responder e mandar mensagens pelo escritório), pelo mesmo caminho do `npm run mod:install`. Antes ele só atualizava
+  quem já tinha. Para pular: `npm run docker:up -- --no-mod`.
+
 
 ## [1.0.4] - 2026-12-04
 

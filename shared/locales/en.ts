@@ -3759,4 +3759,10 @@ export const EN: Readonly<Record<string, string>> = {
   "Agente {0} ainda não tinha conversa: abrindo uma sessão nova na mesma pasta.": "Agent {0} had no conversation yet: opening a new session in the same folder.",
   "não foi possível enviar: {0}": "couldn't send: {0}",
 
+  // chaves do PR
+  "Uso: npm run docker:up [-- opções]\n\nOpções:\n  --no-build   sobe sem reconstruir a imagem\n  --no-mod     não instala o mod do Habblaud nas contas do Claude Code que ainda não o têm\n  --down       derruba o container (o mesmo que npm run docker:down)\n  -h, --help   mostra esta ajuda\n\nVariáveis: HABBLAUD_PORT (porta no host, padrão {0}), HABBLAUD_CLAUDE_DIRS\n(config dirs separados por vírgula, se as contas não estiverem em ~/.claude*), HABBLAUD_CODEX_DIRS\n(pastas do Codex, se não estiverem em ~/.codex* nem em CODEX_HOME) e HABBLAUD_CODEX=0 (sem o Codex).": "Usage: npm run docker:up [-- options]\n\nOptions:\n  --no-build   starts without rebuilding the image\n  --no-mod     doesn't install the Habblaud mod in the Claude Code accounts that don't have it yet\n  --down       stops the container (same as npm run docker:down)\n  -h, --help   shows this help\n\nVariables: HABBLAUD_PORT (host port, default {0}), HABBLAUD_CLAUDE_DIRS\n(comma-separated config dirs, if the accounts aren't in ~/.claude*), HABBLAUD_CODEX_DIRS\n(Codex folders, if they aren't in ~/.codex* or CODEX_HOME) and HABBLAUD_CODEX=0 (without Codex).",
+  "  Instalando o mod do Habblaud no Claude Code: uso de 5h/semanal ao vivo, responder e mandar mensagens pelo escritório (para pular: --no-mod).": "  Installing the Habblaud mod in Claude Code: live 5h/weekly usage, answering and sending messages from the office (to skip: --no-mod).",
+  "o mod não ficou instalado em todas as contas; veja acima ou rode npm run mod:install.": "the mod wasn't installed in every account; see above or run npm run mod:install.",
+  "não consegui instalar o mod do Habblaud ({0}); rode npm run mod:install.": "couldn't install the Habblaud mod ({0}); run npm run mod:install.",
+
 };
