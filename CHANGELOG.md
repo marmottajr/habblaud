@@ -10,6 +10,8 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+## [1.0.5] - 2026-12-04
+
 ### Adicionado
 
 - **Habblaud como serviço de usuário no Linux e no WSL (`npm run service:install`).** O escritório sobe com a sessão, sem
@@ -146,6 +148,430 @@ do meio (0.**3**.0).
   (o timelapse na primeira abertura; a janela do World quando o servidor do mundo está configurado ou ao abri-la).
   O pedaço principal do client (`app-*.js`) caiu de 718.878 bytes (236.489 com gzip) para 524.796 (173.383 com gzip); somando todo o JS carregado
   na abertura da página, de 827.223 (277.827 com gzip) para 769.582 (261.916 com gzip).
+
+- **Dispensar um personagem.** Sessão que você abriu só para ler e não vai mais mexer deixava o personagem no
+  escritório até desligar o computador. "Dispensar", nos detalhes do agente, manda ele embora pelo elevador: sai da
+  barra lateral, das contagens da sala e dos avisos, e a sala em que todos foram dispensados apaga a luz e some. A
+  sessão continua aberta no Claude Code — o servidor segue contando com ela, e o que sobe para o Habblaud World não
+  muda. Ele volta sozinho assim que a sessão registrar qualquer coisa nova, e "Trazer de volta", no fim da lista
+  lateral, traz todos de uma vez. A escolha é desta página (fica no navegador, não no servidor).
+
+- **Login remoto: uma tentativa errada de qualquer pessoa não tranca mais o dono:** o freio de senha era um só para
+  todos, então quem mandasse uma senha errada por janela mantinha o dono sem poder entrar (com o acesso remoto
+  exposto, qualquer um consegue isso). Agora o freio é por origem (o endereço do cliente; IPv6 por /64), com um teto global de
+  60 erros por 5 min para chute distribuído e no máximo 4 conferências de senha ao mesmo tempo. Atrás de um proxy
+  reverso, `HABBLAUD_REMOTE_TRUST_PROXY=<ip do proxy>` faz o Habblaud ler o endereço real no `X-Forwarded-For` (só vindo
+  desse proxy) e marca o cookie de sessão como `Secure` quando o proxy fala HTTPS (`X-Forwarded-Proto: https`). Sem a
+  variável, nada muda além do freio por origem.
+
+- **Economia de energia** (Configurações › Escritório, desligada por padrão): desenha o escritório sempre a 10
+  quadros por segundo (5 com a janela sem foco), mesmo com gente andando, e o cenário em resolução menor e ampliado;
+  nomes e balões continuam na resolução da tela, nítidos, e com o zoom bem afastado (visão geral no celular) o cenário
+  ganha resolução para a pixel art não virar borrão. Mexer o mouse, a câmera ou o teclado volta ao ritmo do monitor
+  na hora. Medido com GPU, 1440×900 em densidade 2: 81% → 35% de CPU (15% sem foco).
+
+- **Escritório mais leve:** sem ninguém andando na tela, o escritório desenha a 10 quadros por segundo (5 sem foco)
+  em vez de 30; volta a 30 (15 sem foco) assim que alguém anda, uma sala é montada ou cai confete. Arrastar, dar zoom
+  e a câmera seguindo alguém continuam no ritmo do monitor. Medido com GPU: 79% → 35% de CPU.
+
+- **Terminal mais leve, principalmente no celular.** O escritório continuava sendo desenhado atrás do terminal em tela
+  cheia e ocupava o aparelho inteiro: a digitação chegava com atraso. Agora, com o terminal aberto numa tela de até
+  600 px, o desenho do escritório para e volta quando o terminal fecha; nas telas maiores, onde o escritório segue à
+  vista, ele é desenhado a 30 quadros por segundo enquanto o terminal está aberto. A rolagem do histórico ficou
+  fluida: o terminal não usa mais `backdrop-filter` (com o fundo quase opaco o desfoque não aparecia e era refeito a
+  cada quadro) e, no celular, fica opaco e sem sombra.
+
+- **Sessões favoritas no Histórico:** cada sessão do Histórico ganha uma estrela. A favorita vai para a seção
+  "Favoritas", no topo, e continua lá depois dos 7 dias (abre a conversa normalmente). A mesma estrela aparece na
+  gaveta: ao lado do id da sessão do agente e em cada agente da lista "Agentes" da sala (subagentes e o demo ficam
+  sem estrela) e na barra do terminal (sessão ao vivo ou do histórico). Ficam guardadas no navegador (até 100), sem
+  sincronizar entre aparelhos.
+
+- **Notificações no aparelho, com o Habblaud fechado (Web Push).** Em **Configurações › Notificações no aparelho**,
+  "Ligar notificações neste aparelho" inscreve o aparelho no serviço de push do próprio navegador (no iPhone, a web
+  app adicionada à tela de início) e "Enviar teste" manda uma notificação na hora. O corpo vai cifrado de ponta a
+  ponta (RFC 8291): nem o servidor de push lê o texto. A seção só aparece onde o navegador tem `PushManager`.
+  Desligado com `HABBLAUD_PUSH=0`; a identidade do servidor sai de `HABBLAUD_PUSH_VAPID_PRIVATE` ou de
+  `<dados>/push-vapid.json`, gerado na primeira vez a 600. Sem dependência nova: só `node:crypto`.
+
+- **O aviso "alguém precisa de você" chega ao celular com o Habblaud fechado.** O tipo `needs-you` dispara nos avisos
+  de nível `alert` do escritório e a notificação leva só o nome do agente ("Ana 2 precisa de você"): o motivo, a sala
+  e o caminho da pasta nunca saem do escritório, porque a notificação aparece na tela de bloqueio. Tocar nela abre o
+  Habblaud com o agente selecionado. No máximo um aviso por agente a cada minuto e dez a cada dez minutos; acima
+  disso vai um único "{N} avisos novos no Habblaud" e o resto fica na página. Cada tipo liga-se e desliga-se por
+  aparelho, nas Configurações.
+
+- **As notificações só vão para servidores de push conhecidos, e um endpoint mal formado é recusado.** O endereço
+  da inscrição passa a ser validado com `new URL` e o anfitrião tem de ser de um serviço de push de navegador
+  (`.push.apple.com`, `fcm.googleapis.com`, `.push.services.mozilla.com`; alargável com `HABBLAUD_PUSH_HOSTS`).
+  O envio não segue redirecionamentos e desiste depois de dez segundos. Há teto de dez aparelhos inscritos e de dez
+  pedidos de inscrição por minuto, e cada inscrição ou mudança de preferência deixa uma linha no log, sem o endereço
+  inteiro e sem as chaves.
+
+- **Cada tipo de aviso tem o seu teto.** Eram dez pushes por dez minutos no total, logo uma manhã de «alguém precisa
+  de você» engolia o aviso que se estava mesmo à espera. Agora o teto é por tipo, e o do processo (vinte por dez
+  minutos) fica só como travão. O resumo «{N} avisos novos» volta a sair na transbordagem seguinte da mesma janela, e
+  vai só aos aparelhos que têm ligado algum dos tipos que transbordaram.
+
+- **A seção de notificações diz por que não dá, em vez de desaparecer.** Quando o navegador não tem Push API, a app
+  não foi aberta pelo ícone da tela de início ou a sessão expirou, a seção continua visível com o motivo e uma linha
+  técnica (service worker, `display-mode`, `navigator.standalone`, código de `/api/push/status`).
+
+- **O interruptor de cada tipo de notificação mentia depois de recarregar a página.** A página lia os valores de
+  omissão em vez dos guardados para o aparelho, logo um tipo desligado aparecia ligado e o primeiro toque voltava a
+  desligá-lo. Passa a haver `POST /api/push/state`, que devolve o estado deste aparelho sem levar o endereço de push
+  na barra de endereços.
+
+- **Tocar na notificação com o Habblaud já aberto abre o sítio certo.** O service worker pedia à janela para navegar
+  por um método que o Safari do iPhone não garante; agora pede à própria página, por mensagem, e a navegação pelo
+  service worker fica como reserva.
+
+- **Subagente retomado com SendMessage volta a aparecer trabalhando.** Um subagente em segundo plano que já tinha
+  concluído e era retomado pela sessão (SendMessage) ficava invisível até terminar, mesmo reiniciando o Habblaud: a
+  conclusão da primeira execução continuava valendo. Agora ele volta à sala assim que retoma o trabalho e sai de novo
+  quando conclui.
+
+- **Membros de equipe do Claude Code aparecem no escritório e ficam lá enquanto estão ociosos.** O membro criado
+  pela ferramenta Agent numa equipe era tomado por um subagente que já tinha terminado e nunca entrava. Agora ele
+  entra, trabalha, fica ocioso na mesa entre uma tarefa e outra (também depois de reiniciar o Habblaud) e volta ao
+  trabalho quando recebe uma nova mensagem. Ele sai do escritório quando é dispensado, quando aprova o próprio
+  encerramento ou quando a sessão termina.
+
+- **Lista de tarefas no rodapé do terminal.** Entre a linha de estado ("Editando App.tsx…") e a caixa de mensagem, a
+  janela do terminal mostra as tarefas da sessão com a contagem e a barra de progresso, como a gaveta do agente já
+  mostrava. Recolhida, fica só a contagem e o passo atual ("Tarefas 3/7 · Escrevendo os testes"); aberta, a lista
+  inteira, com o que está em andamento em destaque. Aberta ou recolhida, a escolha fica guardada. Sem tarefas, a lista
+  não aparece, e no histórico de sessões também não (o transcript antigo não traz tarefas).
+
+- **As tarefas das sessões abertas no app do Claude Code agora aparecem.** A lista de tarefas (na gaveta do agente, na
+  da sala e no rodapé do terminal) entendia só o `TodoWrite` do terminal e o `update_plan` do Codex; no app (aba Code)
+  quem mantém a lista é a ferramenta `mcp__ccd_turn__update_plan`, então essas sessões ficavam sempre em "0 tarefas".
+  O Habblaud lê agora as três formas dela — a lista inteira, "andou um passo" e "concluiu/começou o passo N" — e o
+  balão do personagem diz "Atualizando a lista de tarefas" no lugar de "ccd_turn: update plan".
+
+- **Responder pelo escritório as perguntas de fim de turno do app do Claude Code.** Quando o agente termina o turno
+  com a caixa de "próximo passo" — o resumo do que fez e uma pergunta com botões —, ela aparece agora no rodapé do
+  terminal e na gaveta do agente, logo acima da caixa de mensagem: clicar num botão manda a resposta à sessão como se
+  você a tivesse digitado (precisa do plugin `habblaud-mensagens`). Na barra lateral, a linha do agente passa a mostrar
+  a pergunta no lugar da última coisa que ele fez, então dá para ver de longe quem está esperando. A pergunta sai
+  sozinha quando a sessão recebe o próximo prompt, respondido por aqui ou pelo Claude Code. Botão que é ação do
+  próprio app (commit, abrir PR) aparece desligado, com a dica de que só de lá dá para fazer. Essas perguntas não
+  passam pelo hook de permissão (o app aprova as ferramentas dele sozinho): o Habblaud as lê do transcript.
+
+- **Logo da sua empresa:** um `logo.png` em `~/.habblaud/brand/` (no Docker, `/data/brand/`) substitui o ícone da barra
+  superior, da tela de abertura, o favicon e a placa da recepção; um `signage.png` opcional vale só para a placa. Vale
+  ao recarregar a página, sem recompilar nem reiniciar.
+
+- **Celular com login e HTTPS (opcional, desligado até configurar):** `npm run remote:setup` pergunta usuário, senha
+  (guardada só como hash scrypt no `.env`), um nome para o endereço (`https://<nome>.local`) e, se quiser, um endereço
+  próprio (ex.: `meuclaude.home`). Ele cria uma CA local e o certificado do servidor e deixa o anúncio do
+  `<nome>.local` rodando como serviço. O celular entra numa **segunda porta** (443 se estiver livre, senão 4748), que
+  só é publicada depois do setup: toda requisição nela exige login, e por padrão o celular **aprova e recusa pedidos
+  de permissão**; mensagens, terminal (com as **Entregas**: o que cada agente terminou, com resumo e anexos) e o
+  Novo agente só com `HABBLAUD_REMOTE_ALLOW`. A porta 4747 continua só no computador e sem login. **Configurações ›
+  Acesso pelo celular › Sair** encerra o login daquele aparelho (uma cópia do cookie também deixa de valer). Contribuição de
+  @jasminaladdn (#96).
+
+- **Novo agente (botão + na barra do topo, opt-in com `HABBLAUD_PTY=1`):** começa uma sessão do Claude Code em
+  segundo plano no computador (`claude --bg`), na pasta escolhida (os projetos recentes vêm sugeridos), com o pedido
+  escrito e anexos; ela aparece no escritório e recebe mensagens e permissões pelo Habblaud. Numa pasta que o Claude
+  Code ainda não conhece, abre a tela de sessão nova do app do Claude preenchida. No Docker, quem começa é o auxiliar
+  do host (`npm run codex:bridge`, que agora roda também sem o Codex). Pelo celular, também precisa de `spawn` em
+  `HABBLAUD_REMOTE_ALLOW`.
+
+- **Ditado** no Novo agente e na caixa de mensagem: o navegador grava e o **Whisper local** transcreve (`whisper-cli`
+  + `ffmpeg` + um modelo multilíngue); a voz não sai do computador. Sem eles, o botão não aparece.
+
+- **Espera de até 24 h pelo escritório:** `HABBLAUD_PERMISSION_TIMEOUT` aceita até 86400 s (antes 1800, e o plugin
+  cortava em 330 s). O padrão continua 5 min. Numa espera longa, sem nenhuma página que responda por 5 min (e sem o
+  celular com login configurado para responder), o pedido volta ao terminal.
+
+- **Mensagens para sessões do app desktop do Claude:** o plugin `habblaud-mensagens` também pergunta ao Habblaud nas
+  sessões com `CLAUDE_CODE_ENTRYPOINT=claude-desktop` (antes só nas que tinham terminal na tela).
+- Pedido esperando sem botões no escritório (o hook já devolveu ao terminal, ou a sessão abriu sem o plugin): o
+  rodapé do terminal diz para responder no Claude Code (ou no Codex).
+
+### Segurança
+
+- Na porta remota, quem separa "do próprio computador" de "da rede" é a porta em que a conexão chegou, nunca o
+  cabeçalho Host. As rotas dos hooks, dos plugins e do auxiliar do host, o terminal interativo, o editor de
+  personagem e renomear salas nunca valem por ela, nem com login.
+- A CA local só assina `localhost`, nomes `.local`, o endereço próprio e IPs de rede privada (`nameConstraints`
+  crítico): mesmo com a chave vazada, um certificado para outro site é recusado. A chave nunca vai para o container.
+- Sessão em cookie `HttpOnly`, `SameSite=Strict` e `Secure`, assinado com HMAC (trocar a senha derruba todas). Uma
+  conferência de senha por vez, contada antes do scrypt; depois de 5 senhas erradas seguidas, cada tentativa espera
+  de 1 s a 5 min.
+- No Docker, o auxiliar do host só lê arquivos de entrega de pastas de projeto conhecidas (as que o Claude Code tem em
+  `<conta>/projects`), da pasta temporária e dos anexos, e nada com cara de segredo. Arquivos e ditado usam rodadas
+  com espera (o servidor só responde quando chega trabalho), em vez de perguntar a cada meio segundo.
+
+### Corrigido
+
+- Celular: tocar num campo de texto não dá mais zoom (o Safari do iPhone amplia campos com letra menor que 16 px).
+
+- No timelapse, os avisos do canto ficam acima da barra de reprodução, em vez de cobrir a linha do tempo e os botões.
+- Com muitas contas ou a janela estreita, os cartões de uso vão para uma segunda linha da barra superior, em vez de
+  cobrir os botões da direita (zoom, Meu dia, Configurações, Ajuda).
+- No celular (até 480 px), a barra superior não corta mais o logo e o botão do painel lateral: os
+  contadores descem para a linha dos cartões de uso.
+- "Meu dia" no celular: o seletor Demonstração | Dados reais não sai mais da tela (em francês, nem a 390 px).
+- Dois pedidos de permissão do mesmo agente no mesmo instante: o detalhe do mais novo não diz mais que há outro
+  pedido esperando atrás dele.
+- "Meu dia": o limite de 1.000 esperas por dia vale também quando todas estão abertas (antes a lista e o arquivo do
+  dia cresciam sem teto).
+- Um arquivo de conversa reescrito no mesmo lugar (em vez de só crescer) volta a ser lido do começo; antes o
+  conteúdo novo era ignorado ou lido a partir do meio.
+
+### Adicionado
+
+- Terminal interativo pelo teclado: **F6** alterna o foco entre o terminal e a barra da janela (lá dentro, Tab e Esc
+  são do Claude Code). Com o foco fora do terminal, **Esc** fecha a janela, e o foco volta para quem a abriu.
+
+### Corrigido
+
+- "Assumir daqui" numa sessão que ainda não tinha recebido nenhuma mensagem encerrava a sessão no outro terminal e o
+  terminal novo saía na hora (`claude --resume` não acha conversa sem mensagens). Sem conversa gravada, o Habblaud abre
+  uma sessão nova na mesma pasta (não há nada a retomar).
+- Janela do terminal interativo depois de reiniciar o servidor: ela ficava aberta como se a sessão continuasse. Agora
+  mostra "reconectando…" enquanto a ligação tenta voltar e "encerrado" quando o servidor não tem mais aquele terminal.
+  Tecla que não chega ao servidor vira um aviso na tela, em vez de sumir sem aviso.
+- Colar um texto de mais de 64 K caracteres no terminal interativo: o servidor recusava e o texto sumia. Agora vai em
+  pedaços, na ordem.
+- Cada terminal interativo tem a sua fila de teclas: trocar de aba no meio de um envio não manda teclas ao terminal
+  errado, e um terminal que não responde não segura o outro.
+- O terminal de leitura (T num subagente, Histórico) abria atrás da janela do terminal interativo. As duas agora se
+  revezam no mesmo lugar, como já acontecia ao abrir o interativo.
+- Título da janela do terminal interativo sem título da conversa: mostrava o caminho inteiro da pasta e espremia o
+  nome do agente. Agora mostra o nome da sala.
+
+- **O Claude Code do Windows aparece no escritório quando o Habblaud roda no WSL.** Antes só entravam os agentes
+  abertos dentro do WSL: as sessões do Claude Code instalado no Windows (inclusive o do app de desktop) ficavam de
+  fora. Agora o Habblaud também observa as pastas `.claude*` do perfil do Windows (`/mnt/c/Users/<você>/`), como
+  uma conta a mais, e as salas usam o caminho montado (`/mnt/c/...`). É só para acompanhar: mandar mensagens,
+  responder permissões e o terminal continuam valendo para os agentes do WSL, e os instaladores (`mod:install`,
+  `hooks:install`, `usage:install`) não mexem no Claude Code do Windows. `HABBLAUD_CLAUDE_DIRS` continua
+  substituindo a detecção.
+
+### Mudado
+
+- O `docker:up` instala o mod do Habblaud nas contas do Claude Code que ainda não o têm (uso de 5h/semanal ao vivo,
+  responder e mandar mensagens pelo escritório), pelo mesmo caminho do `npm run mod:install`. Antes ele só atualizava
+  quem já tinha. Para pular: `npm run docker:up -- --no-mod`.
+
+- **Comandos de barra pela caixa de mensagem (Claude Code):** uma mensagem que começa com `/` (`/compact`,
+  `/model opus`) roda o comando na sessão, como se você o tivesse digitado no terminal dela; antes voltava como "não
+  entregue". Com o agente ocupado, o comando espera o turno terminar, e um comando que a sessão não conhece volta
+  como não entregue, com o motivo. Sessões abertas pegam a mudança com `/reload-plugins`.
+- Comandos que abrem um painel no terminal da sessão (`/usage`, `/config`, `/help`, `/model` sem argumento…) não são
+  mandados pela caixa: ela avisa por quê e o texto fica nela, em vez de deixar um painel aberto num terminal que
+  ninguém está olhando. A lista desses comandos foi revisada com os comandos nativos do Claude Code 2.1.296, e só os
+  nativos são barrados: um comando de plugin, seu ou de um servidor MCP com o mesmo nome passa.
+
+- **Menu de comandos na caixa de mensagem (Claude Code):** digite `/` no começo e a caixa lista os comandos que a
+  sessão do agente tem (os do Claude Code, os de plugins, os seus e os de servidores MCP), com a descrição. Filtra
+  enquanto você digita; as setas andam, `Enter` ou `Tab` completam e `Esc` fecha. Os que abrem um painel vêm marcados
+  com "só no terminal". A lista vem da própria sessão, pelo plugin `habblaud-mensagens`: sessões abertas a mandam
+  depois de um `/reload-plugins`.
+
+- **Citar arquivos com `@` na caixa de mensagem:** digite `@` e o começo do nome e a caixa lista os arquivos do
+  projeto do agente que casam, com busca aproximada; `Enter` ou `Tab` põem `@caminho` na mensagem. A lista segue o
+  `.gitignore` (fora de um repositório git, uma caminhada curta pela pasta) e nunca mostra arquivos de ambiente,
+  chaves ou pastas de credenciais. No Docker, quem lista é o auxiliar do host (`npm run codex:bridge`), que precisa
+  ser reiniciado depois desta atualização.
+
+- **Anexos na caixa de mensagem:** cole (`Ctrl`/`⌘`+`V`) ou arraste imagens e arquivos para a caixa; eles aparecem em
+  cima dela, com miniatura, e vão com a mensagem (até 5, 15 MB cada; dá para mandar só os anexos). São gravados em
+  `~/.habblaud/attachments/`, como os do Novo agente, e a mensagem leva os caminhos para o agente ler. As pastas de
+  anexos com mais de uma semana passam a ser apagadas quando chegam anexos novos de uma mensagem.
+
+- **Terminal do agente:** a saída de um comando de barra (`/compact`, `/context`, o de um plugin…) aparece como uma
+  resposta comum, e não mais numa linha "Saída de /x" com o texto escondido em "detalhes". Assim ela também aparece no
+  filtro "Só prompts". Uma linha comprida demais (o comando de um hook, por exemplo) vem encurtada.
+
+### Novo
+
+- **OpenCode no escritório (opcional).** Com `HABBLAUD_OPENCODE_URL` apontando para o `opencode serve`, as sessões dele entram no escritório como agentes principais, na sala da pasta do projeto, e os subagentes como subagentes do principal, com as atividades das ferramentas. Se o servidor cai, os agentes saem e voltam quando ele volta, sem poluir o log. Só leitura por enquanto e desligado por padrão.
+
+- **Agentes externos: outras ferramentas no escritório (ex.: Grok).** Uma ferramenta sem suporte próprio entra no
+  escritório mandando eventos para `POST /api/external/events` (de um script, hook ou wrapper; o
+  `scripts/agent-event.mjs` faz isso pela linha de comando): `start`, `prompt`, `activity`, `waiting`, `idle` e `end`.
+  Cada ferramenta vira uma conta e cada sessão, um personagem na sala do projeto, com o nome da ferramenta no selo
+  (como o **CODEX**). Só vale pelo próprio computador, nunca sobe ao Habblaud World e `HABBLAUD_EXTERNAL=0` desliga.
+
+- **Windows nativo (sem Docker nem WSL):** o Habblaud roda no Windows 10/11 com Node, inclusive o terminal
+  interativo, Assumir daqui, os instaladores e o Novo agente. O acesso pelo celular funciona pelo IP (sem o
+  anúncio `.local` automático). `npm run demo` passa a usar `--demo` (vale também fora do Windows); o CI roda
+  no Ubuntu e no Windows.
+
+### Corrigido
+
+- No Windows, os arquivos entregues pelos agentes (`C:\...`, em links ou soltos no texto) eram rejeitados como
+  "caminho inválido", e as pastas temporárias e scratch do Claude apareciam na lista do Novo agente. A lista do `@`
+  também aceita a pasta `C:\...` do projeto.
+
+- No Windows, `~` e `/projects/` com `\` no `CLAUDE_CONFIG_DIR` e no `transcript_path` do statusline.
+- `claude.cmd` (npm) e o `claude.exe` do bun agora rodam nos instaladores, no Novo agente e no terminal: o Habblaud
+  roda direto o programa que eles chamam, então o pedido vai inteiro (com quebras de linha). Um `.cmd`/`.bat`
+  desconhecido roda pelo `cmd.exe`, escapado (aí um pedido de várias linhas chega numa linha só).
+- Terminal aberto por um intermediário (um `.bat`, um wrapper): o escritório não o reconhecia como o terminal do
+  agente, porque o Claude Code é um processo filho. Agora o terminal passa a ser do Claude Code que aparece no
+  registro de sessões descendendo do processo aberto.
+- Agente que ficava "trabalhando" depois de terminar: duas gravações do registro de sessões no mesmo tique do relógio
+  e do mesmo tamanho ("busy" -> "idle") não eram relidas. Acontecia mais no Windows (mtime avança a cada ~16 ms).
+- Testes que passavam do prazo ou dependiam de `/` e de permissões POSIX agora passam no Windows.
+
+Para atualizar: `git pull` e reinicie o Habblaud (no Docker, `npm run docker:up`, que agora também cria e monta a chave
+do hook do Codex): o hook novo do Codex só aceita a decisão de um Habblaud atualizado. No Windows, rode
+`npm run codex:install` de novo e aprove os hooks do Habblaud outra vez em `/hooks` no Codex, porque o comando deles
+mudou.
+
+- **Aprovar o Codex do terminal pelo escritório, ao mesmo tempo que o terminal.** O `codex` no terminal, que roda as
+  sessões no daemon do app-server, mostra o pedido de aprovação no cartão **Pede permissão** e no terminal juntos, sem
+  prazo: vale o que você responder primeiro, e o cartão fecha sozinho quando a resposta é no terminal. Os botões são
+  **Aprovar**, **Aprovar nesta sessão** (quando o Codex oferece) e **Recusar** (sem motivo); o cartão mostra o
+  comando de dentro, sem o `pwsh.exe -Command` em volta. Um pedido de acesso à rede e o texto que o Codex quer digitar
+  num terminal aberto ficam só no terminal, porque o cartão não mostraria o que está sendo aprovado. Funciona sem os
+  hooks, com o Habblaud no modo Node e o terminal ligado; o Habblaud só se junta a um daemon que já está rodando e às
+  conversas que ele já tem carregadas, nunca inicia nem configura o daemon nem carrega uma conversa, e solta cada uma
+  60 s depois de o turno fechar (assina de novo quando um turno abre) e também depois de 30 min de turno aberto sem
+  nenhum evento da conversa (o terminal pode ter fechado no meio do turno; com ele aberto, um cartão sem resposta por
+  30 min fecha e a aprovação fica no terminal), para não segurar a sessão de um terminal que
+  você fechou (o Codex a descarrega num prazo dele depois de ficar ociosa e sem ninguém inscrito, de 1 a 2 minutos no
+  teste com o 0.160.1 e de até 30 no código do Codex, e a trava some). No Windows, ele usa o
+  `codex.exe` do PATH (com o Codex instalado só pelo npm, aponte `HABBLAUD_CODEX_BIN` para o executável nativo).
+  `HABBLAUD_CODEX_APPSERVER=0` desliga. Nos demais clientes do Codex (o app, a extensão do VS Code e a CLI fora do
+  daemon), vale o hook, com os 25 s de espera.
+
+- **Mais do que o Codex faz, no escritório e no terminal.** Uma pergunta do Codex deixa o personagem esperando você,
+  com as perguntas; o plano do code mode atualiza as tarefas; os subagentes do multiagente novo contam e chegam com a
+  tarefa como título; busca na web, espera e geração de imagem viram atividades; um comando que continua rodando
+  depois do turno deixa o personagem "esperando um shell". O terminal mostra também o comando em andamento, o plano,
+  as perguntas e os subagentes disparados, e o escritório e o histórico trazem o nome que a conversa tem no Codex.
+
+### Corrigido
+
+- Uma sessão do Codex aberta e parada sumia do escritório depois de 12 horas, e uma que fechou à força ficava até lá.
+  Agora o Habblaud confere se o Codex ainda segura a trava da sessão (sem nunca travá-la): no Windows e no Linux, a
+  sessão fica enquanto estiver aberta e sai segundos depois de o processo que segura a trava fechar, mesmo à força
+  (com o `codex` do terminal no daemon, quando o daemon descarrega a conversa, num prazo do próprio Codex); no macOS,
+  no Docker e com a pasta do Codex noutro kernel ou na rede (o `/mnt/c` do WSL2, NFS, pasta compartilhada de VM),
+  continua o prazo de 12 h. Uma trava que parece solta não tira a sessão enquanto o arquivo dela cresce ou chegam
+  eventos de hook.
+- Um subagente do Codex que ainda não tinha concluído saía do escritório, entregando no meio do trabalho, quando a
+  trava dele sumia: o Codex a solta e a retoma com o mesmo id quando o pai manda um `followup_task`. Agora ele espera 2
+  minutos antes de sair.
+- No macOS e no Docker, um turno do Codex calado por 30 minutos (um comando longo) ficava ocioso para sempre, mesmo
+  quando voltava a escrever. Agora o personagem volta a trabalhar quando o arquivo volta a crescer, e o corte dos 30
+  minutos vale também para o subagente, que então entrega.
+- Reiniciado no meio de um turno longo do Codex, o Habblaud mostrava a sessão ociosa (e depois um tempo de turno
+  errado): ele lia só o fim do arquivo. Agora lê de trás para frente até o começo do turno.
+- Um subagente do Codex criado com a história do pai repetia as atividades, o título e os números do pai.
+- Comandos do Codex no Windows apareciam como `pwsh.exe -Command …` ou `cmd.exe /c …`, e push e PR do GitHub rodados
+  assim não contavam. Agora aparece o comando de dentro.
+- O histórico do Codex perdia sessões principais para os subagentes, que tomavam as vagas, e no Windows dependia da
+  data de modificação dos arquivos, que às vezes fica parada. Agora os subagentes saem antes do corte e a data é a das
+  conversas.
+- Numa conversa revertida do Codex (dois arquivos para a mesma conversa), o escritório e o histórico podiam abrir o
+  arquivo abandonado, porque no Windows a data de modificação fica parada durante as escritas. Agora vale o arquivo
+  de última linha mais recente.
+- O uso do Codex num plano só semanal mostrava um "5h —" fixo, e o de uma conta sem sessão aberta não se renovava
+  depois de uma sessão curta. Agora o cartão mostra só os medidores do plano, e o Habblaud relê o uso a cada minuto.
+- No Windows, o `codex:install` gravava um comando que o PowerShell, onde o Codex roda os hooks, não executava, e a
+  limpeza de cópias antigas podia mudar de lugar os hooks de outros apps. Rode o `codex:install` de novo e aprove os
+  hooks outra vez em `/hooks`.
+- No Docker, `HABBLAUD_CODEX=0` no `.env` não impedia montar as pastas do Codex, uma pasta do Codex sem `sessions/`
+  era montada, e os nomes das conversas (`session_index.jsonl`) não eram.
+- No Windows, a mesma pasta escrita de outro jeito (`\\?\C:\…`, `file:///…` ou com o drive minúsculo) virava outra sala
+  entre o Claude Code e o Codex. As salas e os personagens atuais continuam.
+- O canal paralelo não percebia um daemon do Codex morto ou travado: o cartão ficava aberto e o proxy do Habblaud
+  seguia vivo, impedindo ligar a um daemon novo. Agora o Habblaud confere o daemon a cada 15 s e, sem resposta em 10 s,
+  derruba a ligação: os cartões fecham, os pedidos novos vão pelo hook e ele se liga de novo logo depois. Uma ligação
+  que não fica pronta cai em 15 s, e uma recusa do daemon (no handshake, no `initialize` ou no `thread/resume`) deixa
+  uma linha no log.
+- Depois do prazo do hook do Codex, o cartão ainda aceitava **Aprovar** e registrava "Aprovado no Habblaud" sem que o
+  Codex recebesse nada. Agora os botões desligam no prazo, e uma decisão atrasada é recusada.
+- Um pedido do canal paralelo que só oferecia `cancel` abria um cartão sem nenhum botão. Agora ele fica só no terminal.
+- No Codex 0.160.1, a mensagem do multiagente vem cifrada, e o título, a atividade e o terminal do subagente mostravam
+  o texto cifrado ou o cabeçalho do envelope ("Message Type: …"). Agora vale o nome da tarefa, e o terminal mostra
+  "(mensagem cifrada)".
+- O subagente disparado por outro subagente do Codex sumia da barra lateral, e os detalhes do subagente não listavam
+  os filhos dele. Agora ele aparece logo depois do pai, e os detalhes do pai trazem a seção **Subagentes**.
+- Um comando do code mode do Codex encerrado no fim do turno virava "Erro em Bash [Código de saída -1]" depois do
+  "Concluiu", e um subagente mostrava "Concluiu" duas vezes.
+
+### Segurança
+
+- Com a porta do Docker aberta na rede, qualquer um que alcançasse o Habblaud conseguia forjar eventos do Codex (criar
+  agentes, encerrar sessões). Agora os eventos do hook que não vêm pelo loopback só valem com a prova da chave local
+  `~/.habblaud/codex-hook.key`. Rode `npm run docker:up` de novo. No Linux com o Docker Engine e um uid diferente de
+  1000, a chave fica com modo 0640 e o container ganha o grupo dela, para conseguir lê-la, desde que esse grupo seja só
+  seu.
+- O hook do Codex aceitava a decisão de qualquer programa que ocupasse a porta do Habblaud com ele parado. Agora ele
+  só decide com a prova da mesma chave. Depois de atualizar, reinicie o Habblaud.
+- Um token cortado ao meio podia escapar da máscara de segredos nos textos que o Claude Code e o Codex mostram
+  (prompts, comandos, buscas, perguntas, plano, tarefas, títulos, detalhes de erro, pedidos de subagente, mensagens,
+  respostas, links do GitHub e o cartão de permissão do Codex): a máscara agora vem antes de qualquer corte.
+
+
+### Créditos
+
+Esta versão reúne os pull requests da comunidade integrados em dois passos (o primeiro no PR de integração contra a `main`, o segundo neste). A autoria de cada um permanece nos commits originais.
+
+- Sessão que troca de worktree: segue o transcript movido e muda de sala — [#105](https://github.com/marmottajr/habblaud/pull/105) (@lucarecio)
+- fix(i18n): traduz o rótulo "filtrado" do feed — [#108](https://github.com/marmottajr/habblaud/pull/108) (@lpalvess)
+- fix(color): devolve magenta para cor malformada em vez de NaN — [#112](https://github.com/marmottajr/habblaud/pull/112) (@lpalvess)
+- test(ordem-da-lista): cobre a ordem de agentes e salas da barra lateral — [#114](https://github.com/marmottajr/habblaud/pull/114) (@lpalvess)
+- test(subagentes): cobre conclusão por inatividade e leitura de arquivos — [#115](https://github.com/marmottajr/habblaud/pull/115) (@lpalvess)
+- feat(historico): botão para copiar o comando que retoma a sessão — [#116](https://github.com/marmottajr/habblaud/pull/116) (@lpalvess)
+- feat(gaveta): mostra quantas vezes a conversa de cada sessão foi compactada — [#117](https://github.com/marmottajr/habblaud/pull/117) (@lpalvess)
+- Registro: ignora sessão órfã com o PID reaproveitado — [#134](https://github.com/marmottajr/habblaud/pull/134) (@caixeta7)
+- Fix untranslated Portuguese fragments in UI labels and the Claude Code mod — [#141](https://github.com/marmottajr/habblaud/pull/141) (@leon101noel)
+- Terminal no celular: a janela sobe com o teclado virtual — [#184](https://github.com/marmottajr/habblaud/pull/184) (@andersonrfsilva)
+- Terminal: tabelas de markdown de verdade e links que abrem numa aba nova — [#185](https://github.com/marmottajr/habblaud/pull/185) (@andersonrfsilva)
+- Bump playwright-core from 1.64.0 to 1.65.1 — [#248](https://github.com/marmottajr/habblaud/pull/248) (@dependabot)
+- Bump vite from 8.3.4 to 8.4.0 — [#267](https://github.com/marmottajr/habblaud/pull/267) (@dependabot)
+- Bump vitest from 5.0.3 to 5.1.2 — [#268](https://github.com/marmottajr/habblaud/pull/268) (@dependabot)
+- Bump @types/node from 22.20.5 to 22.20.7 — [#269](https://github.com/marmottajr/habblaud/pull/269) (@dependabot)
+- fix(contas): conta única do Claude Code se chama Claude Code, como a do Codex — [#110](https://github.com/marmottajr/habblaud/pull/110) (@alexanderbraga)
+- feat(servico): Habblaud como serviço de usuário do systemd (Linux e WSL) — [#153](https://github.com/marmottajr/habblaud/pull/153) (@lpalvess)
+- Personagem: aparência e nome ficam com a sessão — [#155](https://github.com/marmottajr/habblaud/pull/155) (@andreykamada)
+- Salas com o título da sessão (HABBLAUD_ROOM_TITLES) — [#158](https://github.com/marmottajr/habblaud/pull/158) (@HulianBuligon)
+- fix(i18n): contagem regressiva e dias no idioma ativo — [#172](https://github.com/marmottajr/habblaud/pull/172) (@diegotimoteo)
+- Escritório: opção de salas comuns compactas — [#174](https://github.com/marmottajr/habblaud/pull/174) (@cedric-vermeulen)
+- Escritório: estado da sala na placa e shell longo não prende o agente — [#176](https://github.com/marmottajr/habblaud/pull/176) (@cedric-vermeulen)
+- Cidade dos projetos: um prédio por projeto, com o escritório filtrado ao clicar — [#178](https://github.com/marmottajr/habblaud/pull/178) (@thiagovillela98-glitch)
+- Configurações: os botões de Tocar voltam a ter o texto centralizado — [#179](https://github.com/marmottajr/habblaud/pull/179) (@reeny404)
+- Ajuda: a seção Controles ocupa a largura toda — [#181](https://github.com/marmottajr/habblaud/pull/181) (@reeny404)
+- Cartão “Pede permissão”: explicação em linguagem de leigo com selo de risco — [#183](https://github.com/marmottajr/habblaud/pull/183) (@adrianovvz)
+- Terminal mais compacto: entrada das ferramentas e saída sem erro recolhidas — [#190](https://github.com/marmottajr/habblaud/pull/190) (@andersonrfsilva)
+- Terminal: foco na caixa de mensagem ao abrir, maximizar e restaurar — [#196](https://github.com/marmottajr/habblaud/pull/196) (@andersonrfsilva)
+- Entregas: avatar e nome do agente continuam depois que ele sai do escritório — [#201](https://github.com/marmottajr/habblaud/pull/201) (@andersonrfsilva)
+- Histórico: sessões de teste (pasta temporária ou sem instrução) ficam de fora — [#202](https://github.com/marmottajr/habblaud/pull/202) (@andersonrfsilva)
+- Escritório: móveis e props estáticos desenhados em camadas pré-pintadas — [#204](https://github.com/marmottajr/habblaud/pull/204) (@andersonrfsilva)
+- Arte: cache de sprites descarta só os mais antigos ao encher, em vez de zerar — [#205](https://github.com/marmottajr/habblaud/pull/205) (@andersonrfsilva)
+- Bundle: timelapse e janela do Habblaud World baixados só quando usados — [#206](https://github.com/marmottajr/habblaud/pull/206) (@andersonrfsilva)
+- Subagente: o tipo da chamada vira o nome do personagem — [#213](https://github.com/marmottajr/habblaud/pull/213) (@freskhu)
+- Responder pelo escritório: o pedido espera quem só chega depois — [#214](https://github.com/marmottajr/habblaud/pull/214) (@freskhu)
+- fix(entregas): devolve ao cache os bytes da entrada substituida — [#236](https://github.com/marmottajr/habblaud/pull/236) (@AndreAlmeidaDC)
+- Acesso remoto: freio do login por origem, com teto global, e proxy confiável (X-Forwarded-For e cookie Secure) — [#197](https://github.com/marmottajr/habblaud/pull/197) (@andersonrfsilva)
+- Escritório a 10 qps quando nada anda na tela; economia de energia sempre a 10 — [#199](https://github.com/marmottajr/habblaud/pull/199) (@andersonrfsilva)
+- Sessões favoritas: estrela no Histórico, na gaveta e no terminal — [#200](https://github.com/marmottajr/habblaud/pull/200) (@andersonrfsilva)
+- Notificações no aparelho, com o Habblaud fechado (Web Push) — [#215](https://github.com/marmottajr/habblaud/pull/215) (@freskhu)
+- Dispensar um personagem: a sessão continua, o agente sai do escritório — [#219](https://github.com/marmottajr/habblaud/pull/219) (@yjdutra)
+- Claude Code do Windows visto pelo WSL: o PID é conferido na lista do Windows — [#233](https://github.com/marmottajr/habblaud/pull/233) (@artmoura)
+- Subagentes: o retomado por SendMessage volta a aparecer trabalhando — [#216](https://github.com/marmottajr/habblaud/pull/216) (@carmoviz)
+- Claude Code no modo Teammate: membros ociosos entre tarefas permanecem na sala — [#266](https://github.com/marmottajr/habblaud/pull/266) (@geversonsto)
+- Tarefas: lê a lista do app do Claude Code e mostra no rodapé do terminal — [#217](https://github.com/marmottajr/habblaud/pull/217) (@yjdutra)
+- Responder pelo escritório as perguntas de fim de turno do app do Claude Code — [#218](https://github.com/marmottajr/habblaud/pull/218) (@yjdutra)
+- Terminal interativo: o que ficou para depois do #37 e "Assumir" de sessão sem conversa — [#125](https://github.com/marmottajr/habblaud/pull/125) (@HugoMata)
+- Logo da empresa: PNGs em <pasta de dados>/brand/ substituem a marca — [#106](https://github.com/marmottajr/habblaud/pull/106) (@lucarecio)
+- docker:up instala o mod do Habblaud nas contas do Claude Code que ainda não o têm — [#109](https://github.com/marmottajr/habblaud/pull/109) (@alexanderbraga)
+- Avisa quando o uso de uma conta chega a 80% e 95% — [#118](https://github.com/marmottajr/habblaud/pull/118) (@lpalvess)
+- Colar e arrastar anexos na caixa de mensagem — [#124](https://github.com/marmottajr/habblaud/pull/124) (@Alan-Augusto)
+- Fonte do OpenCode: sessões e subagentes no escritório — [#170](https://github.com/marmottajr/habblaud/pull/170) (@HulianBuligon)
+- Agentes externos: outras ferramentas no escritório (ex.: Grok), sem subir ao Habblaud World — [#240](https://github.com/marmottajr/habblaud/pull/240) (@janeiaraujo)
+- Habblaud no Windows nativo (sem Docker nem WSL) — [#163](https://github.com/marmottajr/habblaud/pull/163) (@diegotimoteo)
+- Codex com paridade ao Claude: aprovar pelo escritório junto com o terminal, pelo canal do app-server, com a chave HMAC do hook. No Windows o comando do hook continua `node "<hook>"` — [#49](https://github.com/marmottajr/habblaud/pull/49) (@rsilveiradesouza)
 
 ## [1.0.4] - 2026-12-04
 
@@ -753,7 +1179,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.4...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.5...HEAD
+[1.0.5]: https://github.com/marmottajr/habblaud/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/marmottajr/habblaud/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/marmottajr/habblaud/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/marmottajr/habblaud/compare/v1.0.1...v1.0.2

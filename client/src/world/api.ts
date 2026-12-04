@@ -19,6 +19,11 @@ export interface WorldOptions {
   daylight?: DaylightMode;
   /** Tema visual: automático (segue o calendário; ver seasonalThemeFor), nenhum, Natal ou Halloween. */
   theme?: OfficeTheme;
+  /**
+   * (Opcional, aditivo) Economia de energia: o cenário é desenhado em densidade 1 e ampliado; nomes e balões continuam
+   * na densidade da tela. Bem menos CPU em telas de densidade 2–3.
+   */
+  powerSave?: boolean;
 }
 
 /** Núcleo do prédio: completo (recepção, banheiros, copa e lounge) ou compacto (recepção e um lounge com copa). */
@@ -83,6 +88,12 @@ export interface WorldApi {
    * moedinhas, amizades/rivalidades com quem está lá agora e a roda de que participa. null se não está.
    */
   social?(agentId: string): AgentSocial | null;
+  /**
+   * (Opcional, aditivo) Agentes dispensados pelo usuário (ui/dismiss.ts): o personagem sai pelo elevador, como quem
+   * encerra a sessão, e some. Com todos os agentes de uma sala dispensados, ela apaga a luz e some junto. Só muda o
+   * que esta página desenha: a sessão continua aberta e o servidor continua contando com ela.
+   */
+  setDismissed?(agentIds: readonly string[]): void;
   /** (Opcional, aditivo) Botão direito numa sala do escritório: id da sala e o ponto do clique (px da janela). */
   onRoomContextMenu?(cb: (roomId: string, at: { x: number; y: number }) => void): () => void;
   /** (Opcional, aditivo) Acontecimentos sociais (partidas e apostas) para o feed. */
@@ -107,6 +118,11 @@ export interface WorldApi {
    * câmera; ao voltar, a simulação avança o tempo que passou (como com a aba em segundo plano).
    */
   setSuspended?(suspended: boolean): void;
+  /**
+   * (Opcional, aditivo) Limite de quadros por segundo do desenho (0 = sem limite). Com o terminal aberto em janela o
+   * escritório continua à vista, mas a 30 qps gasta cerca de metade da CPU.
+   */
+  setFrameCap?(fps: number): void;
   destroy(): void;
 }
 

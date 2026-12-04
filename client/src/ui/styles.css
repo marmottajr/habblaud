@@ -636,6 +636,11 @@
   image-rendering: pixelated;
 }
 
+.ui-brand__mark img.is-smooth {
+  image-rendering: auto;
+  object-fit: contain;
+}
+
 .ui-brand__mark .ui-mark {
   width: 32px;
   height: auto;
@@ -1762,7 +1767,10 @@
 }
 
 .ui-subs__item {
+  --ui-sub-level: 1;
   position: relative;
+  /* Sub de sub (Codex): um recuo a mais por nível; o tronco e o ramo continuam saindo da linha do filho direto. */
+  padding-left: calc((var(--ui-sub-level) - 1) * 14px);
 }
 
 .ui-subs__item:last-child::before {
@@ -1774,7 +1782,7 @@
   position: absolute;
   left: -12px;
   top: 50%;
-  width: 9px;
+  width: calc(9px + (var(--ui-sub-level) - 1) * 14px);
   border-top: 1px solid var(--ui-line-strong);
 }
 
@@ -1800,6 +1808,26 @@
   text-align: center;
   color: var(--ui-muted);
   font-size: 12.5px;
+}
+
+/* Dispensados: quantos são e o botão de trazer todos de volta, no fim da lista. */
+.ui-side__dismissed {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px 16px;
+  color: var(--ui-faint);
+  font-size: 12px;
+}
+
+/* "Dispensar" é uma saída, não uma ação destrutiva: fica discreto até o hover. */
+.ui-btn--dismiss {
+  color: var(--ui-muted);
+}
+
+.ui-btn--dismiss:hover {
+  color: var(--ui-text);
 }
 
 /* Entradas e saídas de itens */
@@ -2382,6 +2410,45 @@
   flex-direction: column;
   gap: 1px;
   margin: 0 -6px;
+}
+
+/* Linha do agente na sala com a estrela de favoritar ao lado (a linha é um botão: a estrela não cabe dentro). */
+.ui-agent-slot {
+  display: flex;
+  align-items: center;
+}
+
+.ui-agent-slot > .ui-agent {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+/* Estrela de favorita: discreta até passar o mouse/foco; marcada fica sempre visível, em destaque. */
+.ui-agent-slot__star {
+  flex: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.ui-agent-slot:hover .ui-agent-slot__star,
+.ui-agent-slot__star:focus-visible,
+.ui-fav-star.is-on {
+  opacity: 1;
+}
+
+.ui-fav-star.is-on {
+  color: var(--ui-accent);
+}
+
+@media (hover: none) {
+  .ui-agent-slot__star {
+    opacity: 0.55;
+  }
+
+  .ui-agent-slot__star.is-on {
+    opacity: 1;
+  }
 }
 
 .ui-timeline {
@@ -4526,9 +4593,9 @@
   flex-direction: column;
   overflow: hidden;
   border-radius: var(--radius);
+  /* Sem backdrop-filter: com o fundo quase opaco o desfoque não aparece, e ele refazia a tela inteira a cada quadro da
+   * rolagem (no celular a conversa não rolava fluida). */
   background: rgba(10, 12, 18, 0.96);
-  -webkit-backdrop-filter: blur(14px) saturate(1.25);
-  backdrop-filter: blur(14px) saturate(1.25);
   border: 1px solid var(--ui-line-strong);
   box-shadow:
     0 0 0 1px rgba(0, 0, 0, 0.35),
@@ -5074,6 +5141,126 @@ button.ui-term__think:hover,
   color: var(--ui-faint);
 }
 
+/* Lista de tarefas entre a linha de estado e a caixa de mensagem. */
+.ui-term__tasks {
+  margin: 0 4px 8px;
+  border-top: 1px solid var(--ui-line);
+  padding-top: 7px;
+}
+
+.ui-term__tasks-head {
+  display: flex;
+  align-items: center;
+  gap: 1ch;
+  min-width: 0;
+  cursor: pointer;
+  color: var(--term-dim);
+  list-style: none;
+}
+
+.ui-term__tasks-head::-webkit-details-marker {
+  display: none;
+}
+
+.ui-term__tasks-head::before {
+  content: '▸';
+  flex: none;
+  width: 2ch;
+  text-align: center;
+}
+
+.ui-term__tasks[open] > .ui-term__tasks-head::before {
+  content: '▾';
+}
+
+.ui-term__tasks-label {
+  flex: none;
+}
+
+.ui-term__tasks-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-muted);
+}
+
+.ui-term__tasks-head .ui-progress {
+  flex: none;
+  width: 56px;
+}
+
+/* Passo atual (só faz sentido com a lista recolhida; aberta, ele já aparece em destaque na lista). */
+.ui-term__tasks-now {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--st-waiting);
+}
+
+.ui-term__tasks[open] .ui-term__tasks-now {
+  display: none;
+}
+
+.ui-term__tasks-list {
+  max-height: 24vh;
+  overflow-y: auto;
+  margin-top: 7px;
+  padding-left: 2ch;
+}
+
+/* Pergunta de fim de turno com os botões de resposta (ui/reply.ts), no terminal e na gaveta. */
+.ui-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ui-reply__recap {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow-wrap: anywhere;
+  color: var(--ui-muted);
+}
+
+.ui-reply__ask {
+  font-weight: 600;
+  color: var(--st-waiting);
+  overflow-wrap: anywhere;
+}
+
+.ui-reply__opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ui-reply__note {
+  color: var(--ui-muted);
+}
+
+.ui-reply .ui-btn.is-disabled {
+  opacity: 0.5;
+}
+
+.ui-reply .ui-btn.is-disabled:hover {
+  background: var(--ui-bg-soft);
+  border-color: var(--ui-line-strong);
+}
+
+/* No terminal, separada da lista de tarefas e da caixa de mensagem pela mesma linha fina. */
+.ui-reply--terminal {
+  margin: 0 4px 9px;
+  border-top: 1px solid var(--ui-line);
+  padding-top: 8px;
+}
+
+.ui-reply--drawer {
+  margin-bottom: 9px;
+}
+
 .ui-term__prompt {
   display: grid;
   grid-template-columns: 2ch minmax(0, 1fr) auto;
@@ -5237,6 +5424,91 @@ button.ui-term__think:hover,
 .ui-msg--terminal .ui-msg__send:hover:not(:disabled) {
   color: var(--ui-text);
   border-color: rgba(124, 200, 255, 0.55);
+}
+
+/* Menu de comandos de barra: abre para cima da linha da caixa quando o texto começa com "/". */
+.ui-msg__anchor {
+  position: relative;
+}
+
+.ui-msg__menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 5;
+  max-height: min(264px, 45vh);
+  margin: 0;
+  padding: 3px;
+  overflow-y: auto;
+  list-style: none;
+  border: 2px solid var(--ui-line-strong);
+  border-radius: 4px;
+  /* Opaco: o menu fica por cima da conversa. */
+  background: #141821;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.45);
+  font: 12px/1.4 var(--font-mono, ui-monospace, monospace);
+}
+
+.ui-msg__opt {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 7px;
+  border-radius: 2px;
+  color: var(--ui-text);
+  cursor: pointer;
+}
+
+.ui-msg__opt:hover {
+  background: var(--ui-bg-hover);
+}
+
+.ui-msg__opt.is-active {
+  background: var(--ui-accent-soft);
+  box-shadow: inset 2px 0 0 var(--ui-accent);
+}
+
+.ui-msg__opt-name {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-accent);
+}
+
+.ui-msg__opt-desc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-muted);
+}
+
+.ui-msg__opt-tag {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 2px;
+  font-size: 10.5px;
+  color: var(--ui-faint);
+}
+
+.ui-msg__opt.is-panel .ui-msg__opt-name,
+.ui-msg__opt.is-panel .ui-msg__opt-desc {
+  color: var(--ui-faint);
+}
+
+/* Anexos da mensagem (colados ou arrastados): a lista em cima da caixa, com os mesmos itens do Novo agente. */
+.ui-msg__files {
+  margin: 0 0 6px;
+}
+
+.ui-msg.is-dragover .ui-msg__row {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 2px var(--ui-accent-soft);
 }
 
 .ui-msg__hint,
@@ -5453,6 +5725,9 @@ a.ui-md__link:hover {
     inset: 0 0 var(--kb, 0px);
     border: 0;
     border-radius: 0;
+    /* Tela cheia: opaco e sem sombra, o navegador não desenha o escritório por baixo a cada quadro da rolagem. */
+    background: #0a0c12;
+    box-shadow: none;
   }
 
   .ui-term__kind,
@@ -5805,24 +6080,27 @@ a.ui-md__link:hover {
   background: var(--ui-bg-hover);
 }
 
-/* Linha do histórico com o botão de copiar o comando de retomada (irmão do botão da linha, nunca dentro dele). */
+/* Linha da sessão: o item, a estrela de favoritar e o botão de copiar o comando de retomada. */
 .ui-hist__row {
-  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
 }
 
-.ui-hist__row.has-copy .ui-hist__item {
-  padding-right: 40px;
+.ui-hist__row > .ui-hist__item {
+  flex: 1;
+  width: auto;
+  min-width: 0;
 }
 
 .ui-hist__copy {
-  position: absolute;
-  top: 6px;
-  right: 6px;
+  flex: none;
 }
 
 .ui-hist__fallback {
   display: block;
   box-sizing: border-box;
+  flex: 1 0 100%;
   width: calc(100% - 20px);
   min-width: 0;
   margin: 0 10px 6px;
@@ -5832,6 +6110,32 @@ a.ui-md__link:hover {
   background: var(--ui-bg-soft);
   color: var(--ui-text);
   font: 11px/1.3 monospace;
+}
+
+/* Estrela de favorita: discreta até passar o mouse/foco na linha; marcada fica sempre visível, em destaque. */
+.ui-hist__fav {
+  flex: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.ui-hist__row:hover .ui-hist__fav,
+.ui-hist__fav:focus-visible,
+.ui-hist__fav.is-on {
+  opacity: 1;
+}
+
+.ui-hist__fav.is-on {
+  color: var(--ui-accent);
+}
+
+@media (hover: none) {
+  .ui-hist__fav {
+    opacity: 0.55;
+  }
+  .ui-hist__fav.is-on {
+    opacity: 1;
+  }
 }
 
 .ui-hist__text {

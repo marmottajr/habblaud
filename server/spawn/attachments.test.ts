@@ -1,8 +1,8 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { tempDir } from '../test/fixtures';
-import { ATTACHMENT_MAX_BYTES, ATTACHMENTS_PER_SPAWN, AttachmentStore, parseAttachment, promptWithAttachments, safeFileName, writeAttachments } from './attachments';
+import { HAS_POSIX_MODES, tempDir } from '../test/fixtures';
+import { ATTACHMENT_MAX_BYTES, ATTACHMENTS_KEEP_MS, ATTACHMENTS_PER_SPAWN, AttachmentStore, messageWithAttachments, parseAttachment, promptWithAttachments, pruneAttachments, safeFileName, writeAttachments } from './attachments';
 
 const b64 = (s: string) => Buffer.from(s).toString('base64');
 
@@ -52,10 +52,12 @@ describe('anexos do Novo agente', () => {
       { name: '../nota.txt', type: 'text/plain', data: Buffer.from('3') },
     ];
     const paths = writeAttachments(root, 'abcdef12-3456', files, new Date(2026, 9, 12, 13, 5, 9));
-    expect(paths.map((p) => p.split('/').slice(-2).join('/'))).toEqual(['20261012-130509-abcdef12/foto.jpg', '20261012-130509-abcdef12/foto-2.jpg', '20261012-130509-abcdef12/nota.txt']);
+    expect(paths.map((p) => p.split(/[\\/]/).slice(-2).join('/'))).toEqual(['20261012-130509-abcdef12/foto.jpg', '20261012-130509-abcdef12/foto-2.jpg', '20261012-130509-abcdef12/nota.txt']);
     const dir = join(root, '20261012-130509-abcdef12');
-    expect(statSync(dir).mode & 0o777).toBe(0o700);
-    expect(statSync(paths[0]).mode & 0o777).toBe(0o600);
+    if (HAS_POSIX_MODES) {
+      expect(statSync(dir).mode & 0o777).toBe(0o700);
+      expect(statSync(paths[0]).mode & 0o777).toBe(0o600);
+    }
     expect(readFileSync(paths[1], 'utf8')).toBe('2');
     expect(readdirSync(dir)).toHaveLength(3);
     expect(writeAttachments(root, 'x', [])).toEqual([]);
@@ -80,5 +82,37 @@ describe('anexos do Novo agente', () => {
     expect(store.put(file(6))).toHaveProperty('error');
     store.release(6);
     expect(store.put(file(6))).toEqual({ id: 'a2' });
+  });
+});
+
+describe('anexos das mensagens', () => {
+  it('messageWithAttachments: os caminhos no fim do texto (ou sozinhos, sem texto)', () => {
+    expect(messageWithAttachments('oi', [])).toBe('oi');
+    expect(messageWithAttachments('olha  \n', ['/a/x.png'])).toBe('olha\n\nAnexo enviado pelo Habblaud:\n- /a/x.png');
+    expect(messageWithAttachments('  ', ['/a/x.png', '/a/y.txt'])).toBe('Anexos enviados pelo Habblaud:\n- /a/x.png\n- /a/y.txt');
+  });
+
+  it('pruneAttachments: apaga só as pastas de anexos antigas (pelo nome), e nada mais', () => {
+    const tmp = tempDir();
+    try {
+      const old = Date.now() - ATTACHMENTS_KEEP_MS - 60_000;
+      const mk = (name: string, at?: number) => {
+        const dir = join(tmp.dir, name);
+        mkdirSync(dir);
+        writeFileSync(join(dir, 'a.txt'), 'x');
+        if (at) utimesSync(dir, at / 1000, at / 1000);
+      };
+      mk('20260101-101010-m-abc123', old);
+      mk('20261013-101010-m-novo12');
+      mk('minha-pasta', old);
+      mk('20260101-101010-nome-comprido-demais', old);
+      writeFileSync(join(tmp.dir, '20260101-101010-arquivo'), 'x');
+      utimesSync(join(tmp.dir, '20260101-101010-arquivo'), old / 1000, old / 1000);
+      expect(pruneAttachments(tmp.dir)).toBe(1);
+      expect(readdirSync(tmp.dir).sort()).toEqual(['20260101-101010-arquivo', '20260101-101010-nome-comprido-demais', '20261013-101010-m-novo12', 'minha-pasta']);
+      expect(pruneAttachments(join(tmp.dir, 'nao-existe'))).toBe(0);
+    } finally {
+      tmp.cleanup();
+    }
   });
 });
