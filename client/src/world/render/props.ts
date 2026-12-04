@@ -926,6 +926,42 @@ export function shadowSprite(): PropSprite {
 }
 
 /** Brilho radial (desenhado com composição aditiva). */
+/**
+ * Facho do farol: cone em V que abre a partir da lâmpada (vértice à esquerda, abrindo para a direita), mais forte
+ * perto do carro e sumindo longe, com bordas suaves e um ponto quente na lâmpada. Desenhado virado para a direita.
+ */
+export function headlightSprite(color: string, w = 84, h = 30): HTMLCanvasElement {
+  const key = `headlight:${color}:${w}x${h}`;
+  const hit = cache.get(key);
+  if (hit) return hit.canvas;
+  const [c, ctx] = makeCanvas(w, h);
+  const img = ctx.createImageData(w, h);
+  const [r, g, b] = hex(color);
+  const cy = h * 0.42;
+  for (let x = 0; x < w; x++) {
+    const t = x / (w - 1);
+    // meia abertura cresce com a distância (o V); o centro desce um pouco: o facho bate na pista
+    const half = 1.2 + t * (h * 0.5);
+    const mid = cy + t * h * 0.12;
+    const fall = Math.pow(1 - t, 1.6) * Math.min(1, x / 3 + 0.35);
+    for (let y = 0; y < h; y++) {
+      const d = Math.abs(y + 0.5 - mid) / half;
+      if (d >= 1) continue;
+      const edge = 1 - d * d;
+      const hot = Math.max(0, 1 - Math.hypot(x / 6, (y + 0.5 - cy) / 3)) * 0.5;
+      const a = Math.min(1, fall * edge * 0.85 + hot);
+      const i = (y * w + x) * 4;
+      img.data[i] = r;
+      img.data[i + 1] = g;
+      img.data[i + 2] = b;
+      img.data[i + 3] = Math.round(a * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  cache.set(key, { canvas: c, ax: 0, ay: Math.round(cy) });
+  return c;
+}
+
 export function glowSprite(color: string, size = 64): HTMLCanvasElement {
   const key = `glow:${color}:${size}`;
   const hit = cache.get(key);

@@ -13,7 +13,7 @@ import type { RoomState } from '../sim/room-state';
 import type { Sim } from '../sim/sim';
 import { buildAnim } from './anim';
 import { ambientAt, ambientDistance, approachAmbient, effectiveHour, isNeutral, mixRgb, rgbCss, sunbeamAt, WHITE, type Ambient, type DaylightMode, type Rgb } from './daylight';
-import { carLamps, glowSprite } from './props';
+import { carLamps, glowSprite, headlightSprite } from './props';
 import { CAR_DIMS, type CarKind } from './traffic';
 import { furnitureSprites, wallItemOrigin, wallSprites, type AreaVis, type FurnVis, type WallVis } from './scene';
 
@@ -572,7 +572,8 @@ export class Lighting {
   /** Faróis (facho amarelado à frente) e lanternas vermelhas dos carros. */
   private drawHeadlights(ctx: CanvasRenderingContext2D, scene: LightScene, view: View, n: number): void {
     if (!scene.cars.length) return;
-    const beam = glowSprite('#fff1c4', 64);
+    const beam = headlightSprite('#fff1c4');
+    const lampGlow = glowSprite('#fff6d8', 10);
     const tail = glowSprite('#ff4a3a', 16);
     const amber = glowSprite('#ffb02e', 10);
     for (const car of scene.cars) {
@@ -583,8 +584,16 @@ export class Lighting {
       // altura dos faróis e lanternas pelo tipo (px acima do pé do sprite)
       const lampY = car.kind && lamps ? y - (CAR_DIMS[car.kind].h - 3) + lamps.head[1] : y - 7;
       const front = car.x + car.dir * half;
-      ctx.globalAlpha = 0.55 * n;
-      ctx.drawImage(beam, Math.round(front + (car.dir > 0 ? 0 : -46)), Math.round(lampY - 7), 46, 16);
+      // facho em V saindo do farol para a frente (espelhado para quem vai à esquerda) e o brilho da própria lâmpada
+      const ay = Math.round(beam.height * 0.42);
+      ctx.globalAlpha = 0.6 * n;
+      ctx.save();
+      ctx.translate(Math.round(front), Math.round(lampY + 1 - ay));
+      if (car.dir < 0) ctx.scale(-1, 1);
+      ctx.drawImage(beam, 0, 0);
+      ctx.restore();
+      ctx.globalAlpha = 0.9 * n;
+      ctx.drawImage(lampGlow, Math.round(front - 5), Math.round(lampY + 1 - 5), 10, 10);
       const size = car.braking ? 12 : 8;
       ctx.globalAlpha = (car.braking ? 1 : 0.8) * n;
       ctx.drawImage(tail, Math.round(car.x - car.dir * half - size / 2), Math.round(lampY + 1 - size / 2), size, size);
