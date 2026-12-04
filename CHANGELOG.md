@@ -248,6 +248,11 @@ idiomas.
 - Uma sessão que morreu sem limpar o registro (crash, terminal fechado, reinício do computador) não deixa mais uma
   sala com o agente parado quando o PID dela é reaproveitado por outro processo (no Windows, muitas vezes um
   `svchost`): o Habblaud confere o início real do processo contra o do registro.
+- Em inglês, espanhol e francês, trechos que ficavam em português passam a ser traduzidos: a contagem regressiva dos
+  cartões de uso ("em 4 h"), a dica dos itens do feed, o ranking das maiores esperas em "Meu dia", os contadores
+  filtrados do histórico de sessões e da lista de subagentes e o "com" / "e" das rodas da vida social.
+- O mod do Claude Code fala o idioma de `HABBLAUD_LANG` (no ambiente do Claude Code): o aviso embaixo do prompt, o
+  `/habblaud` e as mensagens de fora do ar. Sem a variável, continua em português.
 
 ## [0.11.0] - 2026-10-13
 
