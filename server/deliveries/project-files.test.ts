@@ -9,7 +9,9 @@ type Tree = { [name: string]: Tree | null };
 function fakeDir(tree: Tree) {
   return (dir: string) => {
     let node: Tree = tree;
-    for (const part of dir.replace(/^\/p\/?/, '').split('/').filter(Boolean)) {
+    // No Windows o path.join troca / por \. A árvore de mentira continua em /.
+    const rel = dir.replace(/\\/g, '/').replace(/^\/p\/?/, '');
+    for (const part of rel.split('/').filter(Boolean)) {
       const next = node[part];
       if (!next) throw new Error('ENOENT');
       node = next;
@@ -67,7 +69,8 @@ describe('listProjectFiles', () => {
     const git = () => {
       throw new Error('não deveria listar');
     };
-    for (const root of ['', 'relativo/x', '/p/../etc', '/p\0x']) expect(listProjectFiles(root, { ...dir, git })).toHaveProperty('error');
+    for (const root of ['', 'relativo/x', '/p/../etc', '/p\0x', 'C:\\loja\\..\\etc', 'C:relativo']) expect(listProjectFiles(root, { ...dir, git })).toHaveProperty('error');
+    expect(listProjectFiles('C:\\loja', { ...dir, git: () => ['src/app.ts'] })).toEqual({ files: ['src/app.ts'], truncated: false });
     expect(listProjectFiles('/p', { isDirectory: () => false, git })).toHaveProperty('error');
     expect(
       listProjectFiles('/p', {

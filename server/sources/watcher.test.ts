@@ -14,7 +14,7 @@ setQuiet(true);
 
 const CWD = '/projetos/loja';
 
-function setup(opts: { tailBytes?: number } = {}) {
+function setup(opts: { tailBytes?: number; platform?: NodeJS.Platform } = {}) {
   const tmp = tempDir();
   const home = tmp.dir;
   const dir = join(home, '.claude');
@@ -42,7 +42,7 @@ function setup(opts: { tailBytes?: number } = {}) {
   late.office = office;
   const alive = new Set<number>();
   const windowsAlive = new Set<number>();
-  const watcher = new ClaudeWatcher({ accounts, office, inDocker: false, now, isAlive: (pid) => alive.has(pid), isWindowsAlive: (pid) => windowsAlive.has(pid), watch: false, tailBytes: opts.tailBytes });
+  const watcher = new ClaudeWatcher({ accounts, office, inDocker: false, now, isAlive: (pid) => alive.has(pid), isWindowsAlive: (pid) => windowsAlive.has(pid), watch: false, tailBytes: opts.tailBytes, platform: opts.platform });
   const notices: Notice[] = [];
 
   const ctx = {
@@ -118,6 +118,8 @@ describe('ClaudeWatcher', () => {
   }
 
   it('sessão do Claude Code do Windows (vista pelo WSL): sala no caminho montado e transcript na pasta do Windows', () => {
+    c.watcher.stop();
+    c = setup({ platform: 'linux' });
     const winCwd = 'C:\\Users\\Fulano\\loja';
     writeLines(join(c.dir, 'projects', encodeCwd(winCwd), 'sess-w.jsonl'), [L.raw('ai-title', { aiTitle: 'Loja no Windows' })]);
     c.windowsAlive.add(300);

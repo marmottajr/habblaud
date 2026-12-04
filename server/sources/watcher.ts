@@ -59,6 +59,8 @@ export interface WatcherOptions {
   isAlive?: (pid: number) => boolean;
   /** PID vivo no Windows (sessões do Claude Code do Windows vistas pelo WSL; testes). */
   isWindowsAlive?: (pid: number) => boolean;
+  /** Plataforma desta máquina. Os testes do WSL passam 'linux' mesmo quando o runner é Windows. */
+  platform?: NodeJS.Platform;
   /** Desliga o fs.watch (testes). */
   watch?: boolean;
 }
@@ -67,8 +69,8 @@ export interface WatcherOptions {
  * Pasta da sessão como esta máquina a enxerga: a de uma sessão do Claude Code do Windows (`C:\...`) vira o caminho
  * montado no WSL. O transcript continua na pasta de projects/ do cwd original (encodeCwd).
  */
-function officeCwd(entry: RegistryEntry): string {
-  return isForeignWindowsEntry(entry) ? windowsPathToWsl(entry.cwd) : entry.cwd;
+function officeCwd(entry: RegistryEntry, platform: NodeJS.Platform): string {
+  return isForeignWindowsEntry(entry, platform) ? windowsPathToWsl(entry.cwd) : entry.cwd;
 }
 
 /** cwd -> nome da pasta em projects/ (todo caractere não alfanumérico vira "-"). */
@@ -283,7 +285,7 @@ export class ClaudeWatcher implements AgentSource {
     for (const acc of this.opts.accounts.entries()) {
       let reader = this.readers.get(acc.dir);
       if (!reader) {
-        reader = new RegistryReader(acc.dir, { checkPid: !this.opts.inDocker, isAlive: this.opts.isAlive, isWindowsAlive: this.opts.isWindowsAlive });
+        reader = new RegistryReader(acc.dir, { checkPid: !this.opts.inDocker, isAlive: this.opts.isAlive, isWindowsAlive: this.opts.isWindowsAlive, platform: this.opts.platform });
         this.readers.set(acc.dir, reader);
         this.watchDir(join(acc.dir, 'sessions'));
       }
@@ -327,7 +329,7 @@ export class ClaudeWatcher implements AgentSource {
         id: key,
         account: accountId,
         sessionId: entry.sessionId,
-        cwd: officeCwd(entry),
+        cwd: officeCwd(entry, this.opts.platform ?? process.platform),
         role: entry.agent ? tr('Agente {0}', [entry.agent]) : tr('Agente principal'),
         startedAt: entry.startedAt ?? this.now(),
         status: st.status ?? 'idle',

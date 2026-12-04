@@ -78,8 +78,9 @@ function walkFiles(root: string, readdir: (dir: string) => DirEntry[], max: numb
       for (const e of entries) {
         const path = rel ? `${rel}/${e.name}` : e.name;
         // Na pasta pessoal, os arquivos ocultos são configuração do computador, não do projeto.
-        if (e.isFile() && !(root === home && e.name.startsWith('.'))) out.push(path);
-        else if (e.isDirectory() && !e.name.startsWith('.') && !SKIP_DIRS.has(e.name) && !(depth === 0 && root === home && HOME_SKIP_DIRS.has(e.name))) next.push(path);
+        const atHome = samePath(root, home);
+        if (e.isFile() && !(atHome && e.name.startsWith('.'))) out.push(path);
+        else if (e.isDirectory() && !e.name.startsWith('.') && !SKIP_DIRS.has(e.name) && !(depth === 0 && atHome && HOME_SKIP_DIRS.has(e.name))) next.push(path);
       }
     }
     level = next;
@@ -96,9 +97,22 @@ export interface ListOptions {
   home?: string;
 }
 
+/** Mesma pasta, com `/` ou `\` e com ou sem barra no fim. */
+function samePath(a: string, b: string): boolean {
+  return a.replace(/\\/g, '/').replace(/\/+$/, '') === b.replace(/\\/g, '/').replace(/\/+$/, '');
+}
+
+/** Caminho absoluto de uma pasta de projeto, no POSIX (`/…`) ou no Windows (`C:\…`), sem `..`. */
+function validProjectRoot(root: string): boolean {
+  if (!root || root.includes('\0')) return false;
+  const norm = root.replace(/\\/g, '/');
+  if (/(^|\/)\.\.(\/|$)/.test(norm)) return false;
+  return norm.startsWith('/') || /^[A-Za-z]:\//.test(norm);
+}
+
 /** Os arquivos que dá para citar no projeto de `root` (caminho absoluto de uma pasta), ou o motivo de não listar. */
 export function listProjectFiles(root: string, opts: ListOptions = {}): ProjectFiles | { error: string } {
-  if (!root || root.includes('\0') || !root.startsWith('/') || /(^|\/)\.\.(\/|$)/.test(root)) return { error: tr('caminho inválido') };
+  if (!validProjectRoot(root)) return { error: tr('caminho inválido') };
   const isDirectory = opts.isDirectory ?? ((p: string) => statSync(p).isDirectory());
   try {
     if (!isDirectory(root)) return { error: tr('pasta do projeto não encontrada') };
@@ -106,7 +120,8 @@ export function listProjectFiles(root: string, opts: ListOptions = {}): ProjectF
     return { error: tr('pasta do projeto não encontrada') };
   }
   const max = opts.max ?? PROJECT_FILES_MAX;
-  const listed = (opts.git ?? gitFiles)(root) ?? walkFiles(root, opts.readdir ?? ((dir) => readdirSync(dir, { withFileTypes: true })), max, (opts.home ?? homedir()).replace(/\/+$/, ''));
+  const home = (opts.home ?? homedir()).replace(/[/\\]+$/, '');
+  const listed = (opts.git ?? gitFiles)(root) ?? walkFiles(root, opts.readdir ?? ((dir) => readdirSync(dir, { withFileTypes: true })), max, home);
   const files: string[] = [];
   let truncated = false;
   for (const raw of listed) {

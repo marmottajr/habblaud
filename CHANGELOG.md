@@ -406,7 +406,9 @@ do meio (0.**3**.0).
 ### Corrigido
 
 - No Windows, os arquivos entregues pelos agentes (`C:\...`, em links ou soltos no texto) eram rejeitados como
-  "caminho inválido", e as pastas temporárias e scratch do Claude apareciam na lista do Novo agente.
+  "caminho inválido", e as pastas temporárias e scratch do Claude apareciam na lista do Novo agente. A lista do `@`
+  também aceita a pasta `C:\...` do projeto.
+
 - No Windows, `~` e `/projects/` com `\` no `CLAUDE_CONFIG_DIR` e no `transcript_path` do statusline.
 - `claude.cmd` (npm) e o `claude.exe` do bun agora rodam nos instaladores, no Novo agente e no terminal: o Habblaud
   roda direto o programa que eles chamam, então o pedido vai inteiro (com quebras de linha). Um `.cmd`/`.bat`

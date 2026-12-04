@@ -125,6 +125,8 @@ export interface RegistryReaderOptions {
   isWindowsAlive?: (pid: number) => boolean;
   /** Início real do processo, para notar PID reaproveitado. Sem isAlive de teste, consulta o sistema. */
   readProc?: (pid: number) => Promise<ProcInfo | undefined>;
+  /** Plataforma desta máquina. Os testes do WSL passam 'linux' mesmo quando o runner é Windows. */
+  platform?: NodeJS.Platform;
 }
 
 export interface RegistryPoll {
@@ -150,6 +152,7 @@ export class RegistryReader {
   private readonly readProc?: (pid: number) => Promise<ProcInfo | undefined>;
   /** `<pid>:<início>` -> o PID ainda é o processo que gravou o registro? (false é definitivo) */
   private readonly same = new Map<string, boolean>();
+  private readonly platform: NodeJS.Platform;
 
   constructor(
     readonly configDir: string,
@@ -158,6 +161,7 @@ export class RegistryReader {
     this.sessionsDir = join(configDir, 'sessions');
     this.isAlive = opts.isAlive ?? pidAlive;
     this.isWindowsAlive = opts.isWindowsAlive ?? windowsPidAlive;
+    this.platform = opts.platform ?? process.platform;
     // Com isAlive de teste e sem readProc, não consulta o sistema operacional.
     this.readProc = opts.readProc ?? (opts.isAlive ? undefined : readProcInfo);
   }
@@ -169,7 +173,7 @@ export class RegistryReader {
    * Sessão do Windows vista pelo WSL: o PID é conferido na lista do Windows, sem essa comparação de início.
    */
   private alive(e: RegistryEntry, key: string): boolean {
-    if (isForeignWindowsEntry(e)) return this.isWindowsAlive(e.pid);
+    if (isForeignWindowsEntry(e, this.platform)) return this.isWindowsAlive(e.pid);
     if (!this.isAlive(e.pid)) {
       this.same.set(key, false);
       return false;

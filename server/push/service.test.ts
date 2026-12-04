@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BURST_MAX, BURST_TOTAL_MAX, BURST_WINDOW_MS, createPushService, KEY_FILE, KEY_KEEP_MS, loadVapidKeys, PER_KEY_MS, PushService, safePath, SUMMARY_DELAY_MS, SUMMARY_EVERY_MS, SUMMARY_TOPIC, TEST_MS, TEXT_MAX, WRITE_WINDOW_MS, WRITES_PER_MIN } from './service';
 import { MAX_SUBSCRIPTIONS } from './store';
 import { fakePushServer } from '../test/fake-push-server';
+import { HAS_POSIX_MODES } from '../test/fixtures';
 import { safeTopic } from './sender';
 import { generateVapidKeys } from './vapid';
 
@@ -35,7 +36,7 @@ describe('loadVapidKeys', () => {
   it('gera o par na primeira vez, a 600', () => {
     const d = dir();
     const keys = loadVapidKeys(d, {});
-    expect(statSync(join(d, KEY_FILE)).mode & 0o777).toBe(0o600);
+    if (HAS_POSIX_MODES) expect(statSync(join(d, KEY_FILE)).mode & 0o777).toBe(0o600);
     expect(loadVapidKeys(d, {}).privateKey).toBe(keys.privateKey);
   });
 
