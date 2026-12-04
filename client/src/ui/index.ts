@@ -262,7 +262,6 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   const toasts = new Toasts(ctx);
   const updateToaster = new UpdateToaster(ctx, (n) => toasts.push(n));
   const quotaToaster = new QuotaToaster(ctx, (n) => toasts.push(n));
-<<<<<<< HEAD
   // Habblaud World (em desenvolvimento): a janela própria (botão na barra do topo) e os popups de lançamento, só com
   // meta.world ligado. As Configurações só recebem dela a dica do tema em Aparência.
   const hw = worldSource(store);

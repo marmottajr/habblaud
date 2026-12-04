@@ -3773,4 +3773,25 @@ export const EN: Readonly<Record<string, string>> = {
   "Avisos de limite de uso": "Usage limit alerts",
   "Avisa uma vez quando uma janela de 5 h ou da semana chega a 80% e a 95% (por conta, até reiniciar).": "Warns once when a 5 h or weekly window reaches 80% and 95% (per account, until it resets).",
 
+  // chaves do PR
+  "/{0} abre um painel no terminal da sessão, que o escritório não mostra: rode esse comando no Claude Code": "/{0} opens a panel in the session's terminal, which the office does not show: run this command in Claude Code",
+  "/{0} sem argumento abre um painel no terminal da sessão, que o escritório não mostra: mande com o argumento (ex.: /model opus) ou rode no Claude Code": "/{0} with no argument opens a panel in the session's terminal, which the office does not show: send it with the argument (e.g. /model opus) or run it in Claude Code",
+  "Comandos de barra": "Slash commands",
+  "só no terminal": "terminal only",
+  "Abre um painel no terminal da sessão, que o escritório não mostra": "Opens a panel in the session's terminal, which the office does not show",
+  "Arquivos do projeto": "Project files",
+  "o computador não listou a pasta": "the computer did not list the folder",
+  "o computador não gravou os anexos": "the computer did not save the attachments",
+  "pasta do projeto não encontrada": "project folder not found",
+  "no máximo {0} anexos por mensagem": "at most {0} attachments per message",
+  "não deu para gravar os anexos: {0}": "could not save the attachments: {0}",
+  "Anexo enviado pelo Habblaud:": "Attachment sent through Habblaud:",
+  "Anexos enviados pelo Habblaud:": "Attachments sent through Habblaud:",
+  "✓ {0} anexos de uma mensagem gravados": "✓ {0} attachments of a message saved",
+  "✓ 1 anexo de uma mensagem gravado": "✓ 1 attachment of a message saved",
+  "✗ anexos de uma mensagem recusados: {0}": "✗ attachments of a message refused: {0}",
+  "✗ lista de arquivos recusada: {0}": "✗ file list refused: {0}",
+  "No máximo {0} anexos por mensagem.": "At most {0} attachments per message.",
+  "Cole ou arraste imagens e arquivos para anexar.": "Paste or drag images and files to attach.",
+
 };

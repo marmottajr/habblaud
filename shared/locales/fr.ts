@@ -3790,4 +3790,25 @@ export const FR: Readonly<Record<string, string>> = {
   "o mod não ficou instalado em todas as contas; veja acima ou rode npm run mod:install.": "le mod n'a pas été installé dans tous les comptes ; voir ci-dessus ou lancez npm run mod:install.",
   "não consegui instalar o mod do Habblaud ({0}); rode npm run mod:install.": "impossible d'installer le mod Habblaud ({0}) ; lancez npm run mod:install.",
 
+  // chaves do PR
+  "/{0} abre um painel no terminal da sessão, que o escritório não mostra: rode esse comando no Claude Code": "/{0} ouvre un panneau dans le terminal de la session, que le bureau n'affiche pas : lancez cette commande dans Claude Code",
+  "/{0} sem argumento abre um painel no terminal da sessão, que o escritório não mostra: mande com o argumento (ex.: /model opus) ou rode no Claude Code": "/{0} sans argument ouvre un panneau dans le terminal de la session, que le bureau n'affiche pas : envoyez-la avec l'argument (ex. : /model opus) ou lancez-la dans Claude Code",
+  "Comandos de barra": "Commandes slash",
+  "só no terminal": "terminal uniquement",
+  "Abre um painel no terminal da sessão, que o escritório não mostra": "Ouvre un panneau dans le terminal de la session, que le bureau n'affiche pas",
+  "Arquivos do projeto": "Fichiers du projet",
+  "o computador não listou a pasta": "l'ordinateur n'a pas listé le dossier",
+  "o computador não gravou os anexos": "l'ordinateur n'a pas enregistré les pièces jointes",
+  "pasta do projeto não encontrada": "dossier du projet introuvable",
+  "no máximo {0} anexos por mensagem": "au maximum {0} pièces jointes par message",
+  "não deu para gravar os anexos: {0}": "impossible d'enregistrer les pièces jointes : {0}",
+  "Anexo enviado pelo Habblaud:": "Pièce jointe envoyée par Habblaud :",
+  "Anexos enviados pelo Habblaud:": "Pièces jointes envoyées par Habblaud :",
+  "✓ {0} anexos de uma mensagem gravados": "✓ {0} pièces jointes d'un message enregistrées",
+  "✓ 1 anexo de uma mensagem gravado": "✓ 1 pièce jointe d'un message enregistrée",
+  "✗ anexos de uma mensagem recusados: {0}": "✗ pièces jointes d'un message refusées : {0}",
+  "✗ lista de arquivos recusada: {0}": "✗ liste de fichiers refusée : {0}",
+  "No máximo {0} anexos por mensagem.": "Au maximum {0} pièces jointes par message.",
+  "Cole ou arraste imagens e arquivos para anexar.": "Collez ou glissez des images et des fichiers pour les joindre.",
+
 };

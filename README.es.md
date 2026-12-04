@@ -615,6 +615,27 @@ línea): el texto entra en la sesión **como si lo hubieras escrito en su termin
 termina su turno y espera la siguiente solicitud, darle una instrucción nueva o corregir el rumbo, sin buscar la
 ventana correcta.
 
+- Los **comandos de barra** también valen: un mensaje que empieza con `/` (`/compact`, `/model opus`) ejecuta el
+  comando en la sesión, como si lo hubieras escrito. Con el agente ocupado, el comando espera a que termine el
+  turno. Un comando que la sesión no conoce vuelve como **no se entregó**. Los que abren un panel en la terminal (`/usage`,
+  `/config`, `/model` sin argumento) no se envían: el cuadro avisa y el texto se queda en él. La salida de los
+  comandos de texto aparece en la terminal de la oficina. Solo en Claude Code: en Codex, el
+  texto va como un mensaje normal.
+- **Menú de comandos:** escribe `/` al principio del cuadro y lista los comandos que tiene la sesión (los de Claude
+  Code, los de plugins, los tuyos y los de servidores MCP), cada uno con su descripción. Sigue escribiendo para
+  filtrar; las flechas mueven, `Enter` o `Tab` completan y `Esc` cierra. Los marcados con "solo en la terminal" abren
+  un panel y no van por el cuadro.
+- **Citar archivos con `@`:** escribe `@` y el principio del nombre y el cuadro lista los archivos del proyecto del
+  agente que coinciden (la búsqueda es aproximada y vale para toda la ruta). `Enter` o `Tab` ponen `@ruta` en el
+  mensaje; va como texto (Claude Code no adjunta el archivo citado en un mensaje que viene de un plugin) y el agente
+  lo abre por la ruta. La lista respeta el `.gitignore` y nunca muestra archivos de entorno, claves ni carpetas de credenciales;
+  solo los nombres salen del ordenador hacia la página. En Docker lista el auxiliar del host: deja
+  `npm run codex:bridge` en marcha.
+- **Adjuntos:** pega (`Ctrl`/`⌘`+`V`) o arrastra imágenes y archivos al cuadro. Aparecen encima de él, con
+  miniatura, y van con el mensaje: hasta 5 por mensaje, 15 MB cada uno, y se pueden enviar solo los adjuntos, sin
+  texto. Los archivos se guardan en el ordenador, en `~/.habblaud/attachments/`, y el mensaje lleva las rutas para que
+  el agente los lea. Las carpetas de adjuntos con más de una semana se borran cuando llegan adjuntos nuevos. En
+  Docker los guarda el auxiliar del host (`npm run codex:bridge`).
 - El cuadro muestra el estado: **en cola** (la sesión busca los mensajes cada 2 segundos), **entregado** o **no se
   entregó**, con el motivo. Con el agente ocupado, el mensaje espera y entra cuando termine su turno, como un prompt
   escrito con el agente trabajando.

@@ -3774,4 +3774,25 @@ export const ES: Readonly<Record<string, string>> = {
   "Avisos de limite de uso": "Avisos de límite de uso",
   "Avisa uma vez quando uma janela de 5 h ou da semana chega a 80% e a 95% (por conta, até reiniciar).": "Avisa una vez cuando una ventana de 5 h o semanal llega al 80% y al 95% (por cuenta, hasta que se reinicie).",
 
+  // chaves do PR
+  "/{0} abre um painel no terminal da sessão, que o escritório não mostra: rode esse comando no Claude Code": "/{0} abre un panel en la terminal de la sesión, que la oficina no muestra: ejecuta ese comando en Claude Code",
+  "/{0} sem argumento abre um painel no terminal da sessão, que o escritório não mostra: mande com o argumento (ex.: /model opus) ou rode no Claude Code": "/{0} sin argumento abre un panel en la terminal de la sesión, que la oficina no muestra: envíalo con el argumento (p. ej. /model opus) o ejecútalo en Claude Code",
+  "Comandos de barra": "Comandos de barra",
+  "só no terminal": "solo en la terminal",
+  "Abre um painel no terminal da sessão, que o escritório não mostra": "Abre un panel en la terminal de la sesión, que la oficina no muestra",
+  "Arquivos do projeto": "Archivos del proyecto",
+  "o computador não listou a pasta": "el ordenador no listó la carpeta",
+  "o computador não gravou os anexos": "el ordenador no guardó los adjuntos",
+  "pasta do projeto não encontrada": "carpeta del proyecto no encontrada",
+  "no máximo {0} anexos por mensagem": "como máximo {0} adjuntos por mensaje",
+  "não deu para gravar os anexos: {0}": "no se pudieron guardar los adjuntos: {0}",
+  "Anexo enviado pelo Habblaud:": "Adjunto enviado por Habblaud:",
+  "Anexos enviados pelo Habblaud:": "Adjuntos enviados por Habblaud:",
+  "✓ {0} anexos de uma mensagem gravados": "✓ {0} adjuntos de un mensaje guardados",
+  "✓ 1 anexo de uma mensagem gravado": "✓ 1 adjunto de un mensaje guardado",
+  "✗ anexos de uma mensagem recusados: {0}": "✗ adjuntos de un mensaje rechazados: {0}",
+  "✗ lista de arquivos recusada: {0}": "✗ lista de archivos rechazada: {0}",
+  "No máximo {0} anexos por mensagem.": "Como máximo {0} adjuntos por mensaje.",
+  "Cole ou arraste imagens e arquivos para anexar.": "Pega o arrastra imágenes y archivos para adjuntar.",
+
 };
