@@ -253,6 +253,10 @@ idiomas.
   filtrados do histórico de sessões e da lista de subagentes e o "com" / "e" das rodas da vida social.
 - O mod do Claude Code fala o idioma de `HABBLAUD_LANG` (no ambiente do Claude Code): o aviso embaixo do prompt, o
   `/habblaud` e as mensagens de fora do ar. Sem a variável, continua em português.
+### Mudado
+
+- Com uma conta só do Claude Code (e sem atalho no shell), ela se chama **Claude Code**, como a do Codex se chama
+  Codex, no lugar de "Conta A". Com várias contas, continua "Conta <atalho>"; `HABBLAUD_ACCOUNTS` continua mandando.
 
 ## [0.11.0] - 2026-10-13
 
