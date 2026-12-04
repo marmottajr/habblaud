@@ -128,6 +128,10 @@ do meio (0.**3**.0).
 - **Histórico: sessões de teste ficam de fora.** Sessão já encerrada que rodou numa pasta temporária (`/tmp`, ou a do
   sistema) ou que não tem nenhuma instrução sua (nem título, nem primeiro pedido) não aparece mais na lista. Vale para
   todas as ferramentas; sessão aberta no escritório aparece sempre.
+### Alterado
+
+- **Escritório:** móveis do prédio e árvores, cercas e flores do lado de fora são pintados uma vez e reaproveitados
+  a cada quadro, em vez de desenhados um a um: 72,8% → 58,5% de CPU a 30 quadros por segundo (medido com GPU).
 
 ## [1.0.3] - 2026-10-16
 
