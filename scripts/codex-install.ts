@@ -601,7 +601,7 @@ async function main(): Promise<void> {
     hookPath: HOOK_SCRIPT,
     out: (l) => console.log(l),
     nodeProbe: probeNode,
-    nodeCandidates: ['/opt/homebrew/bin/node', '/usr/local/bin/node', process.execPath],
+    nodeCandidates: process.platform === 'win32' ? [process.execPath] : ['/opt/homebrew/bin/node', '/usr/local/bin/node', process.execPath],
   });
 }
 
