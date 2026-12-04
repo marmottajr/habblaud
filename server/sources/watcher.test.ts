@@ -897,3 +897,7 @@ describe('ClaudeWatcher — compactações', () => {
       c.watcher.stop();
       c.tmp.cleanup();
     }
+});
+});
+  });
+});
