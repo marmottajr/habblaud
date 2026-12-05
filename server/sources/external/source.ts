@@ -1,5 +1,4 @@
-// Agentes externos: ferramentas sem suporte próprio no Habblaud (ex.: o Grok, que não grava as conversas no
-// computador nem tem hooks como os do Claude Code e do Codex) entram no escritório mandando eventos para
+// Agentes externos: ferramentas sem suporte próprio no Habblaud entram no escritório mandando eventos para
 // POST /api/external/events (server/external/http.ts), de um script, de um hook ou de um wrapper
 // (scripts/agent-event.mjs faz isso pela linha de comando).
 //

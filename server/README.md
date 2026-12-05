@@ -461,6 +461,30 @@ do Codex levam `provider: 'codex'` (ausente = Claude Code). Ids: `<conta>:<threa
   `/ack` (mesma trava das mensagens). `canMessage` = há entregador (binário achado, ou auxiliar visto há até 10 s).
   Retorno 0 = entrou na fila da sessão (`delivered`); o Codex consome a fila a cada ~10 s, quando a sessão fica ociosa.
 
+## Grok Build
+
+A CLI `grok` (pasta `~/.grok` ou `GROK_HOME`). A fonte (`sources/grok/`, `provider: 'grok'`) é só leitura e não faz
+chamada de rede. `HABBLAUD_GROK=0` desliga; sem pasta, não entra. `HABBLAUD_GROK_DIRS` substitui a detecção.
+
+- **Contas** (`sources/grok/accounts.ts`): `GROK_HOME` e `~/.grok*` com cara de grok (`isGrokHome`: `sessions/`,
+  `active_sessions.json`, `hooks/` ou `config.toml`, só pela existência). `config.toml` e qualquer arquivo de auth
+  nunca são abertos. Letra pelo alias `alias g='GROK_HOME=... grok'` (também `grok.exe`); sem alias, uma letra livre.
+- **Quem está no escritório** (`source.ts`): cada entrada de `active_sessions.json` cujo PID ainda existe. Arquivo
+  rasgado mantém a lista anterior. Processo morto (ou sumido do arquivo) espera 5 s e encerra. Id `<conta>:<sessionId>`.
+- **O que está fazendo**: o fim de `sessions/<cwd>/<id>/updates.jsonl` (ACP: `tool_call`, `user_message_chunk`,
+  `turn_completed`, `plan`). O pedido de permissão não é gravado, então `waiting` não aparece. `summary.json` traz
+  título, modelo, branch e `session_kind` (`subagent` e `subagent_fork` viram subagente do principal aberto).
+- **Uso**: `usage.json` (`inputTokens` + cache de leitura + cache criado; `outputTokens`; `costUsdTicks` com 10^10
+  ticks por dólar, só se o custo não estiver parcial nem incompleto). `signals.json` traz contagens. Não há janela de
+  plano no disco, então a conta não ganha cartão de uso.
+- **Fora**: a janela de agentes do editor (o chat fica no mesmo SQLite das credenciais), a CLI `cursor-agent` (banco
+  opaco por conversa; `node:sqlite` não serve no Node mínimo do projeto) e os cloud agents (rodam em outra máquina).
+  O Docker não monta `~/.grok`. `transcriptPathOf` é `undefined` (o terminal do Claude Code não lê esse JSONL). Sem
+  mensagens pelo escritório.
+
+Agentes do Grok Build não sobem ao Habblaud World: o protocolo só conhece `claude` e `codex`, e mandá-los como Claude
+seria outro produto (`projection.ts`). Os tokens que o Meu dia já somou deles continuam no total do prédio.
+
 ## OpenCode
 
 Ligado só com `HABBLAUD_OPENCODE_URL`. A fonte (`sources/opencode/`, `provider: 'opencode'`) é só leitura: `GET /api/info`, `/api/session`, `/api/session/active`, `/api/session/:id` e o SSE `GET /api/event`, com basic auth `opencode:<senha>` quando há senha (`HABBLAUD_OPENCODE_PASSWORD_FILE` vence `HABBLAUD_OPENCODE_PASSWORD`). Nada é escrito no servidor.
@@ -599,6 +623,8 @@ em `shared/world/city.ts` (fonte da verdade; o servidor do mundo guarda a cópia
 | `HABBLAUD_TERMINAL` | — | `0` desliga o terminal, as permissões e as mensagens pelo escritório (não liga com a porta exposta) |
 | `HABBLAUD_CODEX` | ligado | `0` desliga a fonte do Codex |
 | `HABBLAUD_CODEX_DIRS` | — | pastas do Codex separadas por vírgula; substitui a detecção (`CODEX_HOME` e `~/.codex*`) |
+| `HABBLAUD_GROK` | ligado | `0` desliga a fonte do Grok Build |
+| `HABBLAUD_GROK_DIRS` | — | pastas do Grok Build separadas por vírgula; substitui a detecção (`GROK_HOME` e `~/.grok*`) |
 | `HABBLAUD_CODEX_BIN` | `codex` do PATH | binário do Codex para o `codex queue` (modo Node e `npm run codex:bridge`) |
 | `HABBLAUD_OPENCODE_URL` | — | origem do `opencode serve` (por exemplo `http://127.0.0.1:4096`); sem ela o OpenCode fica desligado. Só a origem: sem usuário, caminho nem parâmetros |
 | `HABBLAUD_OPENCODE_PASSWORD_FILE` | — | arquivo com a senha do servidor (basic auth, usuário `opencode`); vence `HABBLAUD_OPENCODE_PASSWORD` |
