@@ -72,6 +72,15 @@ describe('ferramenta (Claude Code ou Codex)', () => {
     expect(emptyOfficeHint([])).toBe('Abra o Claude Code em qualquer projeto e veja seu agente chegar.');
   });
 
+  it('escritório vazio: o Grok Build entra na dica, e a letra dele não vira atalho do Claude Code', () => {
+    const c = { short: 'C' };
+    const g = { short: 'G', provider: 'grok' as const };
+    const x = { short: 'X', provider: 'codex' as const };
+    expect(emptyOfficeHint([c, g])).toBe('Abra o Claude Code (atalho c) ou o Grok Build em qualquer projeto e veja seu agente chegar.');
+    expect(emptyOfficeHint([g])).toBe('Abra o Claude Code ou o Grok Build em qualquer projeto e veja seu agente chegar.');
+    expect(emptyOfficeHint([c, x, g])).toBe('Abra o Claude Code (atalho c), o Codex ou o Grok Build em qualquer projeto e veja seu agente chegar.');
+  });
+
   it('escritório vazio: a conta do OpenCode não entra nos atalhos (a dica não muda por causa dela)', () => {
     const c = { short: 'C' };
     const o = { short: 'O', provider: 'opencode' as const };

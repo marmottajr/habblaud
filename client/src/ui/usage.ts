@@ -268,9 +268,9 @@ export function codexUsageNote(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'p
   return tr('O Codex só grava o uso enquanto alguma sessão roda: estes números são da última leitura ({0}).', [age]);
 }
 
-/** Contas com cartão de uso. As do OpenCode ficam de fora: o uso delas não vem do Claude Code, e o cartão ofereceria o "Como ativar" do mod. */
+/** Contas com cartão de uso. OpenCode e Grok Build ficam de fora: o cartão é o das janelas de plano do Claude Code e do Codex (o Grok Build mostra tokens e custo no próprio agente). */
 export function usageCardAccounts<T extends Pick<AccountInfo, 'provider'>>(accounts: readonly T[]): T[] {
-  return accounts.filter((a) => a.provider !== 'opencode');
+  return accounts.filter((a) => a.provider !== 'opencode' && a.provider !== 'grok');
 }
 
 export class UsageCards {

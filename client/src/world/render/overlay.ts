@@ -120,6 +120,7 @@ const TOOL_BADGE_MAX = 10;
  */
 export function toolBadge(provider: string | undefined, accountName: string | undefined): string | undefined {
   if (provider === 'codex') return CODEX_BADGE;
+  if (provider === 'grok') return 'GROK';
   if (provider !== 'external') return undefined;
   const name = (accountName ?? '').trim().toLocaleUpperCase();
   if (!name) return undefined;
