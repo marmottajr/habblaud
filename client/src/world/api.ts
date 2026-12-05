@@ -49,7 +49,7 @@ export function seasonalThemeFor(theme: OfficeTheme | undefined, date: Date): Se
 export type DaylightMode = 'auto' | 'day' | 'night';
 
 /** Sons do ambiente que o mundo sugere (quem toca, e se toca, é a UI). */
-export type SoundCueKind = 'keys' | 'elevator' | 'pingpong' | 'table' | 'arcade';
+export type SoundCueKind = 'keys' | 'elevator' | 'pingpong' | 'table' | 'arcade' | 'car' | 'door';
 
 export interface SoundCue {
   kind: SoundCueKind;

@@ -5,7 +5,8 @@ import { TILE, type ArtModule, type CharacterFrameRequest, type IconName, type S
 import type { SeasonalTheme, WorldOptions } from '../api';
 import type { WorldAssets } from '../assets';
 import type { Camera } from '../camera';
-import { BUILDING_H, COL_W, coreCols, CORRIDOR_Y } from '../constants';
+import { BUILDING_H, COL_W, coreCols, CORRIDOR_Y, FOOT_DY } from '../constants';
+import { ENTRANCE_ROW } from '../layout/corridor';
 import { layoutExterior, slotShell, type ExteriorLayout, type SlotShell } from '../layout/exterior';
 import { slotAt } from '../layout/geometry';
 import type { ExteriorProp } from '../layout/types';
@@ -14,13 +15,15 @@ import type { Character } from '../sim/character';
 import type { RoomState } from '../sim/room-state';
 import { cobwebScale, hourglassIcon, HOURGLASS_FLIP_MS, STORM_LIFT } from '../sim/shell';
 import type { Sim } from '../sim/sim';
+import type { StreetCar } from '../sim/street';
 import { buildAnim, furnitureScale, NO_ANIM, sweepDelay, type BuildAnim } from './anim';
 import { daylightModeOf, parseHourParam } from './daylight';
 import { layerProps, overlaps, redrawSet, type DepthRect, type Rect } from './furn-layer';
 import { RoomFxRenderer } from './github-fx';
 import { Lighting } from './lighting';
 import { Particles } from './particles';
-import { carSprite, propSprite, shadowSprite } from './props';
+import { CAR_DIMS } from './traffic';
+import { carLamps, carSprite, entranceDoorSprite, propSprite, shadowSprite, WHEEL_FRAMES } from './props';
 import { countBadge, fallbackIcon } from './shell-sprites';
 import { decorateElevator, drawSeasonalLights, drawSeasonalWindow, seasonalCostume, seasonalFurniture } from './seasonal';
 import { buildAreaVis, furnitureSprites, opaqueBounds, paintShell, toWallVis, WALL_MARGIN, wallItemOrigin, wallSprites, type AreaVis, type FurnVis, type WallVis } from './scene';
@@ -33,12 +36,13 @@ const enum K {
   Char,
   Prop,
   Car,
+  Door,
 }
 
 interface Ent {
   k: K;
   y: number;
-  ref: FurnVis | Character | ExteriorProp | Car | null;
+  ref: FurnVis | Character | ExteriorProp | StreetCar | null;
   area: AreaVis | null;
   scale: number;
 }
@@ -65,13 +69,6 @@ interface FurnLayer {
   dynState: number[];
 }
 
-interface Car {
-  x: number;
-  y: number;
-  dir: 1 | -1;
-  speed: number;
-  variant: number;
-}
 
 /** Posição da cabeça (px de mundo) de cada personagem desenhado neste frame. */
 export interface HeadInfo {
@@ -125,13 +122,15 @@ export class Renderer {
   private layoutVersion = -1;
   private assetsVersion = 0;
   private builtAssetsVersion = 0;
-  cars: Car[] = [];
+  /** Carros da rua (o trânsito mora no `Sim`). */
+  get cars(): readonly StreetCar[] {
+    return this.sim.street.cars;
+  }
   /**
    * O último quadro desenhou algo andando (personagem andando/correndo, sala em montagem, partículas, pingue-pongue):
-   * o laço fica a 30 qps; sem isso cai para 10 (pacing.ts). Carro não conta: quase sempre há um passando.
+   * o laço fica a 30 qps; sem isso cai para 10 (pacing.ts). Carro ambiente não conta (quase sempre há um passando); carro de quem chega conta.
    */
   motion = false;
-  private nextCarAt = 0;
   private ents: Ent[] = [];
   private pool: Ent[] = [];
   private date = new Date();
@@ -410,7 +409,6 @@ export class Renderer {
     this.motion = false;
     this.date.setTime(this.clock());
     this.dt = dt;
-    this.updateCars(now, dt);
     const W = this.canvas.width;
     const H = this.canvas.height;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -452,6 +450,8 @@ export class Renderer {
       this.date.setHours(Math.floor(min / 60) % 24, min % 60);
     }
     const hour = this.lighting.update(now, daylightModeOf(opts), this.hourOverride, this.date);
+    this.sim.street.hour = hour;
+    if (this.sim.street.busy) this.motion = true;
     const t = now;
 
     // janelas da fachada nos slots vazios
@@ -559,7 +559,11 @@ export class Renderer {
         push(K.Prop, prop.y, prop, null, alpha);
       }
     }
-    for (const car of this.cars) if (visible(car.x - 24, car.y - 24, 48, 28)) push(K.Car, car.y, car, null, 1);
+    for (const car of this.cars) {
+      const d = CAR_DIMS[car.kind];
+      if (visible(car.x - d.w / 2 - 2, car.y + car.dy - d.h - 2, d.w + 4, d.h + 8)) push(K.Car, car.y + car.dy, car, null, 1);
+    }
+    if (visible(0, ENTRANCE_ROW * TILE - 4, TILE, TILE + 8)) push(K.Door, ENTRANCE_ROW * TILE + FOOT_DY - 1, null, null, 1);
     ents.sort((a, b) => a.y - b.y || a.k - b.k);
 
     if (layer) {
@@ -614,8 +618,13 @@ export class Renderer {
           this.drawProp(e.ref as ExteriorProp, e.scale);
           break;
         case K.Car:
-          this.drawCar(e.ref as Car);
+          this.drawCar(e.ref as StreetCar);
           break;
+        case K.Door: {
+          const d = entranceDoorSprite(this.sim.entrance.state);
+          this.ctx.drawImage(d.canvas, -d.ax, (ENTRANCE_ROW + 1) * TILE - d.ay);
+          break;
+        }
       }
     }
     this.blitLayer(this.propsFront, vx0, vy0, vx1, vy1);
@@ -1363,22 +1372,28 @@ export class Renderer {
     return c;
   }
 
-  private drawCar(car: Car): void {
-    const s = carSprite(car.variant, car.dir < 0);
-    this.ctx.drawImage(s.canvas, Math.round(car.x - s.ax), Math.round(car.y - s.ay));
-  }
-
-  private updateCars(now: number, dt: number): void {
-    const b = this.exterior.bounds;
-    const x0 = b.x * TILE - 40;
-    const x1 = (b.x + b.w) * TILE + 40;
-    if (now >= this.nextCarAt) {
-      this.nextCarAt = now + 4000 + Math.random() * 9000;
-      const lane = this.exterior.lanes[Math.floor(Math.random() * this.exterior.lanes.length)];
-      if (lane) this.cars.push({ x: lane.dir > 0 ? x0 : x1, y: lane.y, dir: lane.dir, speed: 38 + Math.random() * 30, variant: Math.floor(Math.random() * 6) });
+  private drawCar(car: StreetCar): void {
+    // rodas giram com a distância; a carroceria balança 1 px de leve enquanto anda
+    const s = carSprite(car.kind, car.color, car.dir < 0, Math.floor(car.odo / 3) % WHEEL_FRAMES);
+    const bob = car.speed > 5 && Math.floor(car.odo / 11) % 4 === 0 ? 1 : 0;
+    const ox = Math.round(car.x - s.ax);
+    const oy = Math.round(car.y + car.dy - s.ay) - bob;
+    this.ctx.drawImage(s.canvas, ox, oy);
+    const lamps = carLamps(car.kind);
+    const w = s.canvas.width;
+    // lanterna acesa ao frear; as coordenadas são do sprite sem espelhar
+    if (car.braking) {
+      const [tx, ty, tw, th] = lamps.tail;
+      const lx = ox + (car.dir < 0 ? w - tx - tw : tx);
+      this.ctx.fillStyle = '#ff3b2f';
+      this.ctx.fillRect(lx, oy + ty, tw, th);
+      this.ctx.fillStyle = '#ffd0c8';
+      this.ctx.fillRect(lx, oy + ty, 1, 1);
     }
-    for (const c of this.cars) c.x += c.dir * c.speed * Math.min(dt, 0.1);
-    if (this.cars.length) this.cars = this.cars.filter((c) => c.x >= x0 - 10 && c.x <= x1 + 10);
+    if (car.blink && Math.floor(performance.now() / 380) % 2 === 0) {
+      this.ctx.fillStyle = '#ffb02e';
+      for (const [bx, by] of [lamps.blinkFront, lamps.blinkRear]) this.ctx.fillRect(ox + (car.dir < 0 ? w - 1 - bx : bx), oy + by, 1, 1);
+    }
   }
 
   private drawPingPong(now: number): void {

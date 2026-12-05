@@ -83,6 +83,30 @@ export function playVoice(ac: AudioContext, dest: AudioNode, kind: SoundKind, t:
       // quique na mesa: mais grave e mais curto
       tone(ac, out, 'sine', 760, t, 0.06 * g, 0.002, 0.045, 520);
       return;
+    case 'car': {
+      // carro passando: ruído filtrado que sobe e some, com a altura caindo (suave, mais baixo que o ding)
+      if (!o.noise) return;
+      const src = ac.createBufferSource();
+      src.buffer = o.noise;
+      src.loop = true;
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 0.8;
+      bp.frequency.setValueAtTime(700, t);
+      bp.frequency.exponentialRampToValueAtTime(260, t + 1);
+      const eg = ac.createGain();
+      eg.gain.setValueAtTime(0.0001, t);
+      eg.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.1 * g), t + 0.4);
+      eg.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+      src.connect(bp).connect(eg).connect(out);
+      src.start(t);
+      src.stop(t + 1.15);
+      return;
+    }
+    case 'door':
+      // porta batendo: tum grave e curto
+      tone(ac, out, 'sine', 150, t, 0.1 * g, 0.003, 0.14, 70);
+      return;
     case 'arcade': {
       // fliperama: arpejo de três notas em onda quadrada, filtrado para não ferir
       const lp = ac.createBiquadFilter();
