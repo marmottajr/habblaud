@@ -1308,6 +1308,9 @@ conteneur.
   sessions, les tâches et les statistiques (et, dans le terminal, la conversation). N'exposez pas le port sur des réseaux
   auxquels vous ne faites pas confiance.
 
+Pour signaler une vulnérabilité, utilisez le signalement privé de GitHub et consultez [SECURITY.md](SECURITY.md) ;
+n'ouvrez pas d'issue publique.
+
 ## Développement
 
 | Commande | Ce qu'elle fait |

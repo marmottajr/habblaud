@@ -20,6 +20,7 @@ do meio (0.**3**.0).
   mesmo banco das credenciais, o banco do `cursor-agent` é opaco, e os cloud agents rodam em outra máquina. No Docker a
   pasta `~/.grok` não é montada. Os agentes do Grok Build não sobem ao Habblaud World (o protocolo só conhece Claude Code
   e Codex).
+- **Política de segurança:** vulnerabilidades se relatam em privado pelo GitHub; veja o `SECURITY.md`.
 
 ## [1.0.5] - 2026-12-04
 

@@ -1258,6 +1258,9 @@ on the host by `docker:up` and passed to the container.
   tasks and stats (and, in the terminal, the conversation). Don't expose the port on networks you don't
   trust.
 
+To report a vulnerability, use GitHub's private vulnerability report and see [SECURITY.md](SECURITY.md); do not open a
+public issue.
+
 ## Development
 
 | Command | What it does |

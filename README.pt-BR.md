@@ -1267,6 +1267,9 @@ organização) são lidos no host pelo `docker:up` e passados ao container.
   tarefas e estatísticas (e, no terminal, a conversa). Não exponha a porta em redes em que você não
   confia.
 
+Para relatar uma vulnerabilidade, use o relato privado do GitHub e veja o [SECURITY.md](SECURITY.md); não abra issue
+pública.
+
 ## Desenvolvimento
 
 | Comando | O que faz |
