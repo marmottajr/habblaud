@@ -10,6 +10,10 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Política de segurança:** vulnerabilidades se relatam em privado pelo GitHub; veja o `SECURITY.md`.
+
 ## [1.0.5] - 2026-12-04
 
 ### Adicionado

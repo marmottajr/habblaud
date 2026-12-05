@@ -1249,6 +1249,9 @@ cuentas (letra, correo, organización) los lee `docker:up` en el host y se los p
   las sesiones, tareas y estadísticas (y, en la terminal, la conversación). No expongas el puerto en redes en las que
   no confíes.
 
+Para informar de una vulnerabilidad, usa el informe privado de GitHub y consulta [SECURITY.md](SECURITY.md); no abras
+una issue pública.
+
 ## Desarrollo
 
 | Comando | Qué hace |
