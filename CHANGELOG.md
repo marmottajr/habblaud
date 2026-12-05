@@ -10,6 +10,8 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+## [1.0.6] - 2026-12-05
+
 ### Adicionado
 
 - **Grok Build no escritório.** A CLI `grok` entra como o Claude Code e o Codex: cada sessão aberta vira um personagem
@@ -1191,7 +1193,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.5...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.6...HEAD
+[1.0.6]: https://github.com/marmottajr/habblaud/compare/v1.0.5...v1.0.6
 [1.0.5]: https://github.com/marmottajr/habblaud/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/marmottajr/habblaud/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/marmottajr/habblaud/compare/v1.0.2...v1.0.3
