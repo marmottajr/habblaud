@@ -3172,6 +3172,33 @@
   animation: ui-empty-in 0.4s var(--ease);
 }
 
+.ui-empty__close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ui-empty__close:hover,
+.ui-empty__close:focus-visible {
+  color: var(--ui-text);
+  background: var(--ui-hover);
+  border-color: var(--ui-line);
+  outline: none;
+}
+
 @keyframes ui-empty-in {
   from {
     opacity: 0;
@@ -3183,8 +3210,8 @@
 .ui-empty__art {
   position: relative;
   flex: none;
-  width: 100%;
-  max-width: 480px;
+  width: calc(100% - 48px);
+  max-width: 440px;
   max-height: 32vh;
   aspect-ratio: 16 / 9;
   margin-bottom: 8px;
