@@ -44,6 +44,8 @@ import { ClaudeWatcher } from './sources/watcher';
 import { discoverCodexDirs } from './sources/codex/accounts';
 import { CodexHistory } from './sources/codex/history';
 import { CodexSource } from './sources/codex/source';
+import { discoverGrokDirs } from './sources/grok/accounts';
+import { GrokSource } from './sources/grok/source';
 import { OpenCodeSource } from './sources/opencode/source';
 import { ExternalSource } from './sources/external/source';
 import { createBuildReader, readBuildInfo } from './build';
@@ -157,13 +159,17 @@ const codex = codexDirs.length
   ? new CodexSource({ accounts, office, dirs: codexDirs, env: process.env, home: config.home, onTurn: (a, t, open) => late.codexAppServer?.setTurnOpen(a, t, open) })
   : undefined;
 if (codex) agents.add(codex);
+// Fonte do Grok Build (CLI `grok`, sources/grok/): pastas ~/.grok* / GROK_HOME; HABBLAUD_GROK=0 desliga. Sem pasta, não entra.
+const grokDirs = config.grok ? discoverGrokDirs(process.env, config.home) : [];
+const grok = grokDirs.length ? new GrokSource({ accounts, office, dirs: grokDirs, env: process.env, home: config.home }) : undefined;
+if (grok) agents.add(grok);
 // Fonte do OpenCode (sources/opencode/): desligada por padrão; liga com HABBLAUD_OPENCODE_URL (ver config.ts).
 const opencode = config.opencode ? new OpenCodeSource({ accounts, office, config: config.opencode }) : undefined;
 if (opencode) agents.add(opencode);
 // Eventos dos hooks do Codex (POST /api/codex/events, mod/habblaud-codex/hook.mjs): vão para a fonte do Codex ao vivo
 // (CodexLive); sem ela (nenhuma pasta do Codex ou HABBLAUD_CODEX=0) a rota responde {ok: false}.
 const codexLive: CodexLive | undefined = codex;
-// Agentes externos (ferramentas sem suporte próprio, ex.: Grok): entram por POST /api/external/events;
+// Agentes externos (ferramentas sem suporte próprio): entram por POST /api/external/events;
 // HABBLAUD_EXTERNAL=0 desliga (a rota responde 404).
 const external = config.external ? new ExternalSource({ accounts, office, ttlMin: config.externalTtlMin }) : undefined;
 if (external) agents.add(external);
@@ -626,10 +632,16 @@ server.listen(config.port, config.host, () => {
   } else {
     log.info(tr('   Codex: {0}.', [config.codex ? tr('nenhuma pasta do Codex encontrada (defina HABBLAUD_CODEX_DIRS)') : tr('desligado (HABBLAUD_CODEX=0)')]));
   }
+  if (grok) {
+    const open = grok.sources().reduce((n, s) => n + s.sessions, 0);
+    log.info(tr('   Grok Build: {0} conta(s), {1} sessão(ões) aberta(s).', [grokDirs.length, open]));
+  } else {
+    log.info(tr('   Grok Build: {0}.', [config.grok ? tr('nenhuma pasta do Grok Build encontrada (defina HABBLAUD_GROK_DIRS)') : tr('desligado (HABBLAUD_GROK=0)')]));
+  }
   const oc = config.opencode;
   if (oc) log.info(tr('   OpenCode: ligado em {0} ({1}).', [oc.url, oc.password ? tr('com senha') : tr('sem senha')]));
   else if (config.opencodeWarning) log.warn(`   ${config.opencodeWarning}`);
-  log.info(tr('   Agentes externos (ex.: Grok): {0}.', [external ? tr('aceitos em POST /api/external/events (scripts/agent-event.mjs)') : tr('desligados (HABBLAUD_EXTERNAL=0)')]));
+  log.info(tr('   Agentes externos: {0}.', [external ? tr('aceitos em POST /api/external/events (scripts/agent-event.mjs)') : tr('desligados (HABBLAUD_EXTERNAL=0)')]));
   if (office.isDemo()) log.info(tr('   Modo demonstração ligado (agentes simulados misturados aos reais).'));
   if (config.terminal) log.info(tr('   Terminal: ligado (acesso só local).'));
   else log.info(tr('   Terminal: desligado ({0}).', [terminalOffReason(process.env, config.host, config.inDocker)]));

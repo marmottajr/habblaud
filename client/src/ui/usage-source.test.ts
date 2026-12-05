@@ -56,6 +56,7 @@ describe('painel de uso', () => {
     const accounts = [
       { id: '.claude', provider: 'claude' as const },
       { id: 'opencode', provider: 'opencode' as const },
+      { id: '.grok', provider: 'grok' as const },
       { id: '.codex', provider: 'codex' as const },
     ];
     expect(usageCardAccounts(accounts).map((a) => a.id)).toEqual(['.claude', '.codex']);

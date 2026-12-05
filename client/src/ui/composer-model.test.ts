@@ -59,6 +59,7 @@ const ON: ComposerEnv = { enabled: true, local: true, replaying: false };
 describe('caixa de mensagem (peças puras)', () => {
   it('composerMode: pronta só para principal presente com o plugin, recurso ligado e página local', () => {
     expect(composerMode(agent(), ON)).toEqual({ kind: 'ready' });
+    expect(composerMode(agent({ provider: 'grok' }), ON)).toMatchObject({ kind: 'off' });
     for (const status of ['working', 'waiting', 'shell'] as const) expect(composerMode(agent({ status }), ON).kind).toBe('ready');
     // Recurso ligado, mas a sessão sem o plugin: a dica de instalação.
     expect(composerMode(agent({ canMessage: undefined }), ON)).toEqual({ kind: 'hint', text: PLUGIN_HINT });

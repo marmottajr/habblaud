@@ -170,6 +170,7 @@ const isFinal = (e: Entry) => e.msg.status === 'delivered' || e.msg.status === '
  */
 function unavailableReason(a: AgentInfo, reachable: boolean): string | undefined {
   if (a.provider === 'external') return tr('agentes externos não recebem mensagens pelo escritório');
+  if (a.provider === 'grok') return tr('o Grok Build não recebe mensagens pelo escritório');
   if (a.kind !== 'main') return tr('subagentes não recebem mensagens: mande para o agente principal');
   if (!present(a)) return tr('o agente já saiu do escritório');
   if (!reachable) return a.provider === 'codex' ? ERR_CODEX_UNAVAILABLE : tr('a sessão não está com o plugin habblaud-mensagens conectado (npm run mod:install)');
@@ -291,6 +292,7 @@ export class MessageRegistry {
 
   canMessage(agentId: string): boolean {
     const a = this.opts.office.get(agentId);
+    if (a?.provider === 'grok') return false;
     if (a?.provider === 'codex') return this.codexAvailable() && present(a) && a.kind === 'main';
     const at = this.seen.get(agentId);
     if (at === undefined || this.now() - at >= this.presenceMs) return false;
@@ -522,7 +524,7 @@ export class MessageRegistry {
 
   // ---------------------------------------------------------------- internos
 
-  /** O agente principal do Claude Code desta sessão (o plugin é do Claude Code: Codex, OpenCode e agentes externos não recebem por aqui). */
+  /** O agente principal do Claude Code desta sessão (o plugin é do Claude Code: Codex, OpenCode, Grok Build e agentes externos não recebem por aqui). */
   private sessionAgent(session: string, account: string | undefined): AgentInfo | undefined {
     return this.opts.office
       .list()

@@ -5,7 +5,7 @@
 <h1 align="center">Habblaud</h1>
 
 <p align="center">
-  <b>Le bureau virtuel de vos agents Claude Code (et Codex).</b><br />
+  <b>Le bureau virtuel de vos agents Claude Code, Codex et Grok Build.</b><br />
   Chaque projet devient une salle, chaque agent un personnage en pixel art qui montre, en temps réel, ce qu'il est en train de faire.
 </p>
 
@@ -238,7 +238,16 @@ votre validation (Habblaud n'enregistre jamais cette validation à votre place).
 des messages aux sessions Codex, laissez aussi tourner `npm run codex:bridge` sur le Mac (voir [Codex](#codex)).
 
 
-### 5. OpenCode dans le bureau (facultatif)
+### 5. Grok Build dans le bureau (facultatif)
+
+Si vous utilisez le terminal de **Grok Build** (`grok`), les sessions ouvertes rejoignent le même bureau : chaque projet
+est une salle — la même que Claude Code ou Codex, quand ils sont ouverts dans le même dossier — et chaque session, un
+personnage avec le badge **GROK**. Habblaud trouve le dossier tout seul (`~/.grok`, `GROK_HOME` ou `~/.grok*`) et lit
+les fichiers que la CLI écrit déjà. Rien à installer, et aucun appel vers xAI ou Cursor. `HABBLAUD_GROK=0` le désactive.
+La fenêtre d'agents de l'éditeur, l'ancienne CLI `cursor-agent` et les cloud agents ne sont pas lus (voir
+[Grok Build](#grok-build)). Dans Docker, le dossier `~/.grok` n'est pas monté : utilisez le mode Node.
+
+### 6. OpenCode dans le bureau (facultatif)
 
 Si vous utilisez [OpenCode](https://opencode.ai) comme serveur (`opencode serve`), ses sessions rejoignent le bureau comme agents principaux (dans la salle du dossier du projet), et leurs sous-agents comme sous-agents du principal. Pour l'activer, définissez `HABBLAUD_OPENCODE_URL` (par exemple `http://127.0.0.1:4096`) et, si le serveur a un mot de passe, `HABBLAUD_OPENCODE_PASSWORD_FILE` (ou `HABBLAUD_OPENCODE_PASSWORD`) ; voir [Configuration](#configuration). Pour l'instant, Habblaud ne fait que lire le serveur. Quand il disparaît, les agents quittent le bureau et reviennent quand il revient. Pas encore branché sur Docker : utilisez le mode Node.
 
@@ -767,19 +776,45 @@ seulement : Codex n'indique pas le coût). La pastille du compte Codex est évid
   conversations, avec le nom que la conversation porte dans Codex.
 - Les conversations du cloud de ChatGPT (sans fichier sur l'ordinateur) n'apparaissent pas. `HABBLAUD_CODEX=0` désactive Codex.
 
+### Grok Build
+
+La CLI `grok` (Grok Build, l'agent de code d'xAI) apparaît à côté de Claude Code et de Codex : un personnage dans la
+salle du projet, avec le badge **GROK**, ce qu'il fait maintenant, et les tokens et le coût de la session.
+
+- Habblaud ne lit que les fichiers que la CLI écrit déjà dans `~/.grok` (ou `GROK_HOME`, ou n'importe quel `~/.grok*`) :
+  `active_sessions.json` (sessions ouvertes et leur processus), `sessions/<projet>/<id>/summary.json` (titre, modèle,
+  branche, sous-agent ou non), `updates.jsonl` (le tour, suivi par la fin), `usage.json` (tokens et coût) et
+  `signals.json` (comptages). Il n'ouvre jamais `config.toml`, les fichiers d'auth ou les clés, et n'écrit jamais dans
+  ce dossier. Aucun appel réseau.
+- La session reste dans le bureau tant que son processus tourne, et part quelques secondes après la fin du processus.
+  Le statut vient de la fin de `updates.jsonl` : un outil, un message ou une réflexion en cours, c'est au travail ; la
+  fin du tour, c'est inactif. La CLI n'enregistre pas la demande de permission, donc la main levée n'apparaît pas.
+- Les tokens d'entrée additionnent le cache lu et le cache créé ; la sortie, ce sont les tokens de sortie. Le coût est
+  `costUsdTicks` (10^10 ticks par dollar) et seulement quand le fichier dit que le coût est complet.
+- Les sous-agents (`session_kind` `subagent` ou `subagent_fork`) restent avec la session principale quand elle est
+  ouverte aussi. Un fork ou un worktree reste un agent principal dans son dossier.
+- La fenêtre d'agents de l'éditeur, l'ancienne CLI `cursor-agent` et les cloud agents ne sont pas lus. L'éditeur range
+  le chat dans la même base que les identifiants. `cursor-agent` range une base opaque par conversation. Les cloud
+  agents tournent sur une autre machine : un hook là-bas n'atteint pas le Habblaud de la vôtre. Les autres outils
+  peuvent toujours envoyer des événements à `POST /api/external/events`.
+- Il n'y a pas de boîte de message ni de carte de fenêtre de forfait (la CLI n'enregistre pas les fenêtres de 5 heures
+  et de la semaine). Les tokens et le coût sont sur l'agent. `HABBLAUD_GROK=0` désactive la source.
+  `HABBLAUD_GROK_DIRS` liste les dossiers à la place de la détection.
+- Docker ne monte pas `~/.grok`. Lancez Habblaud en mode Node pour voir ces sessions.
+
 ### Autres outils (agents externes)
 
-Les outils sans prise en charge propre dans Habblaud (ex. : **Grok**, qui n'enregistre pas les conversations sur
-l'ordinateur et n'a pas de hooks comme ceux de Claude Code et de Codex) entrent dans le bureau en envoyant des
-événements à `POST /api/external/events`, depuis un script, un hook ou un wrapper. Chaque outil devient un compte et
+Les outils sans prise en charge propre dans Habblaud entrent dans le bureau en envoyant des événements à
+`POST /api/external/events`, depuis un script, un hook ou un wrapper. Le terminal de Grok Build a déjà sa propre source
+(voir [Grok Build](#grok-build)) ; ce chemin est pour les autres outils. Chaque outil devient un compte et
 chaque session, un personnage dans la salle du projet, avec le nom de l'outil sur le badge (comme **CODEX**).
 `scripts/agent-event.mjs` envoie les événements en ligne de commande :
 
 ```bash
-node scripts/agent-event.mjs start    --tool grok --title "Refactoriser la connexion"
-node scripts/agent-event.mjs activity --tool grok --kind run --text "Lance les tests" --detail "npm test"
-node scripts/agent-event.mjs waiting  --tool grok --text "approuver une commande"
-node scripts/agent-event.mjs end      --tool grok
+node scripts/agent-event.mjs start    --tool script --title "Refactoriser la connexion"
+node scripts/agent-event.mjs activity --tool script --kind run --text "Lance les tests" --detail "npm test"
+node scripts/agent-event.mjs waiting  --tool script --text "approuver une commande"
+node scripts/agent-event.mjs end      --tool script
 ```
 
 Événements : `start`, `prompt`, `activity`, `waiting`, `idle` et `end` ; le premier de la session doit avoir `cwd`
@@ -921,6 +956,8 @@ Tout fonctionne sans rien configurer. Si vous avez besoin d'ajuster quelque chos
 | `HABBLAUD_MENSAGENS` | activé (avec le terminal) | `0` désactive seulement les messages depuis le bureau (la zone dans le terminal et dans les détails de l'agent). |
 | `HABBLAUD_CODEX` | activé | `0` désactive Codex dans le bureau. |
 | `HABBLAUD_CODEX_DIRS` | détection automatique | Dossiers de Codex, séparés par des virgules (à la place de `~/.codex*` et `CODEX_HOME`). |
+| `HABBLAUD_GROK` | activé | `0` désactive Grok Build dans le bureau. |
+| `HABBLAUD_GROK_DIRS` | détection automatique | Dossiers de Grok Build, séparés par des virgules (à la place de `~/.grok*` et `GROK_HOME`). |
 | `HABBLAUD_CODEX_BIN` | `codex` du PATH (sous Windows, `codex.exe`) | Le binaire de Codex qui remet les messages (`codex queue`), en mode Node ou dans `npm run codex:bridge`, et que le canal parallèle utilise pour se joindre au daemon. |
 | `HABBLAUD_OPENCODE_URL` | désactivé | Adresse du serveur `opencode serve` (par exemple `http://127.0.0.1:4096`), en mode Node. Origine seule : sans utilisateur, chemin ni paramètres. Sans elle, OpenCode reste désactivé. |
 | `HABBLAUD_OPENCODE_PASSWORD_FILE` | — | Fichier contenant le mot de passe du serveur (basic auth, utilisateur `opencode`). Lu au démarrage de Habblaud ; il l'emporte sur `HABBLAUD_OPENCODE_PASSWORD`. |
@@ -1090,6 +1127,7 @@ Le nom « Habblaud » à côté de l'icône et l'image d'aperçu du lien restent
   les tâches, le titre, le modèle et les statistiques.
 - **Sous-agents :** les transcripts dans `<sessão>/subagents/` (y compris ceux des workflows) deviennent des personnages
   liés à l'agent qui les a appelés.
+- **Grok Build :** les sessions `grok` ouvertes viennent de `~/.grok` (`active_sessions.json` et la fin de `updates.jsonl`), de la même façon, sans appel réseau. L'éditeur, `cursor-agent` et les cloud agents ne sont pas lus.
 - **GitHub :** les PR, les pushs, la CI et les releases proviennent des mêmes lignes du transcript (la commande et sa
   sortie, ou le `gitOperation` que Claude Code enregistre lui-même) ; rien n'est demandé à GitHub.
 - **Le dessin :** le navigateur reçoit l'état par SSE et dessine tout sur un canvas — personnages, meubles, sols et murs
@@ -1146,7 +1184,8 @@ Plus de détails sur le serveur dans [`server/README.md`](server/README.md).
 | volume `habblaud-data` | `/data` | Données propres à Habblaud (noms des personnages, chronologie du timelapse et statistiques de Ma journée). |
 | `~/.habblaud/remote-tls/server/` | `/remote-tls` (lecture seule) | Seulement après `npm run remote:setup` : le certificat et la clé du serveur du [téléphone avec connexion](#téléphone-avec-connexion-et-https-valider-les-demandes) (jamais la clé de la CA). |
 
-Avec `HABBLAUD_CODEX=0` (dans le `.env` ou dans l'environnement), rien de Codex n'est monté. Le dossier du compte n'est
+Avec `HABBLAUD_CODEX=0` (dans le `.env` ou dans l'environnement), rien de Codex n'est monté. Le dossier de Grok Build
+(`~/.grok`) ne l'est pas non plus : ces sessions n'apparaissent qu'en mode Node. Le dossier du compte n'est
 **jamais** monté en entier (il contient les identifiants et les configurations). Le conteneur tourne avec un utilisateur
 sans privilèges, un système de fichiers en lecture seule, sans capabilities supplémentaires et avec `no-new-privileges`.
 Les métadonnées des comptes (lettre, e-mail, organisation) sont lues sur l'hôte par `docker:up` et transmises au
@@ -1180,7 +1219,7 @@ conteneur.
   du compte et l'ouverture de session, et seulement ce qui figure dans [ce qui sort](docs/world/privacidade.md) (en
   portugais) ; `HABBLAUD_WORLD=0` désactive tout.
   Le [téléphone avec connexion](#téléphone-avec-connexion-et-https-valider-les-demandes) aussi : il n'existe qu'après `npm run remote:setup`.
-- **Sans identifiants :** Habblaud ne lit ni mots de passe ni tokens d'accès. Du `.claude.json` de chaque compte, il
+- **Sans identifiants :** Habblaud ne lit ni mots de passe ni tokens d'accès. La source Grok Build n'ouvre jamais `config.toml`, les fichiers d'auth ou les clés dans `~/.grok`. Du `.claude.json` de chaque compte, il
   n'utilise que l'e-mail, l'organisation et le cache de `/usage` ; l'utilisation en direct vient du mod (ou de la
   dérivation de statusline).
 - **Secrets masqués :** les tokens et mots de passe au format connu (`Bearer`, `-u usuário:senha`, `TOKEN=`, clés
@@ -1268,6 +1307,9 @@ conteneur.
 - **Ce qui apparaît à l'écran :** des résumés des activités (outil, fichier, commande ou requête), les titres des
   sessions, les tâches et les statistiques (et, dans le terminal, la conversation). N'exposez pas le port sur des réseaux
   auxquels vous ne faites pas confiance.
+
+Pour signaler une vulnérabilité, utilisez le signalement privé de GitHub et consultez [SECURITY.md](SECURITY.md) ;
+n'ouvrez pas d'issue publique.
 
 ## Développement
 
