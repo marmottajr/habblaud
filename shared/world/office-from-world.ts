@@ -49,7 +49,7 @@ export function isWorldId(id: string): boolean {
 }
 
 /** Ferramentas que existem no mundo (os agentes externos nunca sobem: ver projection.ts). */
-type WorldProvider = Exclude<Provider, 'external'>;
+type WorldProvider = Exclude<Provider, 'external' | 'grok'>;
 
 /** Contas fictícias da visita, uma por ferramenta: só o nome da ferramenta, a letra e a cor (sem e-mail nem uso). */
 export const WORLD_TOOL_ACCOUNTS: Readonly<Record<WorldProvider, { short: string; name: string; color: string }>> = {
