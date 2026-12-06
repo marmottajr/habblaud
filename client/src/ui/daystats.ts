@@ -576,7 +576,8 @@ export class DayPanel implements UiComponent {
       const acc = accounts.get(w.account);
       const chip = h('span', { class: 'ui-acc-chip', text: acc?.short ?? '?', title: acc?.name ?? w.account });
       setStyleVar(chip, '--acc', acc?.color ?? '#8b98b3');
-      if (this.isCodexAccount(w.account)) chip.dataset.provider = 'codex';
+      const prov = this.providerOfAccount(w.account);
+      if (prov !== 'claude') chip.dataset.provider = prov;
       list.append(
         h(
           'li',
@@ -618,7 +619,8 @@ export class DayPanel implements UiComponent {
     }
     const grid = h('div', { class: 'ui-day__accounts' });
     for (const a of cards) {
-      const chip = h('span', { class: 'ui-acc-chip ui-acc-chip--md', text: a.short, attrs: { 'aria-hidden': 'true', ...(a.codex ? { 'data-provider': 'codex' } : {}) } });
+      const prov = this.providerOfAccount(a.id);
+      const chip = h('span', { class: 'ui-acc-chip ui-acc-chip--md', text: a.short, attrs: { 'aria-hidden': 'true', ...(prov !== 'claude' ? { 'data-provider': prov } : {}) } });
       setStyleVar(chip, '--acc', a.color);
       const meter = h(
         'span',
@@ -649,9 +651,13 @@ export class DayPanel implements UiComponent {
     return c.el;
   }
 
-  /** Conta do Codex: a do snapshot diz; uma conta que já saiu, o jeito do id (".codex"). */
+  private providerOfAccount(id: string) {
+    return accountProvider(this.ctx.account(id), id);
+  }
+
+  /** Conta do Codex ou Gemini (não grava custo, só tokens). */
   private isCodexAccount(id: string): boolean {
-    return accountProvider(this.ctx.account(id), id) === 'codex';
+    return this.providerOfAccount(id) !== 'claude';
   }
 
   // ---------------------------------------------------------------- dica (hover e foco)

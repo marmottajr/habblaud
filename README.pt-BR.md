@@ -1560,6 +1560,12 @@ esquecidos três dias depois de o agente sair.
 
 ---
 
+## Gemini CLI e Antigravity do T3
+
+Sessões do Gemini CLI e das contas Antigravity ativas no T3 Code entram no escritório com selo **GEMINI**, histórico e título da tarefa delegada. A detecção usa `~/.gemini*`, `GEMINI_CLI_HOME` e `~/.t3/userdata/settings.json`; `HABBLAUD_GEMINI_DIRS` define pastas próprias, `HABBLAUD_GEMINI=0` desliga a fonte e `HABBLAUD_T3_ANTIGRAVITY=0` desliga a descoberta do T3. No Docker, somente as pastas de sessões e presença são montadas, em modo de leitura. Para eventos ao vivo, rode `npm run gemini:install`; confira com `npm run gemini:status` e remova com `npm run gemini:uninstall`. O instalador preserva os outros hooks. Mensagens para sessões Gemini e dados de cota não estão disponíveis pelo escritório.
+
+---
+
 <p align="center">
   Feito com ☕ e muitos agentes do <a href="https://code.claude.com">Claude Code</a>.
 </p>

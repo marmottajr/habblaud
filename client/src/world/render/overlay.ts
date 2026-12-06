@@ -107,9 +107,9 @@ interface Label {
 type Item = Bubble | Label;
 
 /** Luminância relativa de uma cor hex (0..1). */
-/** Fundo do chip vazado das contas do Codex (o mesmo dos painéis). */
+/** Fundo do chip vazado das contas do Codex e do Gemini (o mesmo dos painéis). */
 const CODEX_CHIP_BG = '#161b26';
-/** Selo "CODEX" das etiquetas: discreto (vidro claro), sem a cor de ninguém. */
+/** Selos das etiquetas: discretos (vidro claro), sem a cor de ninguém. */
 const CODEX_BADGE = 'CODEX';
 /** Maior selo de ferramenta de um agente externo (o nome da conta, em maiúsculas). */
 const TOOL_BADGE_MAX = 10;
@@ -120,6 +120,7 @@ const TOOL_BADGE_MAX = 10;
  */
 export function toolBadge(provider: string | undefined, accountName: string | undefined): string | undefined {
   if (provider === 'codex') return CODEX_BADGE;
+  if (provider === 'gemini') return 'GEMINI';
   if (provider === 'grok') return 'GROK';
   if (provider !== 'external') return undefined;
   const name = (accountName ?? '').trim().toLocaleUpperCase();
@@ -148,7 +149,7 @@ function steppedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
 function accountDot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, acc: { color: string; provider?: string }): void {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
-  if (acc.provider === 'codex') {
+  if (acc.provider === 'codex' || acc.provider === 'gemini') {
     ctx.fillStyle = CODEX_CHIP_BG;
     ctx.fill();
     ctx.lineWidth = Math.max(1.2, r * 0.55);
@@ -943,7 +944,7 @@ export class Overlay {
     const ch = l.ch;
     const acc = this.sim.accounts.get(ch.info.account);
     const sub = ch.info.kind === 'sub';
-    const codex = ch.info.provider === 'codex' || acc?.provider === 'codex';
+    const hollowChip = ch.info.provider === 'codex' || ch.info.provider === 'gemini' || acc?.provider === 'codex' || acc?.provider === 'gemini';
     const { nameW, chipW, badgeW, codexW } = this.labelWidth(l);
     const { x, y, w, h } = l;
     const selected = sel.agent === ch.id;
@@ -952,8 +953,8 @@ export class Overlay {
     ctx.roundRect(x, y, w, h, 7.5);
     ctx.fill();
     let cx = x + 4;
-    if (acc && codex) {
-      // Codex: chip vazado de cantos em degrau (fundo escuro, borda e letra na cor da conta), como nos painéis.
+    if (acc && hollowChip) {
+      // Codex/Gemini: chip vazado de cantos em degrau (fundo escuro, borda e letra na cor da conta), como nos painéis.
       steppedRect(ctx, cx, y + h / 2 - 5, 10, 10, 2);
       ctx.fillStyle = CODEX_CHIP_BG;
       ctx.fill();
