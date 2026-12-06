@@ -1553,6 +1553,12 @@ forgotten three days after the agent leaves.
 
 ---
 
+## Gemini CLI and T3 Antigravity
+
+Gemini CLI sessions and active T3 Code Antigravity accounts join the office with a **GEMINI** badge, history, and delegated task titles. Discovery reads `~/.gemini*`, `GEMINI_CLI_HOME`, and `~/.t3/userdata/settings.json`; use `HABBLAUD_GEMINI_DIRS` for custom folders, `HABBLAUD_GEMINI=0` to disable the source, or `HABBLAUD_T3_ANTIGRAVITY=0` to disable T3 discovery. Docker mounts session and presence folders read only. For live events, run `npm run gemini:install`, check with `npm run gemini:status`, or remove with `npm run gemini:uninstall`. Other hooks are preserved. Sending messages to Gemini sessions and local quota data are unavailable in the office.
+
+---
+
 <p align="center">
   Made with ☕ and lots of <a href="https://code.claude.com">Claude Code</a> agents.
 </p>

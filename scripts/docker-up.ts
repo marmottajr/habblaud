@@ -46,8 +46,10 @@ import type { AccountInfo, SourceInfo } from '../shared/types';
 import { codexDirsRefused, detectAccounts, discoverClaudeDirs, discoverObservedClaudeDirs, type DetectedAccount } from '../server/accounts/detect';
 import { HOOK_KEY_FILE, loadHookKey } from '../server/codex/key';
 import { detectCodexAccounts, discoverCodexDirs } from '../server/sources/codex/accounts';
+import { detectGeminiAccounts, discoverGeminiDirs, findT3Root, readT3Projects } from '../server/sources/gemini/accounts';
+import { mergeGeminiSessionSummaries } from '../server/sources/gemini/files';
 import { describeStateMigration, LEGACY_NAME, legacyEnvWarning, migrateLegacyStateDir } from '../server/legacy';
-import { CONTAINER_HOOK_KEY, CONTAINER_REMOTE_TLS_DIR, CONTAINER_UID, CONTAINER_USAGE_DIR, hostTimeZone, isPrivateGroup, keyNeedsGroup, planCodexMounts, planMounts, realDir, realFile, renderOverride } from './docker-up-mounts';
+import { CONTAINER_HOOK_KEY, CONTAINER_REMOTE_TLS_DIR, CONTAINER_UID, CONTAINER_USAGE_DIR, geminiDisabled, hostTimeZone, isPrivateGroup, keyNeedsGroup, planCodexMounts, planGeminiMounts, planMounts, realDir, realFile, renderOverride } from './docker-up-mounts';
 import { makeClaudeRunner, MIN_CLAUDE_VERSION, readPackageVersion, run as runModInstall, updateInstalledMods, type ModUpdateResult } from './mod-install';
 import { tr } from '../shared/i18n';
 import { readEnvValue } from '../server/remote/envfile';
@@ -137,7 +139,7 @@ export function hostPort(env: NodeJS.ProcessEnv): number {
 // ---------------------------------------------------------------------------------------------
 
 // Moram em docker-up-mounts.ts; reexportados aqui para quem importa do script (os testes).
-export { accountsPayload, CODEX_MOUNTED_FILES, CODEX_MOUNTED_SUBDIRS, codexAccountsPayload, hostTimeZone, isPrivateGroup, keyNeedsGroup, planCodexMounts, planMounts, renderOverride, sanitizeCachedUsage, yamlString } from './docker-up-mounts';
+export { accountsPayload, CODEX_MOUNTED_FILES, CODEX_MOUNTED_SUBDIRS, codexAccountsPayload, geminiDisabled, hostTimeZone, isPrivateGroup, keyNeedsGroup, planCodexMounts, planGeminiMounts, planMounts, renderOverride, sanitizeCachedUsage, yamlString } from './docker-up-mounts';
 export type { AccountMount, AccountPayload, BindMount } from './docker-up-mounts';
 
 /**
@@ -517,6 +519,8 @@ async function up(opts: Options, port: number): Promise<void> {
   // nas contas deste lado (ownDirs).
   const ownDirs = discoverClaudeDirs(process.env, HOME);
   const dirs = discoverObservedClaudeDirs(process.env, HOME);
+  // No WSL, o Claude Code do Windows já é observado; descubra as outras ferramentas no mesmo perfil.
+  const windowsHomes = [...new Set(dirs.filter((d) => /^\/mnt\/[a-z]\/Users\/[^/]+\/\.claude[^/]*$/i.test(d)).map((d) => dirname(d)))];
   const accounts = detectAccounts(dirs, { home: HOME, env: process.env });
   const mounts = planMounts(dirs, accounts);
   if (!mounts.length) {
@@ -537,7 +541,10 @@ async function up(opts: Options, port: number): Promise<void> {
   // Ela entra (só as conversas e os locks) como conta do Codex, logo abaixo.
   const claudeRefused = codexDirsRefused(process.env, HOME);
   // HABBLAUD_CODEX=0 no ambiente ou só no .env: nada do Codex é montado (o Compose repassa o mesmo valor ao servidor).
-  const codexDirs = codexDisabled(process.env, readEnvFile()) ? [] : discoverCodexDirs(process.env, HOME);
+  const codexDirs = codexDisabled(process.env, readEnvFile()) ? [] : [...new Set([
+    ...discoverCodexDirs(process.env, HOME),
+    ...(!process.env.HABBLAUD_CODEX_DIRS ? windowsHomes.flatMap((home) => discoverCodexDirs({ ...process.env, HOME: home }, home)) : []),
+  ])];
   for (const dir of claudeRefused) if (!codexDirs.includes(dir)) warn(tr('{0} é uma pasta do Codex, não do Claude Code; conta ignorada.', [tildify(dir)]));
   const codexAccounts = detectCodexAccounts(codexDirs, {
     home: HOME,
@@ -556,6 +563,33 @@ async function up(opts: Options, port: number): Promise<void> {
     if (!codexMounts.some((m) => m.hostDir === dir)) warn(tr('{0} não tem sessions/; conta do Codex ignorada.', [tildify(dir)]));
   }
 
+  const geminiDirs = geminiDisabled(process.env) ? [] : [...new Set([
+    ...discoverGeminiDirs(process.env, HOME),
+    ...(!process.env.HABBLAUD_GEMINI_DIRS ? windowsHomes.flatMap((home) => discoverGeminiDirs({ ...process.env, HOME: home }, home)) : []),
+  ])];
+  const geminiAccounts = detectGeminiAccounts(geminiDirs, {
+    home: HOME,
+    env: process.env,
+    taken: {
+      shorts: [...accounts.map((a) => a.short), ...codexAccounts.map((a) => a.short)],
+      colors: [...accounts.map((a) => a.color), ...codexAccounts.map((a) => a.color)],
+    },
+  });
+  const geminiMounts = planGeminiMounts(geminiDirs, geminiAccounts);
+  for (const m of geminiMounts) {
+    const subdirs = m.binds.map((b) => b.target.slice(m.mountDir.length + 1)).join(', ');
+    say(tr('Gemini {0} ({1}): monta {2} de {3}, somente leitura.', [m.account.short, m.account.id, subdirs, tildify(m.hostDir)]));
+  }
+
+  const geminiExtraEnv: Record<string, string> = {};
+  if (geminiMounts.length) {
+    const t3Root = findT3Root(geminiDirs, process.env, HOME);
+    const projectRoots = t3Root ? readT3Projects(t3Root) : new Map<string, string>();
+    if (projectRoots.size) geminiExtraEnv.HABBLAUD_T3_PROJECTS = JSON.stringify(Object.fromEntries(projectRoots));
+    const summaries = mergeGeminiSessionSummaries(geminiDirs, t3Root, projectRoots);
+    if (summaries.size) geminiExtraEnv.HABBLAUD_GEMINI_SESSIONS = JSON.stringify(Object.fromEntries(summaries));
+  }
+
   migrateStateDir();
   const usageDir = ensureUsageDir();
   if (usageDir) say(tr('Uso ao vivo (mod ou tap de statusline): monta {0} em {1}, somente leitura.', [tildify(USAGE_DIR), CONTAINER_USAGE_DIR]));
@@ -572,7 +606,7 @@ async function up(opts: Options, port: number): Promise<void> {
   const remoteTlsDir = prepareRemoteTls();
   const remotePorts = remoteTlsDir || remoteInsecure() ? remotePortsToPublish() : [];
   const tmp = `${OVERRIDE_FILE}.tmp`;
-  writeFileSync(tmp, renderOverride(mounts, new Date(), usageDir, hostTimeZone(), codexMounts, remoteTlsDir, remotePorts, hookKey, hookKeyGid), { mode: 0o600 });
+  writeFileSync(tmp, renderOverride(mounts, new Date(), usageDir, hostTimeZone(), codexMounts, remoteTlsDir, remotePorts, hookKey, hookKeyGid, geminiMounts, geminiExtraEnv), { mode: 0o600 });
   chmodSync(tmp, 0o600);
   renameSync(tmp, OVERRIDE_FILE);
   say(tr('docker-compose.override.yml gerado.'));

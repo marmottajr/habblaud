@@ -10,6 +10,10 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Gemini CLI e contas Antigravity do T3 Code no escritório.** Sessões, histórico, subagentes, títulos de tarefas delegadas e eventos dos hooks entram nas salas dos projetos. No Docker, somente pastas de sessões e presença são montadas em modo de leitura; credenciais e configurações permanecem no host.
+
 ## [1.0.6] - 2026-12-05
 
 ### Adicionado

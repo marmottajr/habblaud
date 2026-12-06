@@ -5,11 +5,13 @@ import type { ProjectSize } from '../../shared/projects';
 import type { AccessInfo, AgentInfo, ModSummary, OfficeSnapshot, SourceInfo, UpdateStatus } from '../../shared/types';
 import type { AccountsService } from '../accounts/service';
 import { type CodexHookAuth, handleCodexEvent, verifyHookCall } from '../codex/http';
+import { handleGeminiEvent } from '../gemini/http';
 import { createProofChecker } from '../codex/key';
 import { handleExternalEvent } from '../external/http';
 import type { DayStatsService } from '../history/daystats';
 import type { Office } from '../model/office';
 import type { CodexLive } from '../sources/codex/live';
+import type { GeminiLive } from '../sources/gemini/live';
 import type { ExternalLive } from '../sources/external/source';
 import type { SessionLookup } from '../sources/source';
 import { isJsonContentType, isLoopbackHost } from './guard';
@@ -70,6 +72,7 @@ export interface ApiDeps {
    * com nonce e prova da chave local do hook); os eventos só observam: não dependem da trava do terminal.
    */
   codexLive?: CodexLive;
+  geminiLive?: GeminiLive;
   /**
    * Agentes externos (ferramentas sem suporte próprio, ex.: Grok): recebe POST /api/external/events
    * (server/external/http.ts). Ausente (HABBLAUD_EXTERNAL=0) = a rota responde 404. Mesma trava dos eventos do Codex.
@@ -151,6 +154,7 @@ function isLocalOnlyPath(path: string): boolean {
     path === '/api/mod/inbox' ||
     path === '/api/mod/inbox/ack' ||
     path.startsWith('/api/codex/') ||
+    path.startsWith('/api/gemini/') ||
     path.startsWith('/api/external/') ||
     path.startsWith('/api/host/')
   );
@@ -412,6 +416,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
           pty: !!deps.pty && !remote,
           messages: !!deps.messages && (!remote || trusted(req, 'messages')),
           codexEvents: !!deps.codexLive,
+          geminiEvents: !!deps.geminiLive,
           externalEvents: !!deps.externalLive,
           updates: updatesSummary(deps.updates?.status()),
           sources: deps.sources(),
@@ -532,6 +537,14 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       else if (!trusted(req) || (!deps.inDocker && !isLoopbackAddress(req.socket.remoteAddress))) {
         sendJson(res, 403, { error: denied(req, tr('eventos de agentes externos só são aceitos pelo próprio computador (http://localhost ou http://127.0.0.1)')) });
       } else handleExternalEvent(req, res, deps.externalLive).catch((err) => fail(res, err));
+      return true;
+    }
+    if (path === '/api/gemini/events') {
+      // Eventos dos hooks do Gemini CLI e do Antigravity: só observam, mas só valem vindos do próprio computador.
+      if (method !== 'POST') methodNotAllowed(res, 'POST');
+      else if (!trusted(req) || (!deps.inDocker && !isLoopbackAddress(req.socket.remoteAddress))) {
+        sendJson(res, 403, { error: denied(req, tr('eventos do Gemini só são aceitos pelo próprio computador (http://localhost ou http://127.0.0.1)')) });
+      } else handleGeminiEvent(req, res, { live: deps.geminiLive, entries: () => accounts.entriesOf('gemini') }).catch((err) => fail(res, err));
       return true;
     }
     if (path === '/api/spawn' || path.startsWith('/api/spawn/')) {

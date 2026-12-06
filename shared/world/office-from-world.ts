@@ -57,6 +57,7 @@ export const WORLD_TOOL_ACCOUNTS: Readonly<Record<WorldProvider, { short: string
   codex: { short: 'X', name: 'Codex', color: '#a77bf3' },
   // Nunca vem do mundo (PROVIDERS abaixo só tem claude e codex): entrada só para o Record<Provider> continuar completo.
   opencode: { short: 'O', name: 'OpenCode', color: '#5ab0a0' },
+  gemini: { short: 'G', name: 'Gemini', color: '#6a9fe8' },
 };
 const PROVIDERS: readonly WorldProvider[] = ['claude', 'codex'];
 /** Status que existem no mundo; um que esta versão não conhece vira 'idle' (passeia, sem prometer nada). */

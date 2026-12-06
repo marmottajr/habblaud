@@ -9,7 +9,9 @@ import {
   fallbackShort,
   hasCodexPermission,
   isCodex,
+  isGemini,
   looksLikeCodexId,
+  looksLikeGeminiId,
   providerOf,
   showsProviderTag,
 } from './provider';
@@ -116,5 +118,23 @@ describe('ferramenta (Claude Code ou Codex)', () => {
     expect(codexApprovalLabel('never')).toBe('Nunca pergunta');
     expect(codexApprovalLabel('outra')).toBe('outra');
     expect(codexApprovalLabel(undefined)).toBe('—');
+  });
+
+  it('suporte ao provider gemini (id, selo, letra e escritório vazio)', () => {
+    expect(providerOf({ provider: 'gemini' })).toBe('gemini');
+    expect(isGemini({ provider: 'gemini' })).toBe(true);
+    expect(isGemini({ provider: 'codex' })).toBe(false);
+    for (const id of ['.gemini', '.gemini-work', '.gemini~2', 'antigravity-acp']) expect(looksLikeGeminiId(id), id).toBe(true);
+    expect(accountProvider(undefined, '.gemini')).toBe('gemini');
+    expect(fallbackShort('.gemini')).toBe('G');
+    expect(fallbackShort('.gemini-work')).toBe('W');
+    expect(showsProviderTag('gemini', 'Conta G')).toBe(true);
+    expect(showsProviderTag('gemini', 'Gemini')).toBe(false);
+    expect(accountChipLabel({ name: 'Gemini', provider: 'gemini' }, '.gemini', 'gemini')).toBe('Gemini');
+    expect(accountChipLabel(undefined, '.gemini', 'gemini')).toBe('.gemini · Gemini');
+    expect(emptyOfficeHint([{ short: 'G', provider: 'gemini' }])).toBe('Abra o Claude Code ou o Gemini em qualquer projeto e veja seu agente chegar.');
+    expect(emptyOfficeHint([{ short: 'X', provider: 'codex' }, { short: 'G', provider: 'gemini' }])).toBe(
+      'Abra o Claude Code, o Codex ou o Gemini em qualquer projeto e veja seu agente chegar.',
+    );
   });
 });
