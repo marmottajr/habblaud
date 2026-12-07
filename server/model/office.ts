@@ -91,6 +91,7 @@ export interface OfficeDeps {
 /** O que o transcript sabe sobre o agente (aplicado de uma vez). */
 export interface TranscriptSummary {
   title?: string;
+  subagentRole?: string;
   tasks: TaskItem[];
   /** Pergunta de fim de turno esperando resposta (AgentInfo.reply). */
   reply?: PendingReply;
@@ -730,6 +731,8 @@ export class Office {
     if (info.kind === 'main') {
       set('title', t.title);
       if (changed && this.deps.roomTitles) this.recomputeRoomNames();
+    } else if (t.subagentRole !== undefined) {
+      set('role', t.subagentRole);
     }
     set('tasks', t.tasks.map((x) => ({ ...x })));
     set('reply', t.reply ? { ...t.reply, options: t.reply.options.map((o) => ({ ...o })) } : undefined);
