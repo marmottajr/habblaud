@@ -339,9 +339,10 @@
     inset 0 2px 0 rgba(255, 255, 255, 0.35);
 }
 
-/* Conta do Codex: chip "vazado" (fundo escuro, borda e letra na cor da conta) com cantos em degrau, como um pixel
-   arredondado. Lê-se de longe como "outra ferramenta" sem precisar de logotipo. */
-.ui-acc-chip[data-provider='codex'] {
+/* Conta do Codex ou Gemini: chip "vazado" (fundo escuro, borda e letra na cor da conta) com cantos em degrau, como um
+   pixel arredondado. Lê-se de longe como "outra ferramenta" sem precisar de logotipo. */
+.ui-acc-chip[data-provider='codex'],
+.ui-acc-chip[data-provider='gemini'] {
   --step: 2px;
   border-radius: 0;
   background: #161b26;
@@ -361,7 +362,8 @@
   );
 }
 
-.ui-acc-chip--lg[data-provider='codex'] {
+.ui-acc-chip--lg[data-provider='codex'],
+.ui-acc-chip--lg[data-provider='gemini'] {
   --step: 3px;
 }
 
@@ -1716,6 +1718,21 @@
   white-space: nowrap;
   font-size: 13px;
   font-weight: 650;
+}
+
+.ui-agent__acc {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ui-muted);
+}
+
+.ui-agent__acc[hidden] {
+  display: none;
 }
 
 /* O nome tem prioridade: o selo de papel encolhe com reticências. */

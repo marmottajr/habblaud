@@ -8,7 +8,7 @@ import { shortcutHint } from './model';
 import { tr } from '../../../shared/i18n';
 
 /** Nome de cada ferramenta como aparece nos textos. */
-export const PROVIDER_NAME: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', grok: 'Grok Build', external: tr('Agente externo') };
+export const PROVIDER_NAME: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', grok: 'Grok Build', external: tr('Agente externo') };
 
 /** Ferramenta de um agente, conta, sessão ou pedido (ausente = Claude Code). */
 export function providerOf(x: { provider?: Provider } | null | undefined): Provider {
@@ -19,6 +19,10 @@ export function isCodex(x: { provider?: Provider } | null | undefined): boolean 
   return x?.provider === 'codex';
 }
 
+export function isGemini(x: { provider?: Provider } | null | undefined): boolean {
+  return x?.provider === 'gemini';
+}
+
 /**
  * O id de conta tem cara de pasta do Codex (".codex", ".codex-trabalho", ".codex~2", "demo:.codex")? Só para quando a
  * conta já não está no snapshot (ex.: histórico, "Meu dia"): com a conta à mão, vale o `provider` dela.
@@ -27,37 +31,51 @@ export function looksLikeCodexId(id: string): boolean {
   return /(?:^|[:/\\])\.?codex(?:[-_.~]|$)/i.test(id);
 }
 
+/** O id de conta tem cara de pasta do Gemini ou do Antigravity? */
+export function looksLikeGeminiId(id: string): boolean {
+  return /(?:^|[:/\\])\.?(?:gemini|antigravity)(?:[-_.~]|$)/i.test(id);
+}
+
 /** Ferramenta da conta: a do snapshot; sem ela, a dica de quem chamou ou o jeito do id. */
 export function accountProvider(account: Pick<AccountInfo, 'provider'> | undefined, fallbackId = '', hint?: Provider): Provider {
   if (account) return providerOf(account);
-  return hint ?? (looksLikeCodexId(fallbackId) ? 'codex' : 'claude');
+  if (hint) return hint;
+  if (looksLikeCodexId(fallbackId)) return 'codex';
+  if (looksLikeGeminiId(fallbackId)) return 'gemini';
+  return 'claude';
 }
 
 /**
  * Letra do chip de uma conta que não está no snapshot: a primeira letra depois do prefixo da pasta
- * (".claude-conta2" -> "C", ".codex-trabalho" -> "T"). A pasta padrão do Codex (".codex") vira "X"; a do Claude Code,
- * "?" (como antes). Nunca devolve "." nem vazio.
+ * (".claude-conta2" -> "C", ".codex-trabalho" -> "T", ".gemini-work" -> "W"). A pasta padrão do Codex (".codex")
+ * vira "X"; a do Gemini (".gemini"), "G"; a do Claude Code, "?" (como antes). Nunca devolve "." nem vazio.
  */
 export function fallbackShort(id: string, provider: Provider = accountProvider(undefined, id)): string {
   const rest = id
     .replace(/^.*:/, '')
     .replace(/~\d+$/, '')
-    .replace(/^\.?(?:claude|codex)(?=[-_.]|$)[-_.]?/i, '');
+    .replace(/^\.?(?:claude|codex|gemini|antigravity)(?=[-_.]|$)[-_.]?/i, '');
   const letter = /[\p{L}\p{N}]/u.exec(rest)?.[0];
   if (letter) return letter.toUpperCase();
-  return provider === 'codex' ? 'X' : '?';
+  return provider === 'codex' ? 'X' : provider === 'gemini' ? 'G' : '?';
 }
 
-/** O selo "Codex" ao lado do nome da conta (não repete quando o nome já diz "Codex"). */
+/** O selo ("Codex" / "Gemini") ao lado do nome da conta (não repete quando o nome já diz a ferramenta). */
 export function showsProviderTag(provider: Provider, accountName = ''): boolean {
-  return provider === 'codex' && !/codex/i.test(accountName);
+  if (provider === 'codex') return !/codex/i.test(accountName);
+  if (provider === 'gemini') return !/gemini|antigravity/i.test(accountName);
+  return false;
 }
 
-/** Rótulo do chip da conta (dica e leitores de tela): "Conta C (dev@x.com)", "Codex · plano Team". */
+/** Rótulo do chip da conta (dica e leitores de tela): "Conta C (dev@x.com)", "Codex · plano Team", "Gemini". */
 export function accountChipLabel(account: Pick<AccountInfo, 'name' | 'email' | 'plan' | 'provider'> | undefined, fallbackId: string, provider: Provider): string {
-  if (!account) return fallbackId ? `${fallbackId}${provider === 'codex' ? ' · Codex' : ''}` : tr('Conta desconhecida');
-  if (provider !== 'codex') return `${account.name}${account.email ? ` (${account.email})` : ''}`;
-  const tag = showsProviderTag(provider, account.name) ? ' · Codex' : '';
+  if (!account) {
+    const suffix = provider === 'codex' ? ' · Codex' : provider === 'gemini' ? ' · Gemini' : '';
+    return fallbackId ? `${fallbackId}${suffix}` : tr('Conta desconhecida');
+  }
+  if (provider !== 'codex' && provider !== 'gemini') return `${account.name}${account.email ? ` (${account.email})` : ''}`;
+  const label = PROVIDER_NAME[provider];
+  const tag = showsProviderTag(provider, account.name) ? ` · ${label}` : '';
   return `${account.name}${tag}${account.plan ? tr(' · plano {0}', [account.plan]) : ''}`;
 }
 
@@ -67,14 +85,19 @@ export function accountChipLabel(account: Pick<AccountInfo, 'name' | 'email' | '
  * uma conta deles. A conta do OpenCode não tem atalho e fica de fora.
  */
 export function emptyOfficeHint(accounts: readonly Pick<AccountInfo, 'short' | 'provider'>[]): string {
-  const keys = shortcutHint(accounts.filter((a) => !isCodex(a) && a.provider !== 'opencode' && a.provider !== 'grok'));
-  const atalhos = keys ? ` (${keys})` : '';
-  const grok = accounts.some((a) => a.provider === 'grok');
+  const keys = shortcutHint(accounts.filter((a) => !isCodex(a) && !isGemini(a) && a.provider !== 'opencode' && a.provider !== 'grok'));
   const codex = accounts.some(isCodex);
+  const gemini = accounts.some(isGemini);
+  const grok = accounts.some((a) => a.provider === 'grok');
+  const atalhos = keys ? ` (${keys})` : '';
+  if (grok && codex && gemini) return tr('Abra o Claude Code{0}, o Codex, o Gemini ou o Grok Build em qualquer projeto e veja seu agente chegar.', [atalhos]);
+  if (grok && gemini) return tr('Abra o Claude Code{0}, o Gemini ou o Grok Build em qualquer projeto e veja seu agente chegar.', [atalhos]);
   if (grok && codex) return tr('Abra o Claude Code{0}, o Codex ou o Grok Build em qualquer projeto e veja seu agente chegar.', [atalhos]);
   if (grok) return tr('Abra o Claude Code{0} ou o Grok Build em qualquer projeto e veja seu agente chegar.', [atalhos]);
-  if (!codex) return tr('Abra o Claude Code em qualquer projeto{0} e veja seu agente chegar.', [atalhos]);
-  return tr('Abra o Claude Code{0} ou o Codex em qualquer projeto e veja seu agente chegar.', [atalhos]);
+  if (codex && gemini) return tr('Abra o Claude Code{0}, o Codex ou o Gemini em qualquer projeto e veja seu agente chegar.', [atalhos]);
+  if (gemini) return tr('Abra o Claude Code{0} ou o Gemini em qualquer projeto e veja seu agente chegar.', [atalhos]);
+  if (codex) return tr('Abra o Claude Code{0} ou o Codex em qualquer projeto e veja seu agente chegar.', [atalhos]);
+  return tr('Abra o Claude Code em qualquer projeto{0} e veja seu agente chegar.', [atalhos]);
 }
 
 /**

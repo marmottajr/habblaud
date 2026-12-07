@@ -40,6 +40,10 @@ import { createMessageRoutes } from './messages/http';
 import { MessageRegistry } from './messages/registry';
 import { CodexAppServerService } from './sources/codex/appserver/service';
 import type { CodexLive } from './sources/codex/live';
+import { discoverGeminiDirs } from './sources/gemini/accounts';
+import type { GeminiLive } from './sources/gemini/live';
+import { GeminiHistory } from './sources/gemini/history';
+import { GeminiSource } from './sources/gemini/source';
 import { ClaudeWatcher } from './sources/watcher';
 import { discoverCodexDirs } from './sources/codex/accounts';
 import { CodexHistory } from './sources/codex/history';
@@ -169,6 +173,10 @@ if (opencode) agents.add(opencode);
 // Eventos dos hooks do Codex (POST /api/codex/events, mod/habblaud-codex/hook.mjs): vão para a fonte do Codex ao vivo
 // (CodexLive); sem ela (nenhuma pasta do Codex ou HABBLAUD_CODEX=0) a rota responde {ok: false}.
 const codexLive: CodexLive | undefined = codex;
+const geminiDirs = config.gemini ? discoverGeminiDirs(process.env, config.home) : [];
+const gemini = geminiDirs.length ? new GeminiSource({ accounts, office, dirs: geminiDirs, env: process.env, home: config.home }) : undefined;
+if (gemini) agents.add(gemini);
+const geminiLive: GeminiLive | undefined = gemini;
 // Agentes externos (ferramentas sem suporte próprio): entram por POST /api/external/events;
 // HABBLAUD_EXTERNAL=0 desliga (a rota responde 404).
 const external = config.external ? new ExternalSource({ accounts, office, ttlMin: config.externalTtlMin }) : undefined;
@@ -182,7 +190,7 @@ function loadCodexHookKey(): Buffer | undefined {
   const file = process.env.HABBLAUD_CODEX_HOOK_KEY?.trim();
   return file && basename(file) === HOOK_KEY_FILE ? loadHookKey(dirname(file)) : undefined;
 }
-const codexHookKey = codex ? loadCodexHookKey() : undefined;
+const codexHookKey = codex || gemini ? loadCodexHookKey() : undefined;
 if (codex && !codexHookKey) {
   log.warn(
     config.inDocker
@@ -245,6 +253,7 @@ const history = config.terminal
   ? new HistorySet([new SessionHistory({ accounts: () => accounts.entries(), openAgentOf: (acc, sid) => openMainAgent(office.list(), acc, sid) })])
   : undefined;
 if (history && codex) history.add(new CodexHistory({ accounts: () => accounts.entriesOf('codex'), openAgentOf: (acc, sid) => openMainAgent(office.list(), acc, sid) }));
+if (history && gemini) history.add(new GeminiHistory({ accounts: () => accounts.entriesOf('gemini'), openAgentOf: (acc, sid) => openMainAgent(office.list(), acc, sid), env: process.env, home: config.home }));
 // Último estado do agente de cada sessão: entregas de quem já saiu do escritório (sem agentId) mantêm nome e avatar.
 // shortcut: só em memória, some ao reiniciar o servidor; persistir se isso incomodar.
 const seenAgents = new Map<string, AgentInfo>();
@@ -497,6 +506,7 @@ const api = createApiHandler({
     return recentFolders(history ? await history.list().catch(() => []) : [], rooms);
   },
   codexLive,
+  geminiLive,
   projects: () => {
     const snap = hub.current();
     return projectSizes(groupProjects({ rooms: snap.rooms.filter((r) => !isDemoId(r.id)), agents: [] }).map((g) => g.root));

@@ -9,6 +9,7 @@ import {
   CODEX_MOUNTED_FILES,
   CODEX_MOUNTED_SUBDIRS,
   codexAccountsPayload,
+  geminiDisabled,
   codexDisabled,
   copyVolumeArgs,
   type DockerState,
@@ -19,6 +20,7 @@ import {
   keyNeedsGroup,
   parseArgs,
   planCodexMounts,
+  planGeminiMounts,
   planMounts,
   planUp,
   renderOverride,
@@ -232,6 +234,41 @@ describe('docker-up: migração do nome antigo (CodeTown)', () => {
     expect(msg).toBe('variáveis do nome antigo ignoradas no .env: CODETOWN_BIND → HABBLAUD_BIND, CODETOWN_PORT → HABBLAUD_PORT. Renomeie para valer de novo.');
     expect(msg).not.toContain('0.0.0.0');
     expect(envFileKeys('')).toEqual([]);
+  });
+
+  it('planGeminiMounts e renderOverride montam SOMENTE subpastas de sessões/presença do Gemini em modo somente leitura', () => {
+    const existing = new Set([
+      '/host/.gemini/tmp',
+      '/host/.gemini/antigravity/brain',
+      '/host/.gemini/antigravity/presence',
+      '/host/.t3/userdata/providers/antigravity/hash1/antigravity-acp/brain',
+    ]);
+    const accounts = [
+      { id: '.gemini', provider: 'gemini' as const, configDir: '/host/.gemini', short: 'G', name: 'Gemini', color: '#5cc97b' },
+      { id: 'antigravity_example-account-a', provider: 'gemini' as const, configDir: '/host/.t3/userdata/providers/antigravity/hash1', short: 'OR', name: 'example-account-a', color: '#5cc97b' },
+    ];
+    const gMounts = planGeminiMounts(['/host/.gemini', '/host/.t3/userdata/providers/antigravity/hash1'], accounts, (p) => {
+      const norm = p.replace(/\\/g, '/');
+      return existing.has(norm) ? norm : undefined;
+    });
+    expect(gMounts).toHaveLength(2);
+    expect(gMounts[0].binds.map((b) => b.target)).toEqual([
+      '/gemini/.gemini/tmp',
+      '/gemini/.gemini/antigravity/brain',
+      '/gemini/.gemini/antigravity/presence',
+    ]);
+    expect(gMounts[1].binds.map((b) => b.target)).toEqual(['/gemini/antigravity_example-account-a/antigravity-acp/brain']);
+    expect(gMounts.flatMap((m) => m.binds).some((b) => /oauth|acp_token|settings|config|conversations|caches/i.test(b.target))).toBe(false);
+
+    const yaml = renderOverride([], new Date('2026-12-04T12:00:00Z'), undefined, undefined, [], undefined, [], undefined, undefined, gMounts);
+    expect(yaml).toContain('HABBLAUD_GEMINI_DIRS: "/gemini/.gemini,/gemini/antigravity_example-account-a"');
+    expect(yaml).toContain('target: "/gemini/.gemini/antigravity/brain"');
+    expect(yaml).toContain('target: "/gemini/antigravity_example-account-a/antigravity-acp/brain"');
+    expect(yaml).toContain('read_only: true');
+    expect(geminiDisabled({ HABBLAUD_GEMINI: '0' })).toBe(true);
+    expect(geminiDisabled({}, 'HABBLAUD_GEMINI=0\n')).toBe(true);
+    expect(geminiDisabled({ HABBLAUD_GEMINI: '1' }, 'HABBLAUD_GEMINI=0\n')).toBe(false);
+    expect(geminiDisabled({})).toBe(false);
   });
 });
 

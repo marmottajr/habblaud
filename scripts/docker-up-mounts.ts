@@ -18,6 +18,9 @@ const CONTAINER_ROOT = '/claude';
 const MOUNTED_SUBDIRS = ['projects', 'sessions'] as const;
 /** Raiz das montagens do Codex dentro do container: /codex/<conta>/{sessions,archived_sessions,thread-writer-locks,session_index.jsonl}. */
 const CODEX_CONTAINER_ROOT = '/codex';
+const GEMINI_CONTAINER_ROOT = '/gemini';
+export const GEMINI_MOUNTED_SUBDIRS = ['tmp', 'antigravity/brain', 'antigravity/presence', 'antigravity-acp/brain', 'antigravity-acp/presence', 'antigravity-cli/brain', 'antigravity-cli/presence', 'antigravity-ide/brain', 'antigravity-ide/presence'] as const;
+const GEMINI_DIRECT_SUBDIRS = ['brain', 'presence'] as const;
 /**
  * Somente estas subpastas de cada pasta do Codex entram no container (as conversas e os locks das sessões abertas).
  * auth.json, config.toml, shell_snapshots/, history.jsonl, logs e os SQLite ficam no host.
@@ -87,7 +90,7 @@ type CachedUsage = { fetchedAtMs: unknown; utilization: Partial<Record<(typeof U
 export interface AccountPayload {
   id: string;
   /** Só nas contas do Codex (ausente = Claude Code). */
-  provider?: 'codex';
+  provider?: 'codex' | 'gemini';
   configDir: string;
   mountDir: string;
   short: string;
@@ -180,6 +183,30 @@ export function codexAccountsPayload(mounts: AccountMount[]): AccountPayload[] {
   });
 }
 
+/** Apenas diretórios de sessões e presença; nunca configurações ou credenciais. */
+export function planGeminiMounts(dirs: string[], accounts: DetectedAccount[], resolveDir: (p: string) => string | undefined = realDir): AccountMount[] {
+  const out: AccountMount[] = [];
+  dirs.forEach((hostDir, i) => {
+    const account = accounts[i];
+    const mountDir = posix.join(GEMINI_CONTAINER_ROOT, account.id);
+    const binds: BindMount[] = [];
+    for (const sub of GEMINI_MOUNTED_SUBDIRS) {
+      const source = resolveDir(join(hostDir, ...sub.split('/')));
+      if (source) binds.push({ source, target: posix.join(mountDir, sub) });
+    }
+    if (!binds.length) for (const sub of GEMINI_DIRECT_SUBDIRS) {
+      const source = resolveDir(join(hostDir, sub));
+      if (source) binds.push({ source, target: posix.join(mountDir, sub) });
+    }
+    if (binds.length) out.push({ account, hostDir, mountDir, binds });
+  });
+  return out;
+}
+
+export function geminiAccountsPayload(mounts: AccountMount[]): AccountPayload[] {
+  return mounts.map(({ account: a, hostDir, mountDir }) => ({ id: a.id, provider: 'gemini', configDir: hostDir, mountDir, short: a.short, name: a.name, color: a.color, ...(a.plan ? { plan: a.plan } : {}) }));
+}
+
 /**
  * Do cache de uso do Claude Code (`cachedUsageUtilization`) só seguem a data da coleta e, de
  * cada janela exibida, o percentual e o horário de reinício. Identificadores da conta, gastos e
@@ -258,12 +285,16 @@ export function renderOverride(
   extraPorts: string[] = [],
   hookKey?: string,
   hookKeyGid?: number,
+  gemini: AccountMount[] = [],
+  extraEnv: Record<string, string> = {},
 ): string {
   const env: Array<[string, string]> = [
     ['HABBLAUD_CLAUDE_DIRS', mounts.map((m) => m.mountDir).join(',')],
-    ['HABBLAUD_ACCOUNTS', JSON.stringify([...accountsPayload(mounts), ...codexAccountsPayload(codex)])],
+    ['HABBLAUD_ACCOUNTS', JSON.stringify([...accountsPayload(mounts), ...codexAccountsPayload(codex), ...geminiAccountsPayload(gemini)])],
   ];
   if (codex.length) env.push(['HABBLAUD_CODEX_DIRS', codex.map((m) => m.mountDir).join(',')]);
+  if (gemini.length) env.push(['HABBLAUD_GEMINI_DIRS', gemini.map((m) => m.mountDir).join(',')]);
+  for (const [k, v] of Object.entries(extraEnv)) if (v) env.push([k, v]);
   if (hookKey) env.push(['HABBLAUD_CODEX_HOOK_KEY', CONTAINER_HOOK_KEY]);
   if (usageDir) env.push(['HABBLAUD_USAGE_DIR', CONTAINER_USAGE_DIR]);
   if (timeZone) env.push(['TZ', timeZone]);
@@ -284,7 +315,7 @@ export function renderOverride(
   if (hookKey && hookKeyGid !== undefined) lines.push('    group_add:', `      - ${yamlString(String(hookKeyGid))}`);
   // O Compose junta estas portas às do docker-compose.yml.
   if (extraPorts.length) lines.push('    ports:', ...extraPorts.map((p) => `      - ${yamlString(p)}`));
-  const binds = [...mounts, ...codex].flatMap((m) => m.binds);
+  const binds = [...mounts, ...codex, ...gemini].flatMap((m) => m.binds);
   if (hookKey) binds.push({ source: hookKey, target: CONTAINER_HOOK_KEY });
   if (usageDir) binds.push({ source: usageDir, target: CONTAINER_USAGE_DIR });
   // Acesso remoto: SÓ a pasta do certificado do servidor (a chave da CA fica no host).

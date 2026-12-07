@@ -44,6 +44,8 @@ services:
       # 0 desliga as sessões do Codex no escritório. Vale também só no .env: o docker:up lê o mesmo valor (o do
       # ambiente vence, como aqui) e aí não monta nada do Codex.
       HABBLAUD_CODEX: ${HABBLAUD_CODEX:-}
+      # 0 desliga as sessões do Gemini CLI e do Antigravity no escritório.
+      HABBLAUD_GEMINI: ${HABBLAUD_GEMINI:-}
       # 1 liga o Novo agente pelo escritório (no Docker, quem começa a sessão é o auxiliar do host, npm run
       # codex:bridge; o terminal interativo em si não roda no container).
       HABBLAUD_PTY: ${HABBLAUD_PTY:-}

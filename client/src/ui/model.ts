@@ -324,8 +324,9 @@ export interface RoomGroup {
 
 function accountText(account: AccountInfo | undefined): string {
   if (!account) return '';
-  // A ferramenta entra na busca: "codex" acha os agentes do Codex.
-  return [account.short, account.name, account.email ?? '', account.id, account.provider === 'codex' ? 'Codex' : ''].join(' ');
+  // A ferramenta entra na busca: "codex" ou "gemini" acham os agentes delas.
+  const tool = account.provider === 'codex' ? 'Codex' : account.provider === 'gemini' ? 'Gemini Antigravity' : '';
+  return [account.short, account.name, account.email ?? '', account.id, tool].join(' ');
 }
 
 /** Verdadeiro se o agente bate com a busca textual (sem acentos, sem diferenciar maiúsculas). */
