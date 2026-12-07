@@ -4005,4 +4005,6 @@ export const ES: Readonly<Record<string, string>> = {
   "atualizado": "actualizado",
   "Abra o Claude Code{0}, o Codex, o Gemini ou o Grok Build em qualquer projeto e veja seu agente chegar.": "Abre Claude Code{0}, Codex, Gemini o Grok Build en cualquier proyecto y verás llegar a tu agente.",
   "Abra o Claude Code{0}, o Gemini ou o Grok Build em qualquer projeto e veja seu agente chegar.": "Abre Claude Code{0}, Gemini o Grok Build en cualquier proyecto y verás llegar a tu agente.",
+
+  "Gemini {0} ({1}): monta {2} de {3}, somente leitura.": "Gemini {0} ({1}): monta {2} desde {3}, solo lectura.",
 };

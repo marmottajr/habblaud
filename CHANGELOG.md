@@ -12,6 +12,7 @@ do meio (0.**3**.0).
 
 ### Adicionado
 
+- **Gemini e Antigravity no Docker.** Montagem das pastas de sessão em modo somente leitura e compartilhamento da chave local de autenticação dos hooks.
 - **Contas Antigravity do T3 Code.** Descoberta das instâncias ativas e sessões recentes pelo SQLite local em modo somente leitura, sem acessar credenciais.
 - **Gemini CLI no escritório.** Sessões e histórico locais aparecem nas salas dos projetos, apenas pela leitura dos arquivos de conversa. A integração não altera configurações da conta.
 - **Eventos ao vivo do Gemini CLI.** Hooks opcionais atualizam o status do agente pelo endpoint local, com prova da chave do hook e backup do `settings.json` na instalação.
