@@ -1560,6 +1560,12 @@ esquecidos três dias depois de o agente sair.
 
 ---
 
+## Gemini CLI
+
+As sessões do Gemini CLI entram no escritório com selo **GEMINI** e histórico recente. O Habblaud lê arquivos `tmp/*/chats/session-*.jsonl` e os legados `session-*.json`, além de `.project_root` ou `projects.json` para identificar o projeto. Não altera as configurações do Gemini nem instala hooks. Use `GEMINI_CLI_HOME` ou `HABBLAUD_GEMINI_DIRS` para pastas de contas próprias e `HABBLAUD_GEMINI=0` para desligar a fonte. Esta primeira etapa funciona no modo Node; o suporte a Docker virá separadamente.
+
+---
+
 <p align="center">
   Feito com ☕ e muitos agentes do <a href="https://code.claude.com">Claude Code</a>.
 </p>

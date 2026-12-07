@@ -3959,4 +3959,18 @@ export const ES: Readonly<Record<string, string>> = {
   "Chave do hook do Codex com modo 0640: o usuário do container (uid {0}) é outro e a lê pelo grupo {1}.": "Clave del hook de Codex con modo 0640: el usuario del contenedor (uid {0}) es otro y la lee por el grupo {1}.",
   "  Codex {0} ({1}): {2}{3}": "  Codex {0} ({1}): {2}{3}",
 
+  "O Gemini CLI ainda não recebe mensagens pelo escritório: responda na janela dele": "Gemini CLI todavía no recibe mensajes desde la oficina: responde en su ventana",
+  "ao Gemini{0}": "a Gemini{0}",
+  "Abra o Claude Code{0}, o Codex ou o Gemini em qualquer projeto e veja seu agente chegar.": "Abre Claude Code{0}, Codex o Gemini en cualquier proyecto y mira llegar a tu agente.",
+  "Abra o Claude Code{0} ou o Gemini em qualquer projeto e veja seu agente chegar.": "Abre Claude Code{0} o Gemini en cualquier proyecto y mira llegar a tu agente.",
+  "{0} · responda no Gemini": "{0} · responde en Gemini",
+  "O Gemini CLI não grava cota local de uso do plano.": "Gemini CLI no guarda cuota local de uso del plan.",
+  "Agente do Gemini (Google)": "Agente de Gemini (Google)",
+  "Conversando com subagente": "Conversando con subagente",
+  "Usando o navegador": "Usando el navegador",
+  "aprovar uma ferramenta": "aprobar una herramienta",
+  "erro no Gemini CLI": "error en Gemini CLI",
+  "Agente principal (Gemini)": "Agente principal (Gemini)",
+  "Abra o Claude Code{0}, o Codex, o Gemini ou o Grok Build em qualquer projeto e veja seu agente chegar.": "Abre Claude Code{0}, Codex, Gemini o Grok Build en cualquier proyecto y verás llegar a tu agente.",
+  "Abra o Claude Code{0}, o Gemini ou o Grok Build em qualquer projeto e veja seu agente chegar.": "Abre Claude Code{0}, Gemini o Grok Build en cualquier proyecto y verás llegar a tu agente.",
 };
