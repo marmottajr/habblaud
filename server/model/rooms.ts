@@ -43,6 +43,18 @@ function segments(path: string): string[] {
   return path.split(/[\\/]+/).filter(Boolean);
 }
 
+/** Último segmento do caminho (nome da pasta do projeto), ou undefined para raiz/drive puro (`/` ou `C:`). */
+export function projectBaseName(path: string): string | undefined {
+  const segs = segments(path);
+  if (!segs.length || (segs.length === 1 && /^[a-z]:$/i.test(segs[0]))) return undefined;
+  return segs[segs.length - 1];
+}
+
+/** Chave normalizada (sem diferenciar maiúsculas) do nome da pasta do projeto, para agrupar pastas do mesmo projeto. */
+export function projectNameKey(path: string): string | undefined {
+  return projectBaseName(path)?.normalize('NFC').toLowerCase();
+}
+
 /**
  * Nome de cada sala: o basename do caminho; salas com o mesmo basename ganham o(s) diretório(s)
  * pai até ficarem distintas (ex.: "applications/app" e "outro/app").

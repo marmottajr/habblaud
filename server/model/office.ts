@@ -33,7 +33,7 @@ import { nameFromType, uniqueName } from '../../shared/names';
 import { applyPermission } from '../permissions/registry';
 import type { NameStore, StoredCharacter } from './names';
 import { ROOM_NAME_MAX } from './room-aliases';
-import { normalizeCwd, roomDisplayNames, SlotAllocator } from './rooms';
+import { normalizeCwd, projectBaseName, projectNameKey, roomDisplayNames, SlotAllocator } from './rooms';
 import { tr } from '../../shared/i18n';
 import type { WorldMeta } from '../../shared/world/api';
 
@@ -61,6 +61,8 @@ export interface OfficeDeps {
   roomAlias?: (path: string) => string | undefined;
   /** Nomeia a sala com o título da sessão do agente principal quando não há apelido (HABBLAUD_ROOM_TITLES). */
   roomTitles?: boolean;
+  /** Agrupa na mesma sala pastas diferentes cujo projeto tenha o mesmo nome final (HABBLAUD_GROUP_ROOMS). */
+  groupRoomsByName?: boolean;
   version: string;
   /** Build do cliente servido (ver OfficeSnapshot.meta.build); ausente no modo dev e nos testes. */
   build?: () => string | undefined;
@@ -138,6 +140,7 @@ export interface SubInput {
 interface AgentRecord {
   info: AgentInfo;
   history: Activity[];
+  cwd?: string;
   removeAt?: number;
   /** Início do turno atual (para "Concluiu em X"). */
   turnStart?: number;
@@ -212,7 +215,7 @@ const byStart = (a: ShellJob, b: ShellJob) => a.startedAt - b.startedAt || a.id.
 
 export class Office {
   private agents = new Map<string, AgentRecord>();
-  private rooms = new Map<string, { path: string; createdAt: number }>();
+  private rooms = new Map<string, { path: string; createdAt: number; preferredName?: string; paths?: Set<string> }>();
   private slots = new SlotAllocator(SLOT_COOLDOWN_MS);
   private roomNames = new Map<string, string>();
   private feed: FeedItem[] = [];
@@ -308,6 +311,11 @@ export class Office {
     return this.rooms.get(roomId)?.path;
   }
 
+  /** Pasta normalizada da sessão do agente (útil quando duas pastas do mesmo projeto dividem a mesma sala). */
+  agentCwd(id: string): string | undefined {
+    return this.agents.get(id)?.cwd;
+  }
+
   roomName(roomId: string): string {
     return this.roomNames.get(roomId) ?? roomId.split('/').filter(Boolean).pop() ?? roomId;
   }
@@ -338,7 +346,8 @@ export class Office {
       this.setStatus(p.id, p.status, p.waitingFor);
       return;
     }
-    const roomId = normalizeCwd(p.cwd);
+    const normCwd = normalizeCwd(p.cwd);
+    const roomId = this.resolveRoomId(normCwd);
     this.ensureRoom(roomId, now);
     const chosen = this.roomCharacter(roomId, p.id, p.sessionId);
     // A mesma sessão retomada noutro processo (ex.: "Assumir aqui") mantém o nome, mesmo com o processo antigo
@@ -374,7 +383,7 @@ export class Office {
       this.deps.names.setAppearance(p.sessionId, { seed: info.seed });
     }
     if (p.status === 'waiting') info.waitingFor = p.waitingFor ?? tr('responder no terminal');
-    const rec: AgentRecord = { info, history: [] };
+    const rec: AgentRecord = { info, history: [], cwd: normCwd };
     if (p.status === 'working') rec.turnStart = now;
     this.agents.set(p.id, rec);
     const acc = this.deps.accountName(p.account);
@@ -389,7 +398,9 @@ export class Office {
   moveMain(id: string, cwd: string): void {
     const rec = this.agents.get(id);
     if (!rec || rec.info.kind !== 'main') return;
-    const roomId = normalizeCwd(cwd);
+    const normCwd = normalizeCwd(cwd);
+    rec.cwd = normCwd;
+    const roomId = this.resolveRoomId(normCwd);
     const from = rec.info.roomId;
     if (roomId === from) return;
     const now = this.now();
@@ -1133,9 +1144,39 @@ export class Office {
     this.recomputeRoomNames();
   }
 
+  private roomAliasOf(room: { path: string; paths?: Set<string> }): string | undefined {
+    const direct = this.deps.roomAlias?.(room.path);
+    if (direct) return direct;
+    for (const alt of room.paths ?? []) {
+      const alias = this.deps.roomAlias?.(alt);
+      if (alias) return alias;
+    }
+    return undefined;
+  }
+
+  private resolveRoomId(norm: string): string {
+    if (this.rooms.has(norm) || !this.deps.groupRoomsByName) return norm;
+    const key = projectNameKey(norm);
+    if (!key) return norm;
+    const normAlias = this.deps.roomAlias?.(norm);
+    for (const [id, r] of this.rooms) {
+      if (projectNameKey(r.path) !== key) continue;
+      const roomAlias = this.roomAliasOf(r);
+      if (normAlias && roomAlias && normAlias !== roomAlias) continue;
+      (r.paths ??= new Set([r.path])).add(norm);
+      const incomingBase = projectBaseName(norm);
+      const curBase = r.preferredName ?? projectBaseName(r.path) ?? '';
+      const promoteCase = Boolean(incomingBase && /\p{Lu}/u.test(incomingBase) && !/\p{Lu}/u.test(curBase));
+      if (promoteCase) r.preferredName = incomingBase;
+      if (promoteCase || (normAlias && !roomAlias)) this.recomputeRoomNames();
+      return id;
+    }
+    return norm;
+  }
+
   private ensureRoom(roomId: string, now: number): void {
     if (this.rooms.has(roomId)) return;
-    this.rooms.set(roomId, { path: roomId, createdAt: now });
+    this.rooms.set(roomId, { path: roomId, createdAt: now, paths: new Set([roomId]) });
     this.recomputeRoomNames();
     this.notice('room', roomId, 'info', tr('🏗️ Nova sala: {0}', [this.roomName(roomId)]), roomId);
   }
@@ -1145,7 +1186,9 @@ export class Office {
     for (const r of this.demoSnap?.rooms ?? []) paths.set(r.id, r.path);
     this.roomNames = roomDisplayNames(paths);
     for (const [id, path] of paths) {
-      const alias = this.deps.roomAlias?.(path) ?? (this.deps.roomTitles ? this.sessionRoomTitle(id) : undefined);
+      const room = this.rooms.get(id);
+      if (room?.preferredName) this.roomNames.set(id, room.preferredName);
+      const alias = (room ? this.roomAliasOf(room) : this.deps.roomAlias?.(path)) ?? (this.deps.roomTitles ? this.sessionRoomTitle(id) : undefined);
       if (alias) this.roomNames.set(id, alias);
     }
   }

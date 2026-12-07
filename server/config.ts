@@ -45,6 +45,8 @@ export interface ServerConfig {
   timeline: boolean;
   /** Nomeia cada sala com o título da sessão do agente principal, em vez do nome da pasta; HABBLAUD_ROOM_TITLES=1 liga. */
   roomTitles: boolean;
+  /** Agrupa na mesma sala pastas diferentes cujo projeto tenha o mesmo nome final; HABBLAUD_GROUP_ROOMS=1 liga. */
+  groupRoomsByName: boolean;
   /** Raiz do projeto (onde fica o package.json); serve dist/client a partir daqui. */
   rootDir: string;
   version: string;
@@ -326,6 +328,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: string[] 
     messages: messagesOffReason(env, host, inDocker) === undefined,
     timeline: !env.HABBLAUD_TIMELINE?.trim() || isTruthy(env.HABBLAUD_TIMELINE),
     roomTitles: isTruthy(env.HABBLAUD_ROOM_TITLES),
+    groupRoomsByName: isTruthy(env.HABBLAUD_GROUP_ROOMS),
     rootDir,
     version: pkg.version,
     repo: pkg.repo,

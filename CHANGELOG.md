@@ -10,6 +10,14 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Agrupar pastas do mesmo projeto numa sala só (opcional).** Com `HABBLAUD_GROUP_ROOMS=1`, clones ou pastas
+  diferentes com o mesmo nome final (como `~/habblaud` e `/srv/Habblaud`) dividem a mesma sala no escritório em vez de
+  abrir salas desambiguadas pelo caminho pai, preferindo a grafia com maiúsculas e preservando a pasta real de cada
+  agente para o `@` de arquivos e a retomada do terminal. Pastas renomeadas com apelidos diferentes continuam
+  separadas, e o nome dado em Renomear continua valendo. Desligado por padrão.
+
 ## [1.0.7] - 2026-12-07
 
 ### Corrigido

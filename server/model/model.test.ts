@@ -336,6 +336,43 @@ describe('Office', () => {
     expect(on.office.roomName('/p/loja')).toBe('Minha loja');
   });
 
+  it('com groupRoomsByName, agrupa pastas diferentes do mesmo projeto numa sala só, prefere maiúsculas e guarda o cwd real de cada agente', () => {
+    const { office, now } = makeOffice(undefined, { groupRoomsByName: true });
+    office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: String.raw`C:\Users\alice\habblaud`, role: 'x', startedAt: now(), status: 'working' });
+    office.addMain({ id: 'codex:1', provider: 'codex', account: '.codex', sessionId: 's2', cwd: String.raw`C:\www\Habblaud`, role: 'x', startedAt: now(), status: 'idle' });
+    const snap = office.commit().snapshot;
+    expect(snap.rooms).toHaveLength(1);
+    expect(snap.rooms[0].name).toBe('Habblaud');
+    expect(snap.agents.map((a) => a.roomId)).toEqual([snap.rooms[0].id, snap.rooms[0].id]);
+    expect(office.agentCwd('acc:1')).toBe(String.raw`C:\Users\alice\habblaud`);
+    expect(office.agentCwd('codex:1')).toBe(String.raw`C:\www\Habblaud`);
+
+    office.moveMain('acc:1', '/srv/habblaud');
+    expect(office.agentCwd('acc:1')).toBe('/srv/habblaud');
+    expect(office.get('acc:1')!.roomId).toBe(snap.rooms[0].id);
+  });
+
+  it('com groupRoomsByName, respeita apelidos de Renomear e mantém separadas pastas com apelidos diferentes', () => {
+    const oneAlias = makeOffice(undefined, {
+      groupRoomsByName: true,
+      roomAlias: (p) => (p === '/srv/Habblaud' ? 'Escritório Central' : undefined),
+    });
+    oneAlias.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/home/alice/habblaud', role: 'x', startedAt: oneAlias.now(), status: 'working' });
+    oneAlias.office.addMain({ id: 'acc:2', account: 'acc', sessionId: 's2', cwd: '/srv/Habblaud', role: 'x', startedAt: oneAlias.now(), status: 'idle' });
+    const merged = oneAlias.office.commit().snapshot;
+    expect(merged.rooms).toHaveLength(1);
+    expect(merged.rooms[0].name).toBe('Escritório Central');
+
+    const distinctAliases = makeOffice(undefined, {
+      groupRoomsByName: true,
+      roomAlias: (p) => (p === '/empresa/app' ? 'App Empresa' : p === '/pessoal/app' ? 'App Pessoal' : undefined),
+    });
+    distinctAliases.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/empresa/app', role: 'x', startedAt: distinctAliases.now(), status: 'working' });
+    distinctAliases.office.addMain({ id: 'acc:2', account: 'acc', sessionId: 's2', cwd: '/pessoal/app', role: 'x', startedAt: distinctAliases.now(), status: 'idle' });
+    const separate = distinctAliases.office.commit().snapshot;
+    expect(separate.rooms.map((r) => r.name)).toEqual(['App Empresa', 'App Pessoal']);
+  });
+
   it('avisos com dedupe de 10 s e feed em lote', () => {
     const { office, advance, now } = makeOffice();
     office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/loja/', role: 'Agente principal', startedAt: now(), status: 'working' });
