@@ -901,6 +901,28 @@ describe('fonte do Codex: eventos de hook', () => {
     expect(ctx.agent(`.codex:${C}`)?.status).toBe('done');
   });
 
+  it('atualiza o papel do subagente quando o rollout chega depois do hook', () => {
+    const ctx = setup();
+    ctx.source.boot();
+    ctx.hook(ev('SessionStart'));
+    expect(ctx.hook(ev('SubagentStart', { agent_id: C }))).toBe(true);
+
+    const id = `.codex:${C}`;
+    const initial = ctx.agent(id);
+    expect(initial).toMatchObject({ parentId: KEY, role: 'Subagente (Codex)' });
+
+    const now = ctx.now();
+    ctx.home.rollout(C, [
+      R.meta(C, { at: now, sessionId: T, source: SOURCES.sub(T, 'revisor') }),
+      R.taskStarted('child-turn', now),
+    ]);
+    ctx.advance(3_100);
+    ctx.poll();
+
+    expect(ctx.agent(id)).toMatchObject({ parentId: KEY, name: initial?.name, role: 'Revisor' });
+    expect(ctx.agent()?.role).toBe('Agente principal (Codex)');
+  });
+
   it('evento desconhecido, sessão inválida ou sem conta que case: false', () => {
     const ctx = setup({ names: ['.codex', '.codex-trabalho'] });
     ctx.source.boot();

@@ -10,6 +10,10 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- Subagentes do Codex mostram o papel personalizado assim que o Habblaud lê o registro da sessão, mesmo quando o hook chega antes.
+
 ## [1.0.6] - 2026-12-05
 
 ### Adicionado

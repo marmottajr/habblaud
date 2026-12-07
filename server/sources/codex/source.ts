@@ -736,6 +736,8 @@ export class CodexSource implements AgentSource, CodexLive {
     // Como no histórico: o nome dado à thread (/rename) vale mais que a 1ª instrução. Só o principal tem título no Office.
     const title = (t.kind === 'main' ? this.threadNames.nameOf(t.acc.dir, t.threadId) : undefined) ?? s.title;
     if (title) summary.title = title;
+    const agentRole = t.meta?.agentRole?.trim();
+    if (t.kind === 'sub' && agentRole) summary.subagentRole = roleOf(agentRole);
     if (s.model) summary.model = s.model;
     const branch = s.gitBranch ?? t.meta?.gitBranch;
     if (branch) summary.gitBranch = branch;
