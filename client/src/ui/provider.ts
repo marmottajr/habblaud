@@ -31,9 +31,9 @@ export function looksLikeCodexId(id: string): boolean {
   return /(?:^|[:/\\])\.?codex(?:[-_.~]|$)/i.test(id);
 }
 
-/** O id de conta tem cara de pasta do Gemini CLI (".gemini", ".gemini-work")? */
+/** O id de conta tem cara de pasta do Gemini ou do Antigravity? */
 export function looksLikeGeminiId(id: string): boolean {
-  return /(?:^|[:/\\])\.?gemini(?:[-_.~]|$)/i.test(id);
+  return /(?:^|[:/\\])\.?(?:gemini|antigravity)(?:[-_.~]|$)/i.test(id);
 }
 
 /** Ferramenta da conta: a do snapshot; sem ela, a dica de quem chamou ou o jeito do id. */
@@ -54,7 +54,7 @@ export function fallbackShort(id: string, provider: Provider = accountProvider(u
   const rest = id
     .replace(/^.*:/, '')
     .replace(/~\d+$/, '')
-    .replace(/^\.?(?:claude|codex|gemini)(?=[-_.]|$)[-_.]?/i, '');
+    .replace(/^\.?(?:claude|codex|gemini|antigravity)(?=[-_.]|$)[-_.]?/i, '');
   const letter = /[\p{L}\p{N}]/u.exec(rest)?.[0];
   if (letter) return letter.toUpperCase();
   return provider === 'codex' ? 'X' : provider === 'gemini' ? 'G' : '?';
@@ -63,7 +63,7 @@ export function fallbackShort(id: string, provider: Provider = accountProvider(u
 /** O selo ("Codex" / "Gemini") ao lado do nome da conta (não repete quando o nome já diz a ferramenta). */
 export function showsProviderTag(provider: Provider, accountName = ''): boolean {
   if (provider === 'codex') return !/codex/i.test(accountName);
-  if (provider === 'gemini') return !/gemini/i.test(accountName);
+  if (provider === 'gemini') return !/gemini|antigravity/i.test(accountName);
   return false;
 }
 

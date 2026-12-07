@@ -325,7 +325,7 @@ export interface RoomGroup {
 function accountText(account: AccountInfo | undefined): string {
   if (!account) return '';
   // A ferramenta entra na busca: "codex" ou "gemini" acham os agentes delas.
-  const tool = account.provider === 'codex' ? 'Codex' : account.provider === 'gemini' ? 'Gemini CLI' : '';
+  const tool = account.provider === 'codex' ? 'Codex' : account.provider === 'gemini' ? 'Gemini Antigravity' : '';
   return [account.short, account.name, account.email ?? '', account.id, tool].join(' ');
 }
 

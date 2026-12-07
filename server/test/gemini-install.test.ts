@@ -2,51 +2,168 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
-import { CLI_EVENTS, HOOK_SCRIPT, planCliInstall, planCliUninstall, run } from '../../scripts/gemini-install';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  ANTIGRAVITY_HOOK_KEY,
+  CLI_EVENTS,
+  HOOK_SCRIPT,
+  antigravityInstallState,
+  cliInstallState,
+  planAntigravityInstall,
+  planAntigravityUninstall,
+  planCliInstall,
+  planCliUninstall,
+  run,
+} from '../../scripts/gemini-install';
 
 const dirs: string[] = [];
-function tempDir(): string { const dir = mkdtempSync(join(tmpdir(), 'habblaud-gemini-inst-')); dirs.push(dir); return dir; }
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+function tempDir(): string {
+  const d = mkdtempSync(join(tmpdir(), 'habblaud-gemini-inst-'));
+  dirs.push(d);
+  return d;
+}
 
-it('adds Gemini CLI handlers without removing third-party hooks and uninstalls only its own', () => {
-  const command = 'node "/app/mod/habblaud-gemini/hook.mjs"';
-  const initial = { theme: 'dark', hooks: { BeforeTool: [{ matcher: 'write_file', hooks: [{ type: 'command', command: './lint.sh' }] }] } };
-  const plan = planCliInstall(initial, command);
-  expect(plan.action).toBe('install');
-  if (plan.action !== 'install') return;
-  expect((plan.file.hooks as typeof initial.hooks).BeforeTool[0]).toEqual(initial.hooks.BeforeTool[0]);
-  for (const event of CLI_EVENTS) expect((plan.file.hooks as Record<string, unknown[]>)[event]?.length).toBeGreaterThan(0);
-  expect(planCliInstall(plan.file, command).action).toBe('none');
-  const undo = planCliUninstall(plan.file);
-  expect(undo.action).toBe('uninstall');
-  if (undo.action === 'uninstall') expect(undo.file).toEqual(initial);
+afterEach(() => {
+  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
-it('installs, backs up, reports and uninstalls Gemini CLI hooks on a synthetic account', async () => {
-  const home = tempDir();
-  const geminiDir = join(home, '.gemini');
-  mkdirSync(geminiDir);
-  const settings = join(geminiDir, 'settings.json');
-  writeFileSync(settings, JSON.stringify({ model: 'gemini-2.5-pro' }));
-  const context = {
-    env: { HABBLAUD_GEMINI_DIRS: geminiDir }, home, hookPath: HOOK_SCRIPT,
-    now: new Date('2026-12-04T12:00:00Z'), out: () => {}, health: async () => ({ geminiEvents: true }),
-  };
-  expect(await run({ command: 'install', dryRun: false, port: 4747 }, context)).toBe(0);
-  expect(readdirSync(geminiDir).some((name) => name.startsWith('settings.json.habblaud-backup-'))).toBe(true);
-  expect(existsSync(join(home, '.habblaud', 'gemini-hook.json'))).toBe(true);
-  expect(await run({ command: 'status', dryRun: false, port: 4747 }, context)).toBe(0);
-  expect(await run({ command: 'uninstall', dryRun: false, port: 4747 }, context)).toBe(0);
-  expect(JSON.parse(readFileSync(settings, 'utf8'))).toEqual({ model: 'gemini-2.5-pro' });
-});
+describe('gemini-install.ts (funções puras)', () => {
+  const cmd = 'node "/app/mod/habblaud-gemini/hook.mjs"';
 
-it('hook exits with JSON output when Habblaud is offline', () => {
-  const home = tempDir();
-  const result = spawnSync(process.execPath, [HOOK_SCRIPT], {
-    input: JSON.stringify({ hook_event_name: 'BeforeTool', session_id: 'session-1', cwd: '/tmp/example' }),
-    encoding: 'utf8', env: { ...process.env, HOME: home, HABBLAUD_PORT: '1' }, timeout: 5_000,
+  it('planCliInstall acrescenta sem apagar hooks de terceiros e planCliUninstall remove só o Habblaud', () => {
+    const initial = {
+      theme: 'dark',
+      hooks: {
+        BeforeTool: [{ matcher: 'write_file', hooks: [{ name: 'meu-linter', type: 'command', command: './lint.sh' }] }],
+        CustomEvent: [{ hooks: [{ name: 'outro', type: 'command', command: './outro.sh' }] }],
+      },
+    };
+    const inst = planCliInstall(initial, cmd);
+    expect(inst.action).toBe('install');
+    if (inst.action !== 'install') return;
+
+    // Preserva outras configurações e hooks alheios
+    expect(inst.file.theme).toBe('dark');
+    const hooks = inst.file.hooks as Record<string, Array<{ hooks: Array<{ command: string }> }>>;
+    expect(hooks.CustomEvent).toEqual(initial.hooks.CustomEvent);
+    expect(hooks.BeforeTool).toHaveLength(2);
+    expect(hooks.BeforeTool[0].hooks[0].command).toBe('./lint.sh');
+    for (const ev of CLI_EVENTS) expect(hooks[ev]?.length).toBeGreaterThan(0);
+
+    // Idempotente
+    expect(planCliInstall(inst.file, cmd).action).toBe('none');
+    expect(cliInstallState(inst.file, cmd).ok).toHaveLength(CLI_EVENTS.length);
+
+    // Uninstall remove só o Habblaud
+    const un = planCliUninstall(inst.file);
+    expect(un.action).toBe('uninstall');
+    if (un.action !== 'uninstall') return;
+    expect(un.file).toEqual(initial);
   });
-  expect(result.status).toBe(0);
-  expect(result.stdout.trim()).toBe('{}');
+
+  it('planAntigravityInstall e planAntigravityUninstall preservam hooks de terceiros em config/hooks.json', () => {
+    const initial = {
+      'lint-checker': { PostToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: './lint.sh' }] }] },
+    };
+    const inst = planAntigravityInstall(initial, cmd);
+    expect(inst.action).toBe('install');
+    if (inst.action !== 'install') return;
+    expect(inst.file['lint-checker']).toEqual(initial['lint-checker']);
+    expect(inst.file[ANTIGRAVITY_HOOK_KEY]).toBeDefined();
+    // Não mexe em PreToolUse (não interfere em permissões)
+    expect((inst.file[ANTIGRAVITY_HOOK_KEY] as Record<string, unknown>).PreToolUse).toBeUndefined();
+    expect(antigravityInstallState(inst.file, cmd)).toBe('ok');
+    expect(planAntigravityInstall(inst.file, cmd).action).toBe('none');
+
+    const un = planAntigravityUninstall(inst.file);
+    expect(un.action).toBe('uninstall');
+    if (un.action !== 'uninstall') return;
+    expect(un.file).toEqual(initial);
+  });
+});
+
+describe('gemini-install.ts (arquivos, HOME falso) e hook.mjs real', () => {
+  it('cria config/hooks.json quando existe antigravity/ sem config/', async () => {
+    const home = tempDir();
+    const geminiDir = join(home, '.gemini');
+    mkdirSync(join(geminiDir, 'antigravity'), { recursive: true });
+    writeFileSync(join(geminiDir, 'settings.json'), '{}', 'utf8');
+    const lines: string[] = [];
+    const result = await run({ command: 'install', dryRun: false, port: 4747 }, {
+      env: { HABBLAUD_GEMINI_DIRS: geminiDir }, home, now: new Date('2026-12-04T12:00:00Z'), hookPath: HOOK_SCRIPT,
+      out: (line) => lines.push(line), health: async () => ({ geminiEvents: true }),
+    });
+    expect(result, lines.join('\n')).toBe(0);
+    expect(JSON.parse(readFileSync(join(geminiDir, 'config', 'hooks.json'), 'utf8')).habblaud).toBeDefined();
+  });
+  it('install faz backup, preserva settings.json e config/hooks.json, status reporta e uninstall desfaz', async () => {
+    const home = tempDir();
+    const geminiDir = join(home, '.gemini');
+    mkdirSync(join(geminiDir, 'antigravity', 'brain'), { recursive: true });
+    mkdirSync(join(geminiDir, 'config'), { recursive: true });
+    writeFileSync(join(geminiDir, 'settings.json'), JSON.stringify({ model: 'gemini-2.5-pro' }, null, 2), 'utf8');
+    writeFileSync(join(geminiDir, 'config', 'hooks.json'), JSON.stringify({ outro: { Stop: [] } }, null, 2), 'utf8');
+
+    const lines: string[] = [];
+    const ctx = {
+      env: {},
+      home,
+      now: new Date('2026-12-04T12:00:00Z'),
+      hookPath: HOOK_SCRIPT,
+      out: (l: string) => lines.push(l),
+      health: async () => ({ geminiEvents: true }),
+    };
+
+    expect(await run({ command: 'install', dryRun: false, port: 4747 }, ctx)).toBe(0);
+    // Backups criados
+    expect(readdirSync(geminiDir).some((f) => f.startsWith('settings.json.habblaud-backup-'))).toBe(true);
+    expect(readdirSync(join(geminiDir, 'config')).some((f) => f.startsWith('hooks.json.habblaud-backup-'))).toBe(true);
+    expect(existsSync(join(home, '.habblaud', 'gemini-hook.json'))).toBe(true);
+
+    // Status
+    lines.length = 0;
+    expect(await run({ command: 'status', dryRun: false, port: 4747 }, ctx)).toBe(0);
+    expect(lines.some((l) => l.includes('recebendo os eventos do Gemini'))).toBe(true);
+
+    // Uninstall preserva conteúdo original
+    expect(await run({ command: 'uninstall', dryRun: false, port: 4747 }, ctx)).toBe(0);
+    expect(JSON.parse(readFileSync(join(geminiDir, 'settings.json'), 'utf8'))).toEqual({ model: 'gemini-2.5-pro' });
+    expect(JSON.parse(readFileSync(join(geminiDir, 'config', 'hooks.json'), 'utf8'))).toEqual({ outro: { Stop: [] } });
+  });
+
+  it('hook Gemini CLI BeforeTool imprime "{}" e sai com 0 quando Habblaud está fora do ar', () => {
+    const home = tempDir();
+    const payload = JSON.stringify({
+      hook_event_name: 'BeforeTool',
+      session_id: 'test-session-1',
+      cwd: '/tmp/proj',
+      tool_name: 'read_file',
+    });
+    const res = spawnSync(process.execPath, [HOOK_SCRIPT], {
+      input: payload,
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, HABBLAUD_PORT: '1' },
+      timeout: 5_000,
+    });
+    expect(res.status).toBe(0);
+    expect(res.stdout.trim()).toBe('{}');
+  });
+
+  it.each(['PreInvocation', 'Stop'])('hook Antigravity %s imprime "{}" e sai com 0 quando Habblaud está fora do ar', (hookEventName) => {
+    const home = tempDir();
+    const payload = JSON.stringify({
+      hookEventName,
+      conversationId: '11111111-2222-3333-4444-555555555555',
+      cwd: '/tmp/proj',
+      toolName: 'read_file',
+    });
+    const res = spawnSync(process.execPath, [HOOK_SCRIPT], {
+      input: payload,
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, HABBLAUD_PORT: '1' },
+      timeout: 5_000,
+    });
+    expect(res.status).toBe(0);
+    expect(res.stdout.trim()).toBe('{}');
+  });
 });

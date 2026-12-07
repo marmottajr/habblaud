@@ -1,4 +1,5 @@
-// Instala (ou remove) os hooks do Habblaud no Gemini CLI (~/.gemini/settings.json). Roda no HOST, com tsx:
+// Instala (ou remove) os hooks do Habblaud no Gemini CLI (~/.gemini/settings.json) e no Google Antigravity
+// (~/.gemini/config/hooks.json). Roda no HOST, com tsx:
 //
 //   npm run gemini:install     # acrescenta os hooks do Habblaud (faz backup antes; outros hooks ficam)
 //   npm run gemini:uninstall   # tira só os hooks do Habblaud (os outros ficam intactos)
@@ -10,13 +11,16 @@
 //
 // - No Gemini CLI (<pasta>/settings.json): acrescenta no FIM de cada evento em `hooks.<Evento>` um grupo com o
 //   handler {name: "habblaud", type: "command", command: 'node "<Habblaud>/mod/habblaud-gemini/hook.mjs"', timeout: 5000}.
+// - No Google Antigravity (<pasta>/config/hooks.json, quando existir config/ ou antigravity/): grava a chave nomeada
+//   `"habblaud"` apenas com eventos de observação (SessionStart, PreInvocation, PostToolUse, PostInvocation, Stop),
+//   sem mexer em PreToolUse nem em chaves de outros hooks.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isClaudeDir, isCodexHome } from '../server/accounts/detect';
-import { discoverGeminiDirs } from '../server/sources/gemini/accounts';
+import { ANTIGRAVITY_DIRS, discoverGeminiDirs } from '../server/sources/gemini/accounts';
 import { chooseNode, MIN_NODE_MAJOR, nodeMajor, quoteHookPath } from './codex-install';
 import { readSettings, tildify, writeSettings, type Settings } from './statusline-install';
 import { tr } from '../shared/i18n';
@@ -29,8 +33,13 @@ export const CONFIG_NAME = 'gemini-hook.json';
 
 /** Eventos de observação do Gemini CLI (settings.json). */
 export const CLI_EVENTS = ['SessionStart', 'SessionEnd', 'BeforeAgent', 'AfterAgent', 'BeforeTool', 'AfterTool', 'Notification'] as const;
+/** Eventos de observação do Google Antigravity (config/hooks.json): sem PreToolUse para não interferir em permissões. */
+export const ANTIGRAVITY_EVENTS = ['SessionStart', 'PreInvocation', 'PostToolUse', 'PostInvocation', 'Stop'] as const;
 export const CLI_TIMEOUT_MS = 5_000;
-const USAGE = tr('Uso: npm run gemini:<install|uninstall|status> [-- opções]\n\n  install     acrescenta os hooks do Habblaud em settings.json (Gemini CLI), com backup\n  uninstall   tira só os hooks do Habblaud de cada pasta (os outros hooks ficam)\n  status      mostra se os hooks estão lá e se o Habblaud está respondendo\n\nOpções:\n  --dry-run        mostra o que mudaria, sem gravar nada\n  --conta <id>     só a pasta desta conta (o nome da pasta, ex.: .gemini)\n  --port <n>       porta do Habblaud (padrão: HABBLAUD_PORT ou {0})\n  --node <caminho> o Node {1}+ que roda os hooks\n  -h, --help       mostra esta ajuda\n\nPastas: HABBLAUD_GEMINI_DIRS (lista separada por vírgula) ou GEMINI_CLI_HOME e ~/.gemini*.', [DEFAULT_PORT, MIN_NODE_MAJOR]);
+export const ANTIGRAVITY_TIMEOUT_S = 5;
+export const ANTIGRAVITY_HOOK_KEY = 'habblaud';
+
+const USAGE = tr('Uso: npm run gemini:<install|uninstall|status> [-- opções]\n\n  install     acrescenta os hooks do Habblaud em settings.json (Gemini CLI) e config/hooks.json (Antigravity), com backup\n  uninstall   tira só os hooks do Habblaud de cada pasta (os outros hooks ficam)\n  status      mostra se os hooks estão lá e se o Habblaud está respondendo\n\nOpções:\n  --dry-run        mostra o que mudaria, sem gravar nada\n  --conta <id>     só a pasta desta conta (o nome da pasta, ex.: .gemini)\n  --port <n>       porta do Habblaud (padrão: HABBLAUD_PORT ou {0})\n  --node <caminho> o Node {1}+ que roda os hooks\n  -h, --help       mostra esta ajuda\n\nPastas: HABBLAUD_GEMINI_DIRS (lista separada por vírgula) ou GEMINI_CLI_HOME e ~/.gemini*.', [DEFAULT_PORT, MIN_NODE_MAJOR]);
 
 type Rec = Record<string, unknown>;
 
@@ -73,6 +82,17 @@ export function cliGroupFor(event: string, command: string): Rec {
   const handler = cliHandlerFor(command);
   if (event === 'BeforeTool' || event === 'AfterTool') return { matcher: '*', hooks: [handler] };
   return { hooks: [handler] };
+}
+
+export function antigravityHookSpec(command: string): Rec {
+  const handler = { type: 'command', command, timeout: ANTIGRAVITY_TIMEOUT_S };
+  return {
+    SessionStart: [handler],
+    PreInvocation: [handler],
+    PostToolUse: [{ matcher: '*', hooks: [handler] }],
+    PostInvocation: [handler],
+    Stop: [handler],
+  };
 }
 
 export type PlanAction =
@@ -175,6 +195,26 @@ export function planCliUninstall(file: Settings): PlanAction {
   return { action: 'uninstall', file: next, message: tr('hooks do Habblaud removidos') };
 }
 
+/** Plano de instalação no `config/hooks.json` do Google Antigravity (só mexe na chave `"habblaud"`). */
+export function planAntigravityInstall(file: Settings, command: string): PlanAction {
+  const spec = antigravityHookSpec(command);
+  const prev = file[ANTIGRAVITY_HOOK_KEY];
+  if (prev !== undefined && canonical(prev) === canonical(spec)) return { action: 'none', message: tr('já instalado') };
+  return {
+    action: 'install',
+    file: { ...file, [ANTIGRAVITY_HOOK_KEY]: spec },
+    message: prev === undefined ? tr('instalado ({0} eventos)', [ANTIGRAVITY_EVENTS.length]) : tr('atualizado'),
+  };
+}
+
+/** Plano de remoção no `config/hooks.json` do Google Antigravity (remove só a chave `"habblaud"`). */
+export function planAntigravityUninstall(file: Settings): PlanAction {
+  if (!(ANTIGRAVITY_HOOK_KEY in file)) return { action: 'none', message: tr('não estava instalado') };
+  const next: Settings = { ...file };
+  delete next[ANTIGRAVITY_HOOK_KEY];
+  return { action: 'uninstall', file: next, message: tr('hooks do Habblaud removidos') };
+}
+
 export function cliInstallState(file: Settings, command: string): { ok: string[]; outdated: string[]; missing: string[] } {
   const parsed = hooksOf(file);
   const hooks = typeof parsed === 'string' ? {} : parsed;
@@ -191,6 +231,18 @@ export function cliInstallState(file: Settings, command: string): { ok: string[]
     (canonical(h) === canonical(cliHandlerFor(command)) && found.length === 1 ? state.ok : state.outdated).push(event);
   }
   return state;
+}
+
+export function antigravityInstallState(file: Settings, command: string): 'ok' | 'outdated' | 'missing' {
+  const cur = file[ANTIGRAVITY_HOOK_KEY];
+  if (cur === undefined) return 'missing';
+  return canonical(cur) === canonical(antigravityHookSpec(command)) ? 'ok' : 'outdated';
+}
+
+export function hasAntigravityLayout(dir: string): boolean {
+  if (isDir(join(dir, 'config'))) return true;
+  for (const sub of ANTIGRAVITY_DIRS) if (isDir(join(dir, sub))) return true;
+  return false;
 }
 
 export function discoverGeminiHomes(env: NodeJS.ProcessEnv, home: string): { dirs: string[]; refused: string[] } {
@@ -324,7 +376,7 @@ export async function run(opts: RunOptions, ctx: RunContext): Promise<number> {
   let failures = 0;
 
   for (const dir of dirs) {
-    // Gemini CLI: <dir>/settings.json
+    // 1. Gemini CLI: <dir>/settings.json
     const cliFile = join(dir, 'settings.json');
     const cliLabel = `${basename(dir)} Gemini CLI (${tildify(cliFile, home)})`;
     const cliRead = readSettings(cliFile);
@@ -358,7 +410,39 @@ export async function run(opts: RunOptions, ctx: RunContext): Promise<number> {
       }
     }
 
-
+    // 2. Google Antigravity: <dir>/config/hooks.json (quando houver config/ ou antigravity*)
+    const agyFile = join(dir, 'config', 'hooks.json');
+    if (hasAntigravityLayout(dir) || existsSync(agyFile)) {
+      const agyLabel = `${basename(dir)} Antigravity (${tildify(agyFile, home)})`;
+      const agyRead = readSettings(agyFile);
+      if ('error' in agyRead) {
+        out(`✗ ${agyLabel}: ${agyRead.error}`);
+        failures++;
+      } else if (opts.command === 'status') {
+        const st = antigravityInstallState(agyRead.settings, command);
+        if (st === 'missing') out(tr('• {0}: não instalado', [agyLabel]));
+        else if (st === 'outdated') out(tr('! {0}: desatualizado; rode npm run gemini:install para atualizar', [agyLabel]));
+        else out(tr('• {0}: instalado ({1} eventos)', [agyLabel, ANTIGRAVITY_EVENTS.length]));
+      } else {
+        const plan = opts.command === 'install' ? planAntigravityInstall(agyRead.settings, command) : planAntigravityUninstall(agyRead.settings);
+        if (plan.action === 'none') out(`= ${agyLabel}: ${plan.message}`);
+        else if (plan.action === 'skip') {
+          out(`✗ ${agyLabel}: ${plan.message}`);
+          failures++;
+        } else if (opts.dryRun) {
+          out(tr('~ {0}: {1} (simulação: nada gravado)', [agyLabel, plan.message]));
+        } else {
+          try {
+            if (opts.command === 'install') mkdirSync(dirname(agyFile), { recursive: true });
+            const backup = writeSettings(agyFile, plan.file, agyRead.raw, ctx.now);
+            out(`✓ ${agyLabel}: ${plan.message}${backup ? tr(' · backup em {0}', [tildify(backup, home)]) : ''}`);
+          } catch (err) {
+            out(tr('✗ {0}: não consegui gravar ({1})', [agyLabel, (err as Error).message]));
+            failures++;
+          }
+        }
+      }
+    }
   }
 
   const cfgFile = tildify(configPath(home), home);

@@ -600,7 +600,7 @@ class AgentView {
       const where = codex
         ? tr('ao Codex{0}', [/codex/i.test(accName) ? '' : ` (${accName})`])
         : gemini
-          ? tr('ao Gemini{0}', [/gemini/i.test(accName) ? '' : ` (${accName})`])
+          ? tr('ao Gemini{0}', [/gemini|antigravity/i.test(accName) ? '' : ` (${accName})`])
           : tr('ao terminal da {0}', [accName]);
       setText(this.alertText, tr('Vá {0} em {1} para responder{2}', [where, room?.name ?? tr('seu projeto'), a.waitingFor ? `: ${a.waitingFor}` : '.']));
     }

@@ -1,8 +1,9 @@
-// Terminal do Gemini CLI: converte as linhas dos transcripts em TerminalEntry
+// Terminal do Gemini (Google Antigravity e Gemini CLI): converte as linhas dos transcripts em TerminalEntry
 // (prompts, respostas, raciocínio, chamadas de ferramenta e resultados), com segredos mascarados e textos truncados
 // pelas mesmas regras do terminal do Claude Code (sources/terminal.ts).
 //
 // Aceita:
+// - Google Antigravity `transcript.jsonl` (USER_INPUT, PLANNER_RESPONSE, GENERIC, ERROR_MESSAGE);
 // - Gemini CLI `session-*.jsonl` (metadados + mensagens `user` / `gemini` / `error`);
 // - Gemini CLI legado `session-*.json` (mesmo quando indentado em várias linhas).
 import type { TerminalEntry } from '../../../shared/types';
@@ -148,8 +149,84 @@ class GeminiTerminalParser implements TerminalParser {
       return;
     }
     const type = str(j.type);
+    if (typeof j.step_index === 'number' || (type && /^(USER_INPUT|PLANNER_RESPONSE|GENERIC|SYSTEM_MESSAGE|EPHEMERAL_MESSAGE|ERROR_MESSAGE|CHECKPOINT)$/.test(type))) {
+      this.handleAntigravity(j);
+      return;
+    }
     if (type === 'user' || type === 'gemini' || type === 'info' || type === 'error') {
       this.handleGeminiCliMessage(j);
+    }
+  }
+
+  private handleAntigravity(j: Rec): void {
+    const ts = toMs(j.created_at);
+    if (ts !== undefined) this.lastAt = ts;
+    const at = ts ?? this.lastAt ?? Date.now();
+    const key = typeof j.step_index === 'number' ? `s${j.step_index}` : `l${++this.seq}`;
+    const type = str(j.type) ?? '';
+
+    if (type === 'USER_INPUT') {
+      const raw = str(j.content);
+      if (!raw) return;
+      const text = marked(prepare(raw, TEXT_MAX));
+      if (text) this.emit({ kind: 'user', id: `${key}:u`, at, text });
+      return;
+    }
+
+    if (type === 'PLANNER_RESPONSE') {
+      const thinking = str(j.thinking);
+      if (thinking) {
+        const text = marked(prepare(thinking, THINKING_MAX, Infinity, false));
+        this.emit({ kind: 'thinking', id: `${key}:th`, at, ...(text ? { text } : {}) });
+      }
+      const calls = Array.isArray(j.tool_calls) ? j.tool_calls : [];
+      calls.forEach((rawCall, idx) => {
+        const tc = rec(rawCall);
+        const name = str(tc?.name);
+        if (!name) return;
+        const args = rec(tc?.args) ?? {};
+        const id = `${key}:t${idx}`;
+        this.lastToolId = id;
+        const view = toolInputView(args);
+        this.emit({
+          kind: 'tool',
+          id,
+          at,
+          tool: name,
+          title: toolTitle(name, args),
+          ...(view.input ? { input: view.input, inputKind: view.inputKind } : {}),
+        });
+      });
+      const content = str(j.content);
+      if (content) {
+        const text = marked(prepare(content, TEXT_MAX, Infinity, false));
+        if (text) this.emit({ kind: 'assistant', id: `${key}:a`, at, text });
+      }
+      return;
+    }
+
+    if (type === 'GENERIC') {
+      const content = str(j.content);
+      const err = str(j.error);
+      if (!content && !err) return;
+      const p = prepare(err ?? content ?? '', RESULT_MAX, RESULT_MAX_LINES, false);
+      if (this.lastToolId) {
+        this.emit({
+          kind: 'result',
+          id: `${key}:r`,
+          at,
+          toolUseId: this.lastToolId,
+          text: p.text,
+          ...(err || j.status === 'ERROR' ? { error: true } : {}),
+          ...(p.truncated ? { truncated: true } : {}),
+        });
+      }
+      return;
+    }
+
+    if (type === 'ERROR_MESSAGE') {
+      const err = str(j.error) ?? str(j.content) ?? tr('Erro no agente');
+      this.emit({ kind: 'system', id: `${key}:e`, at, text: oneLine(err, 200), level: 'error' });
     }
   }
 

@@ -1,4 +1,4 @@
-// Gemini CLI account discovery. Only session folders and project metadata are inspected.
+// Gemini CLI and Antigravity account discovery. Only structural paths and project metadata are inspected.
 import { readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -8,6 +8,7 @@ import {
 } from '../../accounts/detect';
 
 export const GEMINI_COLOR = '#5cc97b';
+export const ANTIGRAVITY_DIRS = ['antigravity', 'antigravity-acp', 'antigravity-cli', 'antigravity-ide'] as const;
 
 function isDir(path: string): boolean {
   try { return statSync(path).isDirectory(); } catch { return false; }
@@ -15,6 +16,8 @@ function isDir(path: string): boolean {
 
 export function isGeminiHome(dir: string): boolean {
   if (!isDir(dir) || isDir(join(dir, 'projects')) || isCodexHome(dir)) return false;
+  if (isDir(join(dir, 'brain')) || isDir(join(dir, 'presence'))) return true;
+  if (ANTIGRAVITY_DIRS.some((sub) => isDir(join(dir, sub, 'brain')) || isDir(join(dir, sub, 'presence')))) return true;
   const tmp = join(dir, 'tmp');
   if (!isDir(tmp)) return false;
   try {

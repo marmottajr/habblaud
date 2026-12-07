@@ -124,7 +124,7 @@ describe('ferramenta (Claude Code ou Codex)', () => {
     expect(providerOf({ provider: 'gemini' })).toBe('gemini');
     expect(isGemini({ provider: 'gemini' })).toBe(true);
     expect(isGemini({ provider: 'codex' })).toBe(false);
-    for (const id of ['.gemini', '.gemini-work', '.gemini~2']) expect(looksLikeGeminiId(id), id).toBe(true);
+    for (const id of ['.gemini', '.gemini-work', '.gemini~2', 'antigravity-acp']) expect(looksLikeGeminiId(id), id).toBe(true);
     expect(accountProvider(undefined, '.gemini')).toBe('gemini');
     expect(fallbackShort('.gemini')).toBe('G');
     expect(fallbackShort('.gemini-work')).toBe('W');

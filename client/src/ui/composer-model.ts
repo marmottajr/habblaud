@@ -35,7 +35,7 @@ export function composerMode(agent: AgentInfo | undefined, env: ComposerEnv): Co
   if (agent.provider === 'grok') return { kind: 'off', text: tr('O Grok Build não recebe mensagens pelo escritório: escreva no terminal do grok') };
   const codex = agent.provider === 'codex';
   const gemini = agent.provider === 'gemini';
-  if (gemini) return { kind: 'off', text: tr('O Gemini CLI ainda não recebe mensagens pelo escritório: responda na janela dele') };
+  if (gemini) return { kind: 'off', text: tr('Gemini e Antigravity ainda não recebem mensagens pelo escritório: responda na janela deles') };
   if (!env.enabled) return { kind: 'off', text: codex ? tr('Para responder, use o Codex') : tr('Para responder, use o terminal do Claude Code') };
   if (!env.local) return { kind: 'off', text: tr('Para mandar mensagens por aqui, abra o Habblaud por http://localhost (ou 127.0.0.1)') };
   if (!agent.canMessage) return { kind: 'hint', text: codex ? CODEX_BRIDGE_HINT : PLUGIN_HINT };

@@ -1,5 +1,5 @@
-// Eventos dos hooks do Gemini CLI (mod/habblaud-gemini/hook.mjs, que npm run gemini:install
-// acrescenta em <GEMINI_HOME>/settings.json): chegam aqui com a conta e vão para
+// Eventos dos hooks do Gemini CLI e do Google Antigravity (mod/habblaud-gemini/hook.mjs, que npm run gemini:install
+// acrescenta em <GEMINI_HOME>/settings.json e <GEMINI_HOME>/config/hooks.json): chegam aqui com a conta e vão para
 // a fonte do Gemini (GeminiLive), atualizando o agente ao vivo. Os eventos só observam (não decidem permissões), mas
 // só valem vindos do próprio computador (trava conferida em http/app.ts).
 //
@@ -19,7 +19,7 @@ export interface GeminiHookEvent {
   account?: string;
   /** Pasta GEMINI_CLI_HOME da sessão, no computador onde o hook roda. */
   geminiHome?: string;
-  /** O stdin do hook (hook_event_name, session_id...). */
+  /** O stdin do hook (hook_event_name/hookEventName, session_id/conversationId...). */
   event: Rec;
 }
 
@@ -31,11 +31,11 @@ function shortStr(v: unknown, max: number): string | undefined {
   return typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : undefined;
 }
 
-/** Corpo de POST /api/gemini/events. Sem `event` com hook_event_name: 400. */
+/** Corpo de POST /api/gemini/events. Sem `event` com hook_event_name (Gemini CLI) ou hookEventName (Antigravity): 400. */
 export function parseGeminiEvent(raw: unknown): GeminiHookEvent {
   const r = rec(raw);
   const event = rec(r?.event);
-  const hasEventName = typeof event?.hook_event_name === 'string';
+  const hasEventName = typeof event?.hook_event_name === 'string' || typeof event?.hookEventName === 'string';
   if (!r || !event || !hasEventName) throw new HttpError(400, 'esperado {account?, geminiHome?, event: <JSON do hook do Gemini>}');
   const out: GeminiHookEvent = { event };
   const account = shortStr(r.account, 200);

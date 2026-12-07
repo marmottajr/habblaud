@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { geminiAccountOf, parseGeminiEvent } from './http';
 
 describe('server/gemini/http', () => {
-  it('parseGeminiEvent aceita eventos do Gemini CLI (snake_case)', () => {
+  it('parseGeminiEvent aceita eventos do Gemini CLI (snake_case) e do Antigravity (camelCase)', () => {
     expect(parseGeminiEvent({ account: '.gemini', geminiHome: '/home/u/.gemini', event: { hook_event_name: 'BeforeTool', session_id: 's1' } })).toEqual({
       account: '.gemini',
       geminiHome: '/home/u/.gemini',
       event: { hook_event_name: 'BeforeTool', session_id: 's1' },
     });
-    expect(() => parseGeminiEvent({ account: '.gemini', event: { hookEventName: 'Stop', conversationId: 'c1' } })).toThrow();
+    expect(parseGeminiEvent({ account: '.gemini', event: { hookEventName: 'Stop', conversationId: 'c1' } })).toEqual({
+      account: '.gemini',
+      event: { hookEventName: 'Stop', conversationId: 'c1' },
+    });
     expect(() => parseGeminiEvent({ event: { session_id: 's1' } })).toThrow();
   });
 

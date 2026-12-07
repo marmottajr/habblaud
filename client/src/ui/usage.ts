@@ -465,7 +465,7 @@ export class UsageCards {
     const gemini = isGemini(a);
     setText(
       r.tipTitle,
-      `${a.name}${codex && !/codex/i.test(a.name) ? ' · Codex' : gemini && !/gemini/i.test(a.name) ? ' · Gemini' : ''}${a.plan ? tr(' · plano {0}', [a.plan]) : ''}`,
+      `${a.name}${codex && !/codex/i.test(a.name) ? ' · Codex' : gemini && !/gemini|antigravity/i.test(a.name) ? ' · Gemini' : ''}${a.plan ? tr(' · plano {0}', [a.plan]) : ''}`,
     );
     const rows: [string, string][] = [];
     if (codex) rows.push([tr('Ferramenta'), 'Codex']);
@@ -493,7 +493,7 @@ export class UsageCards {
 
     // Codex / Gemini: sem o passo a passo do Claude Code (não há o que instalar para o uso).
     if (codex || gemini) {
-      const note = codex ? codexUsageNote(a, now) : tr('O Gemini CLI não grava cota local de uso do plano.');
+      const note = codex ? codexUsageNote(a, now) : tr('O Gemini CLI e o Antigravity não gravam cota local de uso do plano.');
       setText(r.tipNote, note);
       setHidden(r.tipNote, !note);
       setHidden(r.tipSetup, true);

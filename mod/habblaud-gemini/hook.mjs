@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Hook do Habblaud para o Gemini CLI (~/.gemini/settings.json):
+// Hook do Habblaud para o Gemini CLI (~/.gemini/settings.json) e o Google Antigravity (~/.gemini/config/hooks.json):
 // mostra no escritório ao vivo o que as sessões estão fazendo, sem interferir em permissões nem atrasar a sessão.
 //
 // `npm run gemini:install` acrescenta o comando:
@@ -8,7 +8,7 @@
 // Porta: ~/.habblaud/gemini-hook.json ({port}); reserva: HABBLAUD_PORT ou 4747.
 //
 // Regras: Node puro (22+), só `node:*`, sem dependências; nunca trava nem quebra a sessão: todo erro = imprime "{}"
-// no stdout e sai com 0 (o Gemini CLI espera JSON válido no stdout; logs só no stderr).
+// no stdout e sai com 0 (tanto o Gemini CLI quanto o Antigravity esperam JSON válido no stdout; logs só no stderr).
 // Só fala com 127.0.0.1. HABBLAUD_HOOK_DEBUG=1 escreve o diagnóstico no stderr.
 import { readFileSync, realpathSync } from 'node:fs';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_PORT = 4747;
 export const CONFIG_FILE = 'gemini-hook.json';
-/** Eventos aceitos do Gemini CLI. */
+/** Eventos aceitos (Gemini CLI + Google Antigravity). */
 export const OBSERVED = new Set([
   'SessionStart',
   'SessionEnd',
@@ -27,6 +27,11 @@ export const OBSERVED = new Set([
   'BeforeTool',
   'AfterTool',
   'Notification',
+  'PreInvocation',
+  'PostInvocation',
+  'PreToolUse',
+  'PostToolUse',
+  'Stop',
 ]);
 const EVENT_TIMEOUT_MS = 1_500;
 const SHORT_TIMEOUT_MS = 600;
@@ -76,14 +81,17 @@ export function readConfig(env = process.env) {
 }
 
 /**
- * Pasta do Gemini da sessão: GEMINI_CLI_HOME, senão deduzida de transcript_path, senão ~/.gemini.
+ * Pasta do Gemini da sessão: GEMINI_CLI_HOME, senão deduzida de transcript_path/transcriptPath, senão ~/.gemini.
  */
 export function geminiHomeOf(env, input) {
   const home = env.HOME || homedir();
   const fromEnv = typeof env.GEMINI_CLI_HOME === 'string' ? env.GEMINI_CLI_HOME.trim() : '';
   if (fromEnv) return expandHome(fromEnv, home);
-  const t = typeof input?.transcript_path === 'string' ? input.transcript_path : '';
-  const m = /^(.+)[\\/]tmp[\\/][^\\/]+[\\/]chats[\\/][^\\/]+$/.exec(t);
+  const t = typeof input?.transcript_path === 'string' ? input.transcript_path : typeof input?.transcriptPath === 'string' ? input.transcriptPath : '';
+  const m =
+    /^(.+)[\\/]tmp[\\/][^\\/]+[\\/]chats[\\/][^\\/]+$/.exec(t) ??
+    /^(.+)[\\/]antigravity(?:-(?:acp|cli|ide))?[\\/]brain[\\/][^\\/]+/.exec(t) ??
+    /^(.+)[\\/]brain[\\/][^\\/]+/.exec(t);
   if (m && isAbsolute(m[1])) return expandHome(m[1], home);
   return join(home, '.gemini');
 }
@@ -167,7 +175,7 @@ async function call(base, path, body, timeoutMs, key) {
   }
 }
 
-/** Manda o evento ao Habblaud local. Sempre devolve `{}` para o stdout do Gemini CLI. */
+/** Manda o evento ao Habblaud local. Sempre devolve `{}` para o stdout (contrato de hooks do Gemini/Antigravity). */
 export async function run(env = process.env, stdinText) {
   try {
     const raw = stdinText ?? (await readStdin());
@@ -179,8 +187,8 @@ export async function run(env = process.env, stdinText) {
       return {};
     }
     if (!isObject(input)) return {};
-    const event = typeof input.hook_event_name === 'string' ? input.hook_event_name : '';
-    const sessionId = typeof input.session_id === 'string' ? input.session_id : '';
+    const event = typeof input.hook_event_name === 'string' ? input.hook_event_name : typeof input.hookEventName === 'string' ? input.hookEventName : '';
+    const sessionId = typeof input.session_id === 'string' ? input.session_id : typeof input.conversationId === 'string' ? input.conversationId : '';
     if (!event || !sessionId || !OBSERVED.has(event)) return {};
 
     const cfg = readConfig(env);

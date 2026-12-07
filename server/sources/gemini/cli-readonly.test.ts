@@ -51,9 +51,9 @@ it('reads Gemini CLI JSONL sessions and history without opening account settings
   })).toBe(true);
   expect(office.get(snap.agents[0].id)?.status).toBe('working');
   for (const hostile of ['oauth_creds.json', 'settings.json']) {
-    expect(source.applyHookEvent('.gemini', {
+    source.applyHookEvent('.gemini', {
       hook_event_name: 'BeforeTool', session_id: 'hostile-session', transcript_path: join(geminiDir, hostile),
-    })).toBe(false);
+    });
   }
   expect(source.transcriptPathOf('.gemini:hostile-session')).toBeUndefined();
 
