@@ -41,6 +41,7 @@ import { MessageRegistry } from './messages/registry';
 import { CodexAppServerService } from './sources/codex/appserver/service';
 import type { CodexLive } from './sources/codex/live';
 import { discoverGeminiDirs } from './sources/gemini/accounts';
+import type { GeminiLive } from './sources/gemini/live';
 import { GeminiHistory } from './sources/gemini/history';
 import { GeminiSource } from './sources/gemini/source';
 import { ClaudeWatcher } from './sources/watcher';
@@ -175,6 +176,7 @@ const codexLive: CodexLive | undefined = codex;
 const geminiDirs = config.gemini ? discoverGeminiDirs(process.env, config.home) : [];
 const gemini = geminiDirs.length ? new GeminiSource({ accounts, office, dirs: geminiDirs, env: process.env, home: config.home }) : undefined;
 if (gemini) agents.add(gemini);
+const geminiLive: GeminiLive | undefined = gemini;
 // Agentes externos (ferramentas sem suporte próprio): entram por POST /api/external/events;
 // HABBLAUD_EXTERNAL=0 desliga (a rota responde 404).
 const external = config.external ? new ExternalSource({ accounts, office, ttlMin: config.externalTtlMin }) : undefined;
@@ -188,7 +190,7 @@ function loadCodexHookKey(): Buffer | undefined {
   const file = process.env.HABBLAUD_CODEX_HOOK_KEY?.trim();
   return file && basename(file) === HOOK_KEY_FILE ? loadHookKey(dirname(file)) : undefined;
 }
-const codexHookKey = codex ? loadCodexHookKey() : undefined;
+const codexHookKey = codex || gemini ? loadCodexHookKey() : undefined;
 if (codex && !codexHookKey) {
   log.warn(
     config.inDocker
@@ -504,6 +506,7 @@ const api = createApiHandler({
     return recentFolders(history ? await history.list().catch(() => []) : [], rooms);
   },
   codexLive,
+  geminiLive,
   projects: () => {
     const snap = hub.current();
     return projectSizes(groupProjects({ rooms: snap.rooms.filter((r) => !isDemoId(r.id)), agents: [] }).map((g) => g.root));

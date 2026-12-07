@@ -46,6 +46,16 @@ it('reads Gemini CLI JSONL sessions and history without opening account settings
   expect(snap.agents[0]).toMatchObject({ provider: 'gemini', sessionId: 'cli-sess-42', model: 'gemini-2.5-pro', title: 'Explique o projeto' });
   expect(snap.rooms[0]?.path).toBe('/workspace/example');
   expect(source.transcriptPathOf(snap.agents[0].id)).toBe(file);
+  expect(source.applyHookEvent('.gemini', {
+    hook_event_name: 'BeforeTool', session_id: 'cli-sess-42', transcript_path: file,
+  })).toBe(true);
+  expect(office.get(snap.agents[0].id)?.status).toBe('working');
+  for (const hostile of ['oauth_creds.json', 'settings.json']) {
+    expect(source.applyHookEvent('.gemini', {
+      hook_event_name: 'BeforeTool', session_id: 'hostile-session', transcript_path: join(geminiDir, hostile),
+    })).toBe(false);
+  }
+  expect(source.transcriptPathOf('.gemini:hostile-session')).toBeUndefined();
 
   const history = new GeminiHistory({
     accounts: () => accounts.entriesOf('gemini'),

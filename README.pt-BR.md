@@ -1562,7 +1562,9 @@ esquecidos três dias depois de o agente sair.
 
 ## Gemini CLI
 
-As sessões do Gemini CLI entram no escritório com selo **GEMINI** e histórico recente. O Habblaud lê arquivos `tmp/*/chats/session-*.jsonl` e os legados `session-*.json`, além de `.project_root` ou `projects.json` para identificar o projeto. Não altera as configurações do Gemini nem instala hooks. Use `GEMINI_CLI_HOME` ou `HABBLAUD_GEMINI_DIRS` para pastas de contas próprias e `HABBLAUD_GEMINI=0` para desligar a fonte. Esta primeira etapa funciona no modo Node; o suporte a Docker virá separadamente.
+As sessões do Gemini CLI entram no escritório com selo **GEMINI** e histórico recente. O Habblaud lê arquivos `tmp/*/chats/session-*.jsonl` e os legados `session-*.json`, além de `.project_root` ou `projects.json` para identificar o projeto. A descoberta em modo somente leitura funciona sem instalar hooks. Use `GEMINI_CLI_HOME` ou `HABBLAUD_GEMINI_DIRS` para pastas de contas próprias e `HABBLAUD_GEMINI=0` para desligar a fonte. As montagens do Docker virão separadamente.
+
+Para atualizar o status ao vivo, rode `npm run gemini:install` no host. O instalador acrescenta handlers de observação ao `settings.json` do Gemini CLI depois de fazer backup e preserva os outros hooks. Confira com `npm run gemini:status` e remova apenas os handlers do Habblaud com `npm run gemini:uninstall`. O hook chama o endpoint local `/api/gemini/events` com nonce novo e prova HMAC da chave `~/.habblaud/codex-hook.key`; o endpoint usa a mesma verificação do Codex. Dicas de transcript só são aceitas para arquivos de sessão em `tmp/*/chats/` da conta selecionada. O hook não decide permissões nem envia mensagens ao Gemini.
 
 ---
 

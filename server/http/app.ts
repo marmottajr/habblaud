@@ -7,10 +7,12 @@ import type { AccountsService } from '../accounts/service';
 import { type CodexHookAuth, handleCodexEvent, verifyHookCall } from '../codex/http';
 import { createProofChecker } from '../codex/key';
 import { handleExternalEvent } from '../external/http';
+import { handleGeminiEvent } from '../gemini/http';
 import type { DayStatsService } from '../history/daystats';
 import type { Office } from '../model/office';
 import type { CodexLive } from '../sources/codex/live';
 import type { ExternalLive } from '../sources/external/source';
+import type { GeminiLive } from '../sources/gemini/live';
 import type { SessionLookup } from '../sources/source';
 import { isJsonContentType, isLoopbackHost } from './guard';
 import type { RemoteFeature } from './remote';
@@ -75,6 +77,8 @@ export interface ApiDeps {
    * (server/external/http.ts). Ausente (HABBLAUD_EXTERNAL=0) = a rota responde 404. Mesma trava dos eventos do Codex.
    */
   externalLive?: ExternalLive;
+  /** Fonte do Gemini ao vivo: recebe POST /api/gemini/events, com a mesma trava e prova de chave dos hooks do Codex. */
+  geminiLive?: GeminiLive;
   /**
    * Chave local do hook do Codex (server/codex/key.ts): fora do Docker, ~/.habblaud/codex-hook.key; no Docker, o arquivo
    * que o docker:up monta. Sem ela, nenhuma chamada do hook vinda de fora do loopback é aceita.
@@ -152,6 +156,7 @@ function isLocalOnlyPath(path: string): boolean {
     path === '/api/mod/inbox/ack' ||
     path.startsWith('/api/codex/') ||
     path.startsWith('/api/external/') ||
+    path.startsWith('/api/gemini/') ||
     path.startsWith('/api/host/')
   );
 }
@@ -412,6 +417,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
           pty: !!deps.pty && !remote,
           messages: !!deps.messages && (!remote || trusted(req, 'messages')),
           codexEvents: !!deps.codexLive,
+          geminiEvents: !!deps.geminiLive,
           externalEvents: !!deps.externalLive,
           updates: updatesSummary(deps.updates?.status()),
           sources: deps.sources(),
@@ -532,6 +538,13 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       else if (!trusted(req) || (!deps.inDocker && !isLoopbackAddress(req.socket.remoteAddress))) {
         sendJson(res, 403, { error: denied(req, tr('eventos de agentes externos só são aceitos pelo próprio computador (http://localhost ou http://127.0.0.1)')) });
       } else handleExternalEvent(req, res, deps.externalLive).catch((err) => fail(res, err));
+      return true;
+    }
+    if (path === '/api/gemini/events') {
+      if (method !== 'POST') methodNotAllowed(res, 'POST');
+      else if (!trusted(req) || verifyHookCall(req, res, codexHook) === 'denied') {
+        sendJson(res, 403, { error: denied(req, tr('eventos do Gemini só são aceitos pelo próprio computador (http://localhost ou http://127.0.0.1; no Docker, com a prova da chave do hook)')) });
+      } else handleGeminiEvent(req, res, { live: deps.geminiLive, entries: () => accounts.entriesOf('gemini') }).catch((err) => fail(res, err));
       return true;
     }
     if (path === '/api/spawn' || path.startsWith('/api/spawn/')) {

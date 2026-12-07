@@ -1,5 +1,6 @@
 // Read-only Gemini CLI session observer.
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { relative, sep } from 'node:path';
 import type { AgentStatus, SourceInfo } from '../../../shared/types';
 import type { AccountsService, AccountEntry } from '../../accounts/service';
 import type { Office, TranscriptSummary } from '../../model/office';
@@ -10,6 +11,14 @@ import { GeminiIndex, MAX_JSON_SESSION_BYTES, readGeminiProjectRoot, readGeminiP
 import { createGeminiState, inferWorkspacePath, normalizeGeminiWorkspace, parseGeminiJsonSession, parseGeminiLine, type GeminiState } from './session';
 import { createGeminiTerminalParser } from './terminal';
 import { tr } from '../../../shared/i18n';
+
+/** A hook hint may point only to a Gemini CLI session file inside this account. */
+export function hintedTranscriptKind(root: string, file: string): GeminiSessionFile['kind'] | undefined {
+  const parts = relative(root, file).split(sep);
+  if (parts.length !== 4 || parts[0] !== 'tmp' || !parts[1] || parts[1] === '..' || parts[2] !== 'chats') return undefined;
+  if (!/^session-[^\\/]+\.jsonl?$/.test(parts[3])) return undefined;
+  return parts[3].endsWith('.jsonl') ? 'gemini-cli-jsonl' : 'gemini-cli-json';
+}
 
 const RECENT_MS = 30 * 60_000;
 const MISSING_MS = 1_500;
@@ -40,6 +49,7 @@ export class GeminiSource implements AgentSource {
   private readonly now: () => number;
   private readonly accounts: Account[];
   private readonly sessions = new Map<string, Tracked>();
+  private readonly ended = new Map<string, number>();
   private timer?: ReturnType<typeof setInterval>;
   constructor(private readonly opts: GeminiSourceOptions) {
     this.now = opts.now ?? Date.now;
@@ -82,6 +92,9 @@ export class GeminiSource implements AgentSource {
     for (const account of this.accounts) {
       for (const file of account.index.recentlyModified(RECENT_MS)) {
         const id = `${account.id}:${file.sessionId}`;
+        const endedAt = this.ended.get(id);
+        if (endedAt !== undefined && file.mtimeMs <= endedAt) continue;
+        if (endedAt !== undefined) this.ended.delete(id);
         seen.add(id);
         let tracked = this.sessions.get(id);
         if (!tracked) {
@@ -139,5 +152,42 @@ export class GeminiSource implements AgentSource {
     if (state.lastAt !== undefined) summary.lastAt = state.lastAt;
     this.opts.office.applyTranscript(session.id, summary);
     for (const activity of activities) this.opts.office.addActivity(session.id, activity.activity, activity.current, { feed: !boot });
+  }
+
+  applyHookEvent(accountId: string | undefined, event: Record<string, unknown>): boolean {
+    const name = typeof event.hook_event_name === 'string' ? event.hook_event_name : '';
+    const sessionId = typeof event.session_id === 'string' ? event.session_id : '';
+    if (!['SessionStart', 'SessionEnd', 'BeforeAgent', 'AfterAgent', 'BeforeTool', 'AfterTool', 'Notification'].includes(name) || !sessionId) return false;
+    const account = this.accounts.find((a) => a.id === accountId || a.dir === accountId || a.configDir === accountId);
+    if (!account) return false;
+    const path = typeof event.transcript_path === 'string' ? event.transcript_path : undefined;
+    if (path) {
+      try {
+        const root = realpathSync(account.dir);
+        const real = realpathSync(path);
+        if (!hintedTranscriptKind(root, real)) return false;
+      } catch { return false; }
+    }
+    const id = `${account.id}:${sessionId}`;
+    if (name === 'SessionEnd') {
+      this.ended.set(id, this.now());
+      const tracked = this.sessions.get(id);
+      if (tracked?.inOffice) this.opts.office.closeMain(id);
+      this.sessions.delete(id);
+      return true;
+    }
+    this.ended.delete(id);
+    let tracked = this.sessions.get(id);
+    if (!tracked) {
+      const file = account.index.find(sessionId);
+      if (!file) return false;
+      tracked = { id, sessionId, account, file, signature: '', state: createGeminiState(), inOffice: false };
+      this.sessions.set(id, tracked);
+      this.sync(tracked, false);
+    }
+    if (!tracked.inOffice) return false;
+    const status: AgentStatus = name === 'Notification' && event.notification_type === 'tool_permission' ? 'waiting' : name === 'AfterAgent' ? 'idle' : 'working';
+    this.opts.office.setStatus(id, status);
+    return true;
   }
 }
