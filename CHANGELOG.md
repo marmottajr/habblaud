@@ -12,6 +12,7 @@ do meio (0.**3**.0).
 
 ### Adicionado
 
+- **Contas Antigravity do T3 Code.** Descoberta das instâncias ativas e sessões recentes pelo SQLite local em modo somente leitura, sem acessar credenciais.
 - **Gemini CLI no escritório.** Sessões e histórico locais aparecem nas salas dos projetos, apenas pela leitura dos arquivos de conversa. A integração não altera configurações da conta.
 - **Eventos ao vivo do Gemini CLI.** Hooks opcionais atualizam o status do agente pelo endpoint local, com prova da chave do hook e backup do `settings.json` na instalação.
 - **Antigravity no escritório.** Sessões, presença, histórico e hooks de observação aparecem junto das contas Gemini; o instalador preserva os hooks existentes em `config/hooks.json`.

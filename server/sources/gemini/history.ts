@@ -6,9 +6,11 @@ import type { RecentSession } from '../../../shared/types';
 import { HISTORY_LIMIT, HISTORY_MAX_AGE_MS } from '../history';
 import type { HistoryProvider, HistoryResolveResult } from '../source';
 import { encodeCwd } from '../watcher';
+import { findT3Root, parseT3ProjectsEnv, readT3Projects } from './accounts';
 import {
   GeminiIndex,
-  readAntigravitySessionSummaries,
+  mergeGeminiSessionSummaries,
+  parseGeminiSessionsEnv,
   readGeminiHead,
   readGeminiProjectRoot,
   readGeminiProjectsMap,
@@ -41,23 +43,33 @@ export class GeminiHistory implements HistoryProvider {
   private readonly now: () => number;
   private readonly maxAgeMs: number;
   private readonly limit: number;
+  private readonly t3Root?: string;
   private readonly projectRoots: Map<string, string>;
   private readonly sessionSummaries: Map<string, GeminiSessionSummary>;
+  private readonly hasEnvSessions: boolean;
   private summariesAt = -Infinity;
 
   constructor(private readonly opts: GeminiHistoryOptions) {
     this.now = opts.now ?? Date.now;
     this.maxAgeMs = opts.maxAgeMs ?? HISTORY_MAX_AGE_MS;
     this.limit = opts.limit ?? HISTORY_LIMIT;
+    const env = opts.env ?? process.env;
     const dirs = opts.accounts().map((a) => a.dir);
-    this.projectRoots = new Map();
-    this.sessionSummaries = readAntigravitySessionSummaries(dirs, this.projectRoots, this.maxAgeMs, this.now());
+    this.t3Root = findT3Root(dirs, env, opts.home);
+    this.projectRoots = parseT3ProjectsEnv(env.HABBLAUD_T3_PROJECTS);
+    if (!this.projectRoots.size && this.t3Root) {
+      for (const [k, v] of readT3Projects(this.t3Root)) this.projectRoots.set(k, v);
+    }
+    this.sessionSummaries = parseGeminiSessionsEnv(env.HABBLAUD_GEMINI_SESSIONS, this.projectRoots);
+    this.hasEnvSessions = this.sessionSummaries.size > 0;
+    if (!this.hasEnvSessions) this.refreshSummaries(this.now());
   }
 
   private refreshSummaries(now: number): void {
+    if (this.hasEnvSessions) return;
     this.summariesAt = now;
     const dirs = this.opts.accounts().map((a) => a.dir);
-    for (const [k, v] of readAntigravitySessionSummaries(dirs, this.projectRoots, this.maxAgeMs, now)) {
+    for (const [k, v] of mergeGeminiSessionSummaries(dirs, this.t3Root, this.projectRoots, this.maxAgeMs, now)) {
       this.sessionSummaries.set(k, v);
     }
   }
@@ -68,7 +80,7 @@ export class GeminiHistory implements HistoryProvider {
 
   async list(): Promise<RecentSession[]> {
     const now = this.now();
-    if (now - this.summariesAt >= 10_000) this.refreshSummaries(now);
+    if (!this.hasEnvSessions && now - this.summariesAt >= 10_000) this.refreshSummaries(now);
     const candidates: Array<{ acc: GeminiHistoryAccount; file: GeminiSessionFile; projects: Map<string, string> }> = [];
     for (const acc of this.opts.accounts()) {
       const idx = new GeminiIndex(acc.dir, this.now);
@@ -111,7 +123,7 @@ export class GeminiHistory implements HistoryProvider {
         open: !!agentId,
       };
       if (cwd) r.project = cwd;
-      const title = cached.title ?? summary?.title;
+      const title = summary?.taskTitle ?? cached.title ?? summary?.title;
       if (title) r.title = title;
       if (cached.firstAt !== undefined) r.firstAt = cached.firstAt;
       if (agentId) r.agentId = agentId;

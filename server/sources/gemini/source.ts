@@ -19,11 +19,12 @@ import type { Office, TranscriptSummary } from '../../model/office';
 import type { AgentSource } from '../source';
 import { FileTail } from '../tail';
 import type { TerminalParser } from '../terminal';
-import { detectGeminiAccounts } from './accounts';
+import { detectGeminiAccounts, findT3Root, parseT3ProjectsEnv, readT3Projects } from './accounts';
 import {
   GeminiIndex,
   MAX_JSON_SESSION_BYTES,
-  readAntigravitySessionSummaries,
+  mergeGeminiSessionSummaries,
+  parseGeminiSessionsEnv,
   readAntigravityLocks,
   readGeminiHead,
   readGeminiProjectRoot,
@@ -173,8 +174,10 @@ export class GeminiSource implements AgentSource, GeminiLive {
   private readonly now: () => number;
   private readonly tailBytes: number;
   private readonly useWatch: boolean;
+  private readonly t3Root?: string;
   private readonly projectRoots: Map<string, string>;
   private readonly sessionSummaries: Map<string, GeminiSessionSummary>;
+  private readonly hasEnvSessions: boolean;
   private summariesAt = -Infinity;
   private stopped = false;
 
@@ -189,14 +192,21 @@ export class GeminiSource implements AgentSource, GeminiLive {
       home: opts.home,
       taken: { shorts: existing.map((e) => e.detected.short), colors: existing.map((e) => e.detected.color) },
     });
-    this.projectRoots = new Map();
-    this.sessionSummaries = readAntigravitySessionSummaries(opts.dirs, this.projectRoots, 7 * 86_400_000, this.now());
+    this.t3Root = findT3Root(opts.dirs, env, opts.home);
+    this.projectRoots = parseT3ProjectsEnv(env.HABBLAUD_T3_PROJECTS);
+    if (!this.projectRoots.size && this.t3Root) {
+      for (const [k, v] of readT3Projects(this.t3Root)) this.projectRoots.set(k, v);
+    }
+    this.sessionSummaries = parseGeminiSessionsEnv(env.HABBLAUD_GEMINI_SESSIONS, this.projectRoots);
+    this.hasEnvSessions = this.sessionSummaries.size > 0;
+    if (!this.hasEnvSessions) this.refreshSummaries(this.now());
     this.register();
   }
 
   private refreshSummaries(now: number): void {
+    if (this.hasEnvSessions) return;
     this.summariesAt = now;
-    for (const [k, v] of readAntigravitySessionSummaries(this.opts.dirs, this.projectRoots, 7 * 86_400_000, now)) {
+    for (const [k, v] of mergeGeminiSessionSummaries(this.opts.dirs, this.t3Root, this.projectRoots, 7 * 86_400_000, now)) {
       this.sessionSummaries.set(k, v);
     }
   }
@@ -303,7 +313,7 @@ export class GeminiSource implements AgentSource, GeminiLive {
 
   poll(boot = false): void {
     const now = (this.lastPollAt = this.now());
-    if (now - this.summariesAt >= 15_000) this.refreshSummaries(now);
+    if (!this.hasEnvSessions && now - this.summariesAt >= 15_000) this.refreshSummaries(now);
     const seen = new Set<string>();
     for (const acc of this.accs) {
       if (now - acc.projectsMapAt >= 60_000) {
@@ -315,7 +325,7 @@ export class GeminiSource implements AgentSource, GeminiLive {
         const key = `${acc.id}:${sessionId}`;
         let t = this.sessions.get(key);
         if (!t) {
-          if (!this.sessionSummaries.has(sessionId) && now - this.summariesAt >= 2_000) {
+          if (!this.hasEnvSessions && !this.sessionSummaries.has(sessionId) && now - this.summariesAt >= 2_000) {
             this.refreshSummaries(now);
           }
           t = this.newTracker(acc, sessionId);
@@ -455,7 +465,7 @@ export class GeminiSource implements AgentSource, GeminiLive {
     // Se já há um transcript real com alguma atividade/título, cai numa sala legível (nunca o hash SHA-256)
     // até que o projeto real seja inferido de alguma ferramenta ou hook.
     const sum = this.sessionSummaries.get(t.sessionId);
-    if (t.file && (t.state.title || sum?.title || t.state.firstAt !== undefined)) {
+    if (t.file && (t.state.title || sum?.taskTitle || sum?.title || t.state.firstAt !== undefined)) {
       return t.acc.name || t.file.variant;
     }
     return undefined;
@@ -695,7 +705,7 @@ export class GeminiSource implements AgentSource, GeminiLive {
     const s = t.state;
     const summary: TranscriptSummary = { tasks: s.tasks, stats: { ...s.stats } };
     const sum = this.sessionSummaries.get(t.sessionId);
-    const title = s.title ?? sum?.title;
+    const title = sum?.taskTitle ?? s.title ?? sum?.title;
     if (title) summary.title = title;
     if (s.model) summary.model = s.model;
     if (s.firstAt !== undefined) summary.firstAt = s.firstAt;

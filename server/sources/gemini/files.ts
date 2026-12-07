@@ -6,8 +6,9 @@
 //   `tmp/<projectHash>/.project_root` (opcional, caminho do projeto) e `projects.json` (opcional, mapa de projetos).
 //
 // Privacidade: NUNCA abre `oauth_creds.json`, `google_accounts.json`, `config.json`, `mcp_config.json` nem
-// `antigravity_state.pbtxt`. No banco local `conversation_summaries.db`, lê em modo somente leitura apenas
-// metadados estruturais (`conversation_id`, `workspace_uris` e `title`), nunca mensagens, FTS ou tokens.
+// `antigravity_state.pbtxt`. Nos bancos locais (`conversation_summaries.db` e `statev2.sqlite` do T3), lê em modo
+// somente leitura APENAS metadados estruturais (`conversation_id`, `workspace_uris`, `title`, `thread_id` e
+// `workspace_root`), nunca conteúdo de conversas, FTS nem tokens.
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -350,6 +351,8 @@ export interface GeminiHead {
 export interface GeminiSessionSummary {
   cwd?: string;
   title?: string;
+  /** Título explícito de tarefa delegada pelo T3 (`thread:delegated-task:...`), que prevalece sobre o prompt injetado. */
+  taskTitle?: string;
 }
 
 /**
@@ -548,7 +551,7 @@ export function readAntigravitySessionSummaries(
             }
           }
           const rawTitle = typeof row.title === 'string' ? row.title.trim() : '';
-          const safeTitle = rawTitle ? sanitizeGeminiTitle(rawTitle) : '';
+          const safeTitle = rawTitle && !/^T3 Code Instructions/i.test(rawTitle) ? sanitizeGeminiTitle(rawTitle) : '';
           const title = safeTitle || undefined;
           if (cwd || title) {
             const prev = out.get(id);
@@ -557,6 +560,150 @@ export function readAntigravitySessionSummaries(
         }
       });
     }
+  }
+  return out;
+}
+
+/** Extrai o UUID nativo da sessão Antigravity de `provider_thread_id` ou `provider_turn_id` do T3 Code. */
+export function extractAntigravitySessionUuid(rawId: unknown): string | undefined {
+  if (typeof rawId !== 'string' || !rawId) return undefined;
+  let decoded = rawId;
+  try {
+    decoded = decodeURIComponent(rawId);
+  } catch {
+    // mantém bruto
+  }
+  const m = /(?:native-thread:|native-turn:(?:provider-instance:[^:]+:)?)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:$|:)/i.exec(decoded);
+  return m ? m[1].toLowerCase() : undefined;
+}
+
+/**
+ * Lê SOMENTE `thread_id`, `title`, `workspace_root` e o vínculo nativo Antigravity (`<uuid>`) em
+ * `<t3Root>/userdata/statev2.sqlite` (somente leitura; nunca lê mensagens nem payloads). Para subagentes delegados
+ * pelo T3 (`thread:delegated-task:...`), preenche `taskTitle` com o título real da tarefa delegada.
+ */
+export function readT3SessionSummaries(
+  t3Root: string,
+  projectRoots?: ReadonlyMap<string, string>,
+  maxAgeMs = 7 * 86_400_000,
+  now = Date.now(),
+): Map<string, GeminiSessionSummary> {
+  const out = new Map<string, GeminiSessionSummary>();
+  const cutoff = now - maxAgeMs;
+  withReadOnlySqlite(join(t3Root, 'userdata', 'statev2.sqlite'), (db) => {
+    out.clear();
+    const collect = (rows: Array<Record<string, unknown>>) => {
+      for (const row of rows) {
+        const id = extractAntigravitySessionUuid(row.native_ref);
+        if (!id) continue;
+        const mod = typeof row.ts === 'string' ? Date.parse(row.ts) : NaN;
+        if (maxAgeMs > 0 && Number.isFinite(mod) && mod < cutoff) continue;
+        const rawRoot = typeof row.workspace_root === 'string' ? row.workspace_root : '';
+        const cwd = rawRoot ? normalizeGeminiWorkspace(rawRoot, projectRoots) : undefined;
+        const rawTitle = typeof row.title === 'string' ? row.title.trim() : '';
+        const safeTitle = rawTitle && !/^T3 Code Instructions/i.test(rawTitle) ? sanitizeGeminiTitle(rawTitle) : '';
+        const title = safeTitle || undefined;
+        const isDelegated = typeof row.thread_id === 'string' && row.thread_id.startsWith('thread:delegated-task:');
+        const taskTitle = isDelegated ? title : undefined;
+        if (!cwd && !title && !taskTitle) continue;
+        const prev = out.get(id);
+        const merged: GeminiSessionSummary = {};
+        if (prev?.cwd ?? cwd) merged.cwd = prev?.cwd ?? cwd;
+        if (prev?.title ?? title) merged.title = prev?.title ?? title;
+        if (prev?.taskTitle ?? taskTitle) merged.taskTitle = prev?.taskTitle ?? taskTitle;
+        out.set(id, merged);
+      }
+    };
+    try {
+      collect(
+        db
+          .prepare(
+            `SELECT pt.provider_thread_id AS native_ref, t.thread_id, t.title, p.workspace_root, pt.updated_at AS ts
+             FROM orchestration_v2_projection_provider_threads pt
+             JOIN orchestration_v2_projection_threads t ON t.thread_id = pt.thread_id
+             LEFT JOIN projection_projects p ON p.project_id = t.project_id
+             WHERE pt.driver = 'antigravity'
+               AND pt.provider_thread_id LIKE '%:native-thread:%'
+               AND pt.provider_thread_id NOT LIKE '%:native-thread:pending%'
+               AND t.deleted_at IS NULL
+             ORDER BY pt.updated_at DESC
+             LIMIT 300`,
+          )
+          .all(),
+      );
+    } catch (err) {
+      if (!isMissingSchemaError(err)) throw err;
+    }
+    try {
+      collect(
+        db
+          .prepare(
+            `SELECT trn.provider_turn_id AS native_ref, t.thread_id, t.title, p.workspace_root, trn.started_at AS ts
+             FROM orchestration_v2_projection_provider_turns trn
+             JOIN orchestration_v2_projection_threads t ON t.thread_id = trn.thread_id
+             LEFT JOIN projection_projects p ON p.project_id = t.project_id
+             WHERE trn.provider_turn_id LIKE 'provider-turn:provider:antigravity:native-turn:%'
+               AND t.deleted_at IS NULL
+             ORDER BY trn.started_at DESC
+             LIMIT 200`,
+          )
+          .all(),
+      );
+    } catch (err) {
+      if (!isMissingSchemaError(err)) throw err;
+    }
+  });
+  return out;
+}
+
+/** Combina metadados de `conversation_summaries.db` (Antigravity) com títulos/projetos de threads do T3 (`statev2.sqlite`). */
+export function mergeGeminiSessionSummaries(
+  dirs: readonly string[],
+  t3Root: string | undefined,
+  projectRoots?: ReadonlyMap<string, string>,
+  maxAgeMs = 7 * 86_400_000,
+  now = Date.now(),
+): Map<string, GeminiSessionSummary> {
+  const out = readAntigravitySessionSummaries(dirs, projectRoots, maxAgeMs, now);
+  if (!t3Root) return out;
+  for (const [id, t3] of readT3SessionSummaries(t3Root, projectRoots, maxAgeMs, now)) {
+    const prev = out.get(id);
+    const merged: GeminiSessionSummary = {};
+    if (t3.cwd ?? prev?.cwd) merged.cwd = t3.cwd ?? prev?.cwd;
+    if (t3.title ?? prev?.title) merged.title = t3.title ?? prev?.title;
+    if (t3.taskTitle ?? prev?.taskTitle) merged.taskTitle = t3.taskTitle ?? prev?.taskTitle;
+    out.set(id, merged);
+  }
+  return out;
+}
+
+/** Desserializa HABBLAUD_GEMINI_SESSIONS (`{ [sessionId]: { cwd?, title?, taskTitle? } }`) passado pelo host no Docker. */
+export function parseGeminiSessionsEnv(
+  raw: string | undefined,
+  projectRoots?: ReadonlyMap<string, string>,
+): Map<string, GeminiSessionSummary> {
+  const out = new Map<string, GeminiSessionSummary>();
+  if (!raw?.trim()) return out;
+  try {
+    const obj = JSON.parse(raw) as unknown;
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
+    for (const [id, val] of Object.entries(obj as Record<string, unknown>)) {
+      if (!val || typeof val !== 'object' || Array.isArray(val)) continue;
+      const r = val as Record<string, unknown>;
+      const rawCwd = typeof r.cwd === 'string' ? r.cwd : undefined;
+      const cwd = rawCwd ? (normalizeGeminiWorkspace(rawCwd, projectRoots) ?? rawCwd) : undefined;
+      const title = typeof r.title === 'string' ? sanitizeGeminiTitle(r.title) || undefined : undefined;
+      const taskTitle = typeof r.taskTitle === 'string' ? sanitizeGeminiTitle(r.taskTitle) || undefined : undefined;
+      if (cwd || title || taskTitle) {
+        const entry: GeminiSessionSummary = {};
+        if (cwd) entry.cwd = cwd;
+        if (title) entry.title = title;
+        if (taskTitle) entry.taskTitle = taskTitle;
+        out.set(id.toLowerCase(), entry);
+      }
+    }
+  } catch {
+    // inválido
   }
   return out;
 }

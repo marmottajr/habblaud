@@ -20,7 +20,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isClaudeDir, isCodexHome } from '../server/accounts/detect';
-import { ANTIGRAVITY_DIRS, discoverGeminiDirs } from '../server/sources/gemini/accounts';
+import { ANTIGRAVITY_DIRS, discoverGeminiDirs, isT3AntigravityDir } from '../server/sources/gemini/accounts';
 import { chooseNode, MIN_NODE_MAJOR, nodeMajor, quoteHookPath } from './codex-install';
 import { readSettings, tildify, writeSettings, type Settings } from './statusline-install';
 import { tr } from '../shared/i18n';
@@ -249,6 +249,8 @@ export function discoverGeminiHomes(env: NodeJS.ProcessEnv, home: string): { dir
   const dirs: string[] = [];
   const refused: string[] = [];
   for (const p of discoverGeminiDirs(env, home)) {
+    // Contas isoladas do T3 Antigravity são acompanhadas direto pelos arquivos (sem gravar hooks dentro de ~/.t3/userdata).
+    if (isT3AntigravityDir(p)) continue;
     (isClaudeDir(p) || isCodexHome(p) ? refused : dirs).push(p);
   }
   return { dirs, refused };

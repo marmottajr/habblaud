@@ -332,7 +332,10 @@ function matchKnownProjectRoot(p: string, projectRoots?: ReadonlyMap<string, str
 }
 
 /**
- * - Ignora a pasta interna de dados `.gemini/`;
+ * Normaliza um caminho de projeto/arquivo (incluindo URIs `file://` e worktrees do T3):
+ * - Ignora pastas internas de dados (`.gemini/`, `.t3/userdata`, `.t3/caches`, etc.);
+ * - Mapeia worktrees do T3 (`<base>/.t3/worktrees/<projeto>/<worktree>/...`) para o projeto real via `projectRoots`
+ *   (ou `<base>/<projeto>` como reserva);
  * - Encaixa arquivos dentro de um projeto conhecido em `projectRoots` direto na raiz do projeto.
  */
 export function normalizeGeminiWorkspace(rawPath: string, projectRoots?: ReadonlyMap<string, string>): string | undefined {
@@ -342,6 +345,18 @@ export function normalizeGeminiWorkspace(rawPath: string, projectRoots?: Readonl
   const p = normalizeWinDrive(converted);
   if (!isAbsPath(p)) return undefined;
   if (/[\\/]\.gemini(?:[\\/]|$)/i.test(p)) return undefined;
+  if (/[\\/]\.t3[\\/](?:userdata|caches|runtime|bin|tools)(?:[\\/]|$)/i.test(p)) return undefined;
+
+  // Worktree do T3 Code conta como o projeto pai (<base>/.t3/worktrees/<projeto>/<worktree>/...)
+  const wt = /^(.+)[\\/]\.t3[\\/]worktrees[\\/]([^\\/]+)[\\/][^\\/]+(?:[\\/].*)?$/i.exec(p);
+  if (wt) {
+    const base = wt[1];
+    const projName = wt[2];
+    const mapped = projectRoots?.get(projName.toLowerCase());
+    if (mapped) return normalizeWinDrive(mapped);
+    const sep = base.includes('\\') ? '\\' : '/';
+    return normalizeWinDrive(`${base}${sep}${projName}`);
+  }
 
   const known = matchKnownProjectRoot(p, projectRoots);
   if (known) return known;
@@ -352,6 +367,7 @@ export function normalizeGeminiWorkspace(rawPath: string, projectRoots?: Readonl
 
 /**
  * Tenta deduzir a pasta de projeto real a partir de caminhos absolutos vistos nas ferramentas (ex.:
+ * `/home/ana/app/src/index.ts` → `/home/ana/app/src` ou `C:\Users\u\.t3\worktrees\habblaud\branch\...` → projeto
  * `habblaud`). Funciona com caminhos Windows mesmo quando o servidor roda em Linux (Docker).
  */
 export function inferWorkspacePath(paths: readonly string[], projectRoots?: ReadonlyMap<string, string>): string | undefined {
@@ -404,10 +420,57 @@ export function sanitizeGeminiTitle(raw: string): string {
   return truncate(maskSecrets(collapsed.slice(0, 1_000)), TITLE_MAX);
 }
 
-/** First safe line of the user prompt. */
+/**
+ * Remove blocos e prefixos técnicos injetados pelo T3 Code (`<t3_code_instructions>`, `<runtime_info>`,
+ * `[T3 Code: ...]`, `<user_request>`, `Act as the ... sub-agent for this task.`) para extrair a primeira frase real
+ * do pedido. Se o texto truncado só contiver instruções injetadas (sem pedido real), devolve string vazia para que o
+ * leitor tente `transcript_full.jsonl` ou o título dos metadados da sessão/thread.
+ */
 export function cleanPromptForTitle(raw: string): string {
-  return sanitizeGeminiTitle(raw);
+  // Remove blocos de instruções do T3 (fechados ou truncados sem tag de fechamento)
+  let s = raw
+    .replace(/<t3_code_instructions>[\s\S]*?(?:<\/t3_code_instructions>|$)/gi, ' ')
+    .replace(/<runtime_info>[\s\S]*?(?:<\/runtime_info>|$)/gi, ' ')
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*?(?:<\/ADDITIONAL_METADATA>|$)/gi, ' ')
+    .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?(?:<\/USER_SETTINGS_CHANGE>|$)/gi, ' ');
+
+  // Se houver <user_request>...</user_request>, prioriza o conteúdo interno
+  const inner = /<user_request>([\s\S]*?)(?:<\/user_request>|$)/i.exec(s);
+  if (inner) s = inner[1];
+  s = s.replace(/<\/?(?:USER_REQUEST|user_request)>/gi, ' ').trim();
+
+  // Extrai possível título de thread/tarefa mencionado no cabeçalho [T3 Code: ... "Título" ...] como reserva
+  let threadHint = '';
+  const bannerRe = /^\s*\[T3 Code:(?:[^\]"]|"[^"]*")*(?:\]|$)/i;
+  const subagentPrefixRe = /^\s*Act as (?:the|a|an)\s+(?:[^\r\n]{1,80}?\s+)?sub-?agent\s+for\s+this\s+task\.?(?:\s+|$)/i;
+  while (s) {
+    const banner = bannerRe.exec(s);
+    if (banner) {
+      if (!threadHint) {
+        const quoted = /(?:in T3 thread|delegated task)\s+"([^"]{2,120})"/i.exec(banner[0]);
+        if (quoted) threadHint = quoted[1].trim();
+      }
+      s = s.slice(banner[0].length).trim();
+      continue;
+    }
+    const sub = subagentPrefixRe.exec(s);
+    if (sub) {
+      s = s.slice(sub[0].length).trim();
+      continue;
+    }
+    break;
+  }
+
+  // Pega a primeira linha significativa (pula linhas vazias e separadores)
+  const lines = s
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !/^[-=_*#]{2,}$/.test(l));
+  const picked = lines[0] ?? threadHint;
+  return picked.replace(/\s+/g, ' ').trim();
 }
+
+// ------------------------------------------------------------------ parser por linha
 
 function pushActivity(
   state: GeminiState,

@@ -1560,13 +1560,15 @@ esquecidos três dias depois de o agente sair.
 
 ---
 
-## Gemini CLI
+## Gemini CLI, Antigravity e T3
 
 As sessões do Gemini CLI entram no escritório com selo **GEMINI** e histórico recente. O Habblaud lê arquivos `tmp/*/chats/session-*.jsonl` e os legados `session-*.json`, além de `.project_root` ou `projects.json` para identificar o projeto. A descoberta em modo somente leitura funciona sem instalar hooks. Use `GEMINI_CLI_HOME` ou `HABBLAUD_GEMINI_DIRS` para pastas de contas próprias e `HABBLAUD_GEMINI=0` para desligar a fonte. As montagens do Docker virão separadamente.
 
 Para atualizar o status ao vivo, rode `npm run gemini:install` no host. O instalador acrescenta handlers de observação ao `settings.json` do Gemini CLI e ao `config/hooks.json` do Antigravity depois de fazer backup, preservando os outros hooks. Confira com `npm run gemini:status` e remova apenas os handlers do Habblaud com `npm run gemini:uninstall`. O hook chama o endpoint local `/api/gemini/events` com nonce novo e prova HMAC da chave `~/.habblaud/codex-hook.key`; o endpoint usa a mesma verificação do Codex. Dicas de transcript só são aceitas para arquivos Gemini CLI em `tmp/*/chats/` e para `brain/<uuid>/.system_generated/logs/transcript.jsonl` do Antigravity na conta selecionada. O hook não decide permissões nem envia mensagens ao Gemini.
 
 As sessões do Antigravity são lidas de `antigravity*/brain/` e `presence/`; o leitor opcional de `conversation_summaries.db` abre apenas metadados de sessões, em modo somente leitura. Esse leitor SQLite requer [Node.js 22.13 ou mais recente](https://nodejs.org/download/release/v22.13.0/docs/api/sqlite.html) para usar `node:sqlite` sem flag. A [documentação oficial dos hooks do Antigravity](https://antigravity.google/docs/hooks/?tab=ide) especifica o formato global de `~/.gemini/config/hooks.json`, os handlers diretos para `PreInvocation` e `Stop` e os campos de controle opcionais na saída JSON. O Habblaud devolve `{}` para observar sem injetar etapas nem pedir continuação.
+
+As contas Antigravity do T3 Code são descobertas por `~/.t3/userdata/settings.json` e pelas sessões recentes em `~/.t3/userdata/statev2.sqlite`. Apenas instâncias habilitadas do provedor Antigravity entram na descoberta; segredos e credenciais não são lidos. O banco SQLite é aberto somente para leitura com `node:sqlite`, que requer [Node.js 22.13 ou mais recente](https://nodejs.org/download/release/v22.13.0/docs/api/sqlite.html). Use `HABBLAUD_T3_ANTIGRAVITY=0` para desligar a descoberta T3. O suporte ao Docker virá em uma alteração separada.
 
 ---
 

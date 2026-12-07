@@ -1553,13 +1553,15 @@ forgotten three days after the agent leaves.
 
 ---
 
-## Gemini CLI
+## Gemini CLI, Antigravity, and T3
 
 Gemini CLI sessions join the office with a **GEMINI** badge and recent history. Habblaud reads `tmp/*/chats/session-*.jsonl` and legacy `session-*.json` files, plus `.project_root` or `projects.json` to identify the project. This read-only discovery works without installing hooks. Use `GEMINI_CLI_HOME` or `HABBLAUD_GEMINI_DIRS` for custom account folders, and `HABBLAUD_GEMINI=0` to disable the source. Docker mounts follow separately.
 
 For live status updates, run `npm run gemini:install` on the host. It adds observation handlers to Gemini CLI `settings.json` and Antigravity `config/hooks.json` after backing up existing files, preserving other hooks. Check with `npm run gemini:status` and remove only Habblaud's handlers with `npm run gemini:uninstall`. The hook calls the local `/api/gemini/events` endpoint with a fresh nonce and HMAC proof from `~/.habblaud/codex-hook.key`; the endpoint uses the same verifier as Codex. Transcript hints are accepted only for Gemini CLI files under `tmp/*/chats/` and Antigravity `brain/<uuid>/.system_generated/logs/transcript.jsonl` in the selected account. The hook does not decide permissions or send messages to Gemini.
 
 Antigravity sessions are read from `antigravity*/brain/` and `presence/`; the optional `conversation_summaries.db` reader opens only session metadata in read-only mode. The SQLite reader needs [Node.js 22.13 or newer](https://nodejs.org/download/release/v22.13.0/docs/api/sqlite.html) for `node:sqlite` without a flag. The [official Antigravity hook documentation](https://antigravity.google/docs/hooks/?tab=ide) specifies the global `~/.gemini/config/hooks.json` layout, direct handlers for `PreInvocation` and `Stop`, and optional control fields in their JSON output. Habblaud returns `{}` to observe without injecting steps or requesting continuation.
+
+T3 Code Antigravity accounts are discovered from `~/.t3/userdata/settings.json` and recent sessions in `~/.t3/userdata/statev2.sqlite`. Only enabled Antigravity provider instances are considered; secrets and credentials are never read. The SQLite database is opened read only with `node:sqlite`, which requires [Node.js 22.13 or newer](https://nodejs.org/download/release/v22.13.0/docs/api/sqlite.html). Use `HABBLAUD_T3_ANTIGRAVITY=0` to disable T3 discovery. Docker support follows in a separate change.
 
 ---
 

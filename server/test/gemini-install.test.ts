@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +10,7 @@ import {
   HOOK_SCRIPT,
   antigravityInstallState,
   cliInstallState,
+  discoverGeminiHomes,
   planAntigravityInstall,
   planAntigravityUninstall,
   planCliInstall,
@@ -165,5 +167,23 @@ describe('gemini-install.ts (arquivos, HOME falso) e hook.mjs real', () => {
     });
     expect(res.status).toBe(0);
     expect(res.stdout.trim()).toBe('{}');
+  });
+
+  it('discoverGeminiHomes ignora contas isoladas do T3 Antigravity (~/.t3/userdata/providers/antigravity/<hash>)', () => {
+    const home = tempDir();
+    const geminiDir = join(home, '.gemini');
+    mkdirSync(join(geminiDir, 'antigravity', 'brain'), { recursive: true });
+    const inst = 'antigravity_example-account-a';
+    const hash = createHash('sha256').update(inst).digest('hex');
+    const t3AccountDir = join(home, '.t3', 'userdata', 'providers', 'antigravity', hash);
+    const logs = join(t3AccountDir, 'antigravity-acp', 'brain', '11111111-1111-4111-8111-111111111111', '.system_generated', 'logs');
+    mkdirSync(logs, { recursive: true });
+    writeFileSync(join(logs, 'transcript.jsonl'), '{"type":"USER_INPUT","content":"oi"}\n', 'utf8');
+    writeFileSync(
+      join(home, '.t3', 'userdata', 'settings.json'),
+      JSON.stringify({ providerInstances: { [inst]: { driver: 'antigravity', enabled: true, displayName: 'example-account-a' } } }),
+      'utf8',
+    );
+    expect(discoverGeminiHomes({}, home)).toEqual({ dirs: [geminiDir], refused: [] });
   });
 });
