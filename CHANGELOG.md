@@ -10,6 +10,14 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Layout individual:** em **Configurações › Layout do escritório**, a opção **Individual** divide a sala de projetos em três cubículos iguais na horizontal, com divisórias e entradas pelo corredor. Contribuição de @edu-lara (#295).
+
+### Alterado
+
+- **Nomes dos layouts:** o seletor **Layout do escritório** agora oferece as opções **Completo**, **Compacto** e **Individual**, com nomes padronizados também em inglês, espanhol e francês. Contribuição de @edu-lara (#295).
+
 ## [1.0.7] - 2026-12-07
 
 ### Corrigido
