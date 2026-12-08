@@ -3194,7 +3194,7 @@
 .ui-empty__close:hover,
 .ui-empty__close:focus-visible {
   color: var(--ui-text);
-  background: var(--ui-hover);
+  background: var(--ui-bg-hover);
   border-color: var(--ui-line);
   outline: none;
 }
