@@ -59,18 +59,19 @@ export function toggleFavorite(saved: readonly RecentSession[], s: RecentSession
  */
 export function agentSession(agent: AgentInfo, room: Pick<RoomInfo, 'path'> | undefined, demo: boolean): RecentSession | null {
   if (demo || agent.kind !== 'main' || !agent.account || !agent.sessionId) return null;
+  const project = agent.cwd ?? room?.path;
   const s: RecentSession = {
     account: agent.account,
     sessionId: agent.sessionId,
     // Cwd do projeto codificado como o servidor faz (todo caractere não alfanumérico vira "-").
-    projectDir: room?.path ? room.path.replace(/[^a-zA-Z0-9]/g, '-') : '',
+    projectDir: project ? project.replace(/[^a-zA-Z0-9]/g, '-') : '',
     lastAt: agent.lastEventAt || agent.startedAt,
     firstAt: agent.startedAt,
     size: 0,
     open: false,
   };
   if (agent.provider === 'codex') s.provider = 'codex';
-  if (room?.path) s.project = room.path;
+  if (project) s.project = project;
   if (agent.title) s.title = agent.title;
   return s;
 }

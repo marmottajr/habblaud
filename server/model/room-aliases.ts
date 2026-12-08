@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { errMsg, log } from '../log';
 import { tr } from '../../shared/i18n';
+import { isGroupedRoomId, projectNameKey } from './rooms';
 
 export const ROOM_NAME_MAX = 40;
 
@@ -38,6 +39,23 @@ export class RoomAliases {
   get(path: string): string | undefined {
     const k = pathKey(path);
     return this.aliases.get(k) ?? this.defaults.get(k);
+  }
+
+  /**
+   * Verdadeiro quando duas ou mais pastas com o mesmo nome final (`projectKey`) receberam apelidos diferentes:
+   * permite dar ids estáveis distintos a cada uma independente de qual abrir primeiro.
+   */
+  hasConflictForProjectKey(projectKey: string): boolean {
+    const seen = new Set<string>();
+    const check = (map: ReadonlyMap<string, string>) => {
+      for (const [k, v] of map) {
+        if (isGroupedRoomId(k) || projectNameKey(k) !== projectKey) continue;
+        seen.add(v.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase());
+        if (seen.size > 1) return true;
+      }
+      return false;
+    };
+    return check(this.aliases) || check(this.defaults);
   }
 
   /** Define o nome da sala da pasta; vazio volta ao padrão. Devolve o nome em uso. */

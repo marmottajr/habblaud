@@ -129,6 +129,7 @@ function canaryOffice(): { rooms: RoomInfo[]; agents: AgentInfo[] } {
     lastEventAt: 1_700_000_000_456,
     statusSince: 1_700_000_000_789,
     role: 'CANARIO-PAPEL',
+    cwd: '/Users/CANARIO-CWD/app',
     canMessage: true,
   };
   const agents = [

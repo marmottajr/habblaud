@@ -41,12 +41,18 @@ export interface FolderOption {
 export function spawnFolders(snap: Pick<OfficeSnapshot, 'rooms' | 'agents'> | null | undefined): string[] {
   if (!snap) return [];
   const last = new Map<string, number>();
-  for (const a of snap.agents) last.set(a.roomId, Math.max(last.get(a.roomId) ?? 0, a.lastEventAt ?? 0));
-  const paths = [...snap.rooms]
-    .filter((r) => !isDemoId(r.id) && /^(\/|[A-Za-z]:[\\/])/.test(r.path ?? ''))
-    .sort((a, b) => (last.get(b.id) ?? 0) - (last.get(a.id) ?? 0))
-    .map((r) => r.path);
-  return [...new Set(paths)];
+  const byPath = new Map<string, number>();
+  const validPath = (p: string | undefined): p is string => !!p && /^(\/|[A-Za-z]:[\\/])/.test(p);
+  for (const a of snap.agents) {
+    last.set(a.roomId, Math.max(last.get(a.roomId) ?? 0, a.lastEventAt ?? 0));
+    if (!(a.id && isDemoId(a.id)) && !isDemoId(a.roomId ?? '') && validPath(a.cwd)) {
+      byPath.set(a.cwd, Math.max(byPath.get(a.cwd) ?? 0, a.lastEventAt ?? 0));
+    }
+  }
+  for (const r of snap.rooms) {
+    if (!isDemoId(r.id) && validPath(r.path)) byPath.set(r.path, Math.max(byPath.get(r.path) ?? 0, last.get(r.id) ?? 0));
+  }
+  return [...byPath.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p);
 }
 
 /** Caminho curto para a lista: a pasta pessoal vira "~". */

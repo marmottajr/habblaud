@@ -9,7 +9,8 @@ import { setQuiet } from '../log';
 import { tempDir } from '../test/fixtures';
 import { NameStore } from './names';
 import { DONE_GRACE_MS, Office, OFFLINE_GRACE_MS, SNAPSHOT_RECENT, type OfficeDeps } from './office';
-import { normalizeCwd, roomDisplayNames, SlotAllocator } from './rooms';
+import { RoomAliases } from './room-aliases';
+import { isGroupedRoomId, normalizeCwd, roomDisplayNames, SlotAllocator } from './rooms';
 
 setQuiet(true);
 
@@ -334,6 +335,142 @@ describe('Office', () => {
     on.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/loja', role: 'x', startedAt: on.now(), status: 'working' });
     on.office.applyTranscript('acc:1', { title: 'Carrinho de compras', tasks: [], stats: on.office.get('acc:1')!.stats });
     expect(on.office.roomName('/p/loja')).toBe('Minha loja');
+  });
+
+  it('com groupRoomsByName, agrupa pastas diferentes do mesmo projeto numa sala só, prefere maiúsculas e guarda o cwd real de cada agente', () => {
+    const { office, now } = makeOffice(undefined, { groupRoomsByName: true });
+    office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: String.raw`C:\Users\alice\habblaud`, role: 'x', startedAt: now(), status: 'working' });
+    office.addMain({ id: 'codex:1', provider: 'codex', account: '.codex', sessionId: 's2', cwd: String.raw`C:\www\Habblaud`, role: 'x', startedAt: now(), status: 'idle' });
+    const snap = office.commit().snapshot;
+    expect(snap.rooms).toHaveLength(1);
+    expect(snap.rooms[0].id).toBe('group:habblaud');
+    expect(snap.rooms[0].name).toBe('Habblaud');
+    expect(snap.rooms[0].path).toBe(String.raw`C:\www\Habblaud`);
+    expect(snap.agents.map((a) => a.roomId)).toEqual([snap.rooms[0].id, snap.rooms[0].id]);
+    expect(snap.agents.map((a) => a.cwd)).toEqual([String.raw`C:\Users\alice\habblaud`, String.raw`C:\www\Habblaud`]);
+    expect(office.agentCwd('acc:1')).toBe(String.raw`C:\Users\alice\habblaud`);
+    expect(office.agentCwd('codex:1')).toBe(String.raw`C:\www\Habblaud`);
+
+    office.addSub({ id: 'sub:1', parentId: 'acc:1', sessionId: 's1', role: 'Explore', startedAt: now(), background: false });
+    expect(office.get('sub:1')!.cwd).toBe(String.raw`C:\Users\alice\habblaud`);
+
+    office.moveMain('acc:1', '/srv/habblaud');
+    expect(office.agentCwd('acc:1')).toBe('/srv/habblaud');
+    expect(office.get('acc:1')!.cwd).toBe('/srv/habblaud');
+    expect(office.get('sub:1')!.cwd).toBe('/srv/habblaud');
+    expect(office.get('acc:1')!.roomId).toBe(snap.rooms[0].id);
+    expect(office.commit().snapshot.agents.find((a) => a.id === 'acc:1')!.cwd).toBe('/srv/habblaud');
+  });
+
+  it('com groupRoomsByName, id, path, personagem e apelido da sala ficam estáveis independente da ordem de chegada dos clones', () => {
+    const tmp = tempDir('habblaud-group-stable-');
+    try {
+      const namesFile = join(tmp.dir, 'names.json');
+      const aliasesFile = join(tmp.dir, 'rooms.json');
+
+      // Personagem legado salvo antes de ligar HABBLAUD_GROUP_ROOMS num dos clones: migra sem 409 e vale para o outro clone.
+      const legacyNames = new NameStore(namesFile);
+      legacyNames.setCharacter('/home/alice/habblaud', { name: 'Zé Projeto', look: 'm', seed: 77, parts: { hairStyle: 'bob' }, owner: 's1' });
+      legacyNames.flush();
+
+      // Boot 1: clone A (/home/alice/habblaud) abre primeiro, depois clone B (/srv/Habblaud); usuário renomeia e edita personagem.
+      const names1 = new NameStore(namesFile);
+      names1.load();
+      const aliases1 = new RoomAliases(aliasesFile);
+      aliases1.load();
+      const boot1 = makeOffice(names1, {
+        groupRoomsByName: true,
+        roomAlias: (p) => aliases1.get(p),
+        roomAliasConflict: (k) => aliases1.hasConflictForProjectKey(k),
+      });
+      boot1.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/home/alice/habblaud', role: 'x', startedAt: boot1.now(), status: 'working' });
+      boot1.office.addMain({ id: 'acc:2', account: 'acc', sessionId: 's2', cwd: '/srv/Habblaud', role: 'x', startedAt: boot1.now(), status: 'idle' });
+      const snap1 = boot1.office.commit().snapshot;
+      expect(snap1.rooms).toHaveLength(1);
+      expect(snap1.rooms[0].id).toBe('group:habblaud');
+      expect(snap1.rooms[0].path).toBe('/srv/Habblaud');
+      expect(snap1.agents.find((a) => a.id === 'acc:1')!.name).toBe('Zé Projeto');
+      expect(boot1.office.setCharacter('acc:1', { name: 'Zé Projeto', seed: 88, parts: { hairStyle: 'afro' } })).toEqual({ result: 'ok' });
+
+      const renameGrouped = (office: Office, aliases: RoomAliases, id: string, name: string) => {
+        if (isGroupedRoomId(id)) {
+          aliases.set(id, name);
+          for (const p of office.roomPaths(id)) if (aliases.get(p) !== undefined) aliases.set(p, '');
+        } else {
+          aliases.set(office.roomPath(id)!, name);
+        }
+        office.refreshRoomNames();
+      };
+      renameGrouped(boot1.office, aliases1, snap1.rooms[0].id, 'QG Habblaud');
+      names1.flush();
+
+      // Boot 2: ordem invertida — só o clone B (/srv/Habblaud) abre primeiro, depois o clone A.
+      const names2 = new NameStore(namesFile);
+      names2.load();
+      const aliases2 = new RoomAliases(aliasesFile);
+      aliases2.load();
+      const boot2 = makeOffice(names2, {
+        groupRoomsByName: true,
+        roomAlias: (p) => aliases2.get(p),
+        roomAliasConflict: (k) => aliases2.hasConflictForProjectKey(k),
+      });
+      boot2.office.addMain({ id: 'acc:2', account: 'acc', sessionId: 's1', cwd: '/srv/Habblaud', role: 'x', startedAt: boot2.now(), status: 'working' });
+      const snap2OnlyB = boot2.office.commit().snapshot;
+      expect(snap2OnlyB.rooms[0].id).toBe('group:habblaud');
+      expect(snap2OnlyB.rooms[0].name).toBe('QG Habblaud');
+      expect(snap2OnlyB.agents[0].name).toBe('Zé Projeto');
+      expect(snap2OnlyB.agents[0].seed).toBe(88);
+
+      boot2.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's2', cwd: '/home/alice/habblaud', role: 'x', startedAt: boot2.now(), status: 'idle' });
+      const snap2Both = boot2.office.commit().snapshot;
+      expect(snap2Both.rooms[0].id).toBe(snap1.rooms[0].id);
+      expect(snap2Both.rooms[0].path).toBe(snap1.rooms[0].path);
+      expect(snap2Both.rooms[0].seed).toBe(snap1.rooms[0].seed);
+
+      // Limpar apelido de sala agrupada remove também qualquer apelido legado das pastas dela.
+      aliases2.set('/home/alice/habblaud', 'Legado');
+      renameGrouped(boot2.office, aliases2, 'group:habblaud', '');
+      expect(boot2.office.roomName('group:habblaud')).toBe('Habblaud');
+
+      // Duas pastas com apelidos individuais diferentes mantêm o mesmo room.id em qualquer ordem de abertura.
+      const aliases3 = new RoomAliases(null);
+      aliases3.set('/empresa/app', 'App Empresa');
+      aliases3.set('/pessoal/app', 'App Pessoal');
+      const orderA = makeOffice(undefined, { groupRoomsByName: true, roomAlias: (p) => aliases3.get(p), roomAliasConflict: (k) => aliases3.hasConflictForProjectKey(k) });
+      orderA.office.addMain({ id: 'a:1', account: 'a', sessionId: 's1', cwd: '/empresa/app', role: 'x', startedAt: orderA.now(), status: 'working' });
+      orderA.office.addMain({ id: 'a:2', account: 'a', sessionId: 's2', cwd: '/pessoal/app', role: 'x', startedAt: orderA.now(), status: 'working' });
+      const orderB = makeOffice(undefined, { groupRoomsByName: true, roomAlias: (p) => aliases3.get(p), roomAliasConflict: (k) => aliases3.hasConflictForProjectKey(k) });
+      orderB.office.addMain({ id: 'a:2', account: 'a', sessionId: 's2', cwd: '/pessoal/app', role: 'x', startedAt: orderB.now(), status: 'working' });
+      orderB.office.addMain({ id: 'a:1', account: 'a', sessionId: 's1', cwd: '/empresa/app', role: 'x', startedAt: orderB.now(), status: 'working' });
+      const roomsA = new Map(orderA.office.commit().snapshot.rooms.map((r) => [r.name, r.id]));
+      const roomsB = new Map(orderB.office.commit().snapshot.rooms.map((r) => [r.name, r.id]));
+      expect(roomsA.get('App Empresa')).toBe(roomsB.get('App Empresa'));
+      expect(roomsA.get('App Pessoal')).toBe(roomsB.get('App Pessoal'));
+      expect(roomsA.get('App Empresa')).not.toBe(roomsA.get('App Pessoal'));
+    } finally {
+      tmp.cleanup();
+    }
+  });
+
+  it('com groupRoomsByName, respeita apelidos de Renomear e mantém separadas pastas com apelidos diferentes', () => {
+    const oneAlias = makeOffice(undefined, {
+      groupRoomsByName: true,
+      roomAlias: (p) => (p === '/srv/Habblaud' ? 'Escritório Central' : undefined),
+    });
+    oneAlias.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/home/alice/habblaud', role: 'x', startedAt: oneAlias.now(), status: 'working' });
+    oneAlias.office.addMain({ id: 'acc:2', account: 'acc', sessionId: 's2', cwd: '/srv/Habblaud', role: 'x', startedAt: oneAlias.now(), status: 'idle' });
+    const merged = oneAlias.office.commit().snapshot;
+    expect(merged.rooms).toHaveLength(1);
+    expect(merged.rooms[0].name).toBe('Escritório Central');
+
+    const distinctAliases = makeOffice(undefined, {
+      groupRoomsByName: true,
+      roomAlias: (p) => (p === '/empresa/app' ? 'App Empresa' : p === '/pessoal/app' ? 'App Pessoal' : undefined),
+    });
+    distinctAliases.office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/empresa/app', role: 'x', startedAt: distinctAliases.now(), status: 'working' });
+    distinctAliases.office.addMain({ id: 'acc:2', account: 'acc', sessionId: 's2', cwd: '/pessoal/app', role: 'x', startedAt: distinctAliases.now(), status: 'idle' });
+    const separate = distinctAliases.office.commit().snapshot;
+    expect(separate.rooms.map((r) => r.name)).toEqual(['App Empresa', 'App Pessoal']);
   });
 
   it('avisos com dedupe de 10 s e feed em lote', () => {

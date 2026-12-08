@@ -1,4 +1,5 @@
 // Salas do escritório: identidade (cwd normalizado), nome exibido e posição (slot) no prédio.
+import { hash32 } from '../../shared/hash';
 
 /**
  * cwd normalizado (id da sala), igual para o Claude Code e o Codex na mesma pasta:
@@ -41,6 +42,54 @@ function fromFileUri(p: string): string {
 
 function segments(path: string): string[] {
   return path.split(/[\\/]+/).filter(Boolean);
+}
+
+/** Último segmento do caminho (nome da pasta do projeto), ou undefined para raiz/drive puro (`/` ou `C:`). */
+export function projectBaseName(path: string): string | undefined {
+  const segs = segments(path);
+  if (!segs.length || (segs.length === 1 && /^[a-z]:$/i.test(segs[0]))) return undefined;
+  return segs[segs.length - 1];
+}
+
+/** Chave normalizada (sem diferenciar maiúsculas) do nome da pasta do projeto, para agrupar pastas do mesmo projeto. */
+export function projectNameKey(path: string): string | undefined {
+  return projectBaseName(path)?.normalize('NFC').toLowerCase();
+}
+
+export const GROUP_ROOM_PREFIX = 'group:';
+
+export function isGroupedRoomId(id: string): boolean {
+  return id.startsWith(GROUP_ROOM_PREFIX);
+}
+
+/** Nome-chave de um id de sala agrupada ("group:habblaud" ou "group:app#1a2b" → "habblaud" / "app"). */
+export function groupedRoomKey(id: string): string | undefined {
+  if (!isGroupedRoomId(id)) return undefined;
+  const rest = id.slice(GROUP_ROOM_PREFIX.length);
+  const hash = rest.indexOf('#');
+  const key = hash >= 0 ? rest.slice(0, hash) : rest;
+  return key || undefined;
+}
+
+/** Id estável de uma sala agrupada pelo nome final da pasta (com sufixo determinístico quando separada por apelido próprio). */
+export function groupedRoomId(key: string, distinctAlias?: string): string {
+  if (!distinctAlias) return `${GROUP_ROOM_PREFIX}${key}`;
+  const norm = distinctAlias.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+  return `${GROUP_ROOM_PREFIX}${key}#${hash32(norm).toString(36)}`;
+}
+
+/**
+ * Escolhe o caminho representativo de uma sala agrupada de forma determinística (independente da ordem de chegada):
+ * 1) prefere basename com letra maiúscula ("Habblaud" antes de "habblaud");
+ * 2) menor profundidade de diretórios;
+ * 3) ordem lexicográfica.
+ */
+export function pickCanonicalRoomPath(paths: Iterable<string>): string | undefined {
+  const unique = [...new Set(paths)];
+  if (!unique.length) return undefined;
+  const hasUpper = (p: string) => (/\p{Lu}/u.test(projectBaseName(p) ?? '') ? 1 : 0);
+  unique.sort((a, b) => hasUpper(b) - hasUpper(a) || segments(a).length - segments(b).length || (a < b ? -1 : a > b ? 1 : 0));
+  return unique[0];
 }
 
 /**

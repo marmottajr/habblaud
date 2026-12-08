@@ -344,7 +344,9 @@ export class ClaudeWatcher implements AgentSource {
       office.switchSession(key, entry.sessionId);
       t = fresh;
     }
-    if (t.entry.cwd !== entry.cwd) office.moveMain(key, entry.cwd);
+    const curCwd = officeCwd(t.entry, this.opts.platform ?? process.platform);
+    const nextCwd = officeCwd(entry, this.opts.platform ?? process.platform);
+    if (curCwd !== nextCwd) office.moveMain(key, nextCwd);
     t.entry = entry;
     this.pumpMain(t);
     this.scanSubagents(t, boot);

@@ -546,7 +546,7 @@ export class DayPanel implements UiComponent {
         h(
           'span',
           { class: 'ui-day__bar-head' },
-          h('span', { class: 'ui-day__bar-name', text: r.name, title: r.id }),
+          h('span', { class: 'ui-day__bar-name', text: r.name, title: r.id.startsWith('group:') ? r.name : r.id }),
           h('span', { class: 'ui-day__bar-value' }, this.visible.has('waiting') ? h('strong', { text: r.waiting }) : null, h('span', { class: 'ui-day__muted', text: r.totalText })),
         ),
         track,

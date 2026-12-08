@@ -66,6 +66,7 @@ const ACK_MAX = 50;
 /** O que o registro usa do Office (interface mínima: facilita os testes). */
 export interface OfficeLike {
   get(id: string): AgentInfo | undefined;
+  agentCwd?(id: string): string | undefined;
   list(): AgentInfo[];
   markDirty(): void;
   addActivity(id: string, activity: Activity, current: boolean): void;
@@ -409,7 +410,8 @@ export class MessageRegistry {
    */
   projectOf(agentId: string): string | undefined {
     const a = this.opts.office.get(agentId);
-    return present(a) && a.kind === 'main' && a.roomId.startsWith('/') ? a.roomId : undefined;
+    const cwd = this.opts.office.agentCwd?.(agentId) ?? a?.roomId;
+    return present(a) && a.kind === 'main' && cwd?.startsWith('/') ? cwd : undefined;
   }
 
   /**
