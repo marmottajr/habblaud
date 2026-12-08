@@ -234,6 +234,7 @@ export class SettingsPopover implements UiComponent {
           tr('Escritório sempre a 10 quadros por segundo (5 com a janela sem foco), mesmo com gente andando, e cenário em resolução menor. Menos CPU e bateria; quem anda fica um pouco aos saltos.'),
           flip('powerSave'),
         ),
+        sw('carArrivals', tr('Chegada de carro'), tr('Alguns agentes chegam de carro pela rua; desligado, todos sobem pelo elevador.'), flip('carArrivals')),
       ),
       h(
         'div',

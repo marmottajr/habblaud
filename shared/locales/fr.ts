@@ -622,6 +622,8 @@ export const FR: Readonly<Record<string, string>> = {
   "Configurações": "Réglages",
   "Escritório": "Bureau",
   "Mostrar nomes": "Afficher les noms",
+  "Chegada de carro": "Arrivée en voiture",
+  "Alguns agentes chegam de carro pela rua; desligado, todos sobem pelo elevador.": "Certains agents arrivent en voiture par la rue ; désactivé, tout le monde prend l'ascenseur.",
   "Economia de energia": "Économie d'énergie",
   "Escritório sempre a 10 quadros por segundo (5 com a janela sem foco), mesmo com gente andando, e cenário em resolução menor. Menos CPU e bateria; quem anda fica um pouco aos saltos.": "Bureau toujours à 10 images par seconde (5 quand la fenêtre n'a pas le focus), même quand des personnages marchent, et décor en plus basse résolution. Moins de CPU et de batterie ; les personnages qui marchent sont un peu saccadés.",
   "Etiqueta com o nome acima de cada personagem.": "Étiquette avec le nom au-dessus de chaque personnage.",

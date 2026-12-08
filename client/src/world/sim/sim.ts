@@ -482,7 +482,7 @@ export class Sim {
     ch.shellDoneAt = latestShellDone(a)?.at ?? 0;
     this.chars.set(a.id, ch);
     if (first) return ch;
-    const byCar = this.carsOn && a.kind === 'main' && (this.arrivalOverride.get(a.id) ?? (arrivesByCar(a.id) ? 'car' : 'elevator')) === 'car';
+    const byCar = this.carsOn && a.kind === 'main' && (this.arrivalOverride.get(a.id) ?? (this.options().carArrivals !== false && arrivesByCar(a.id) ? 'car' : 'elevator')) === 'car';
     if (byCar) {
       const g = streetGeometry(this.building.cols);
       this.street.call(a.id, now);

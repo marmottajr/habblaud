@@ -24,6 +24,8 @@ export interface WorldOptions {
    * na densidade da tela. Bem menos CPU em telas de densidade 2–3.
    */
   powerSave?: boolean;
+  /** (Opcional, aditivo) Parte dos agentes principais chega de carro; false = todos pelo elevador. Padrão: true. */
+  carArrivals?: boolean;
 }
 
 /** Núcleo do prédio: completo (recepção, banheiros, copa e lounge) ou compacto (recepção e um lounge com copa). */

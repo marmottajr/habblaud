@@ -845,6 +845,14 @@ describe('chegada de carro', () => {
     expect(elev).toBe(0);
   });
 
+  it('com a chegada de carro desligada, principal com id de carro sai do elevador', () => {
+    const [id] = ids(true, 1);
+    const sim = new Sim(art, () => ({ ...DEFAULT_WORLD_OPTIONS, liveliness: 'calm', carArrivals: false }), null, { cars: true, street: new Street(mulberry32(5), false) });
+    sim.applySnapshot(snap(rooms, [agent('ana', '/a', 'working')]), T0);
+    sim.applySnapshot(snap(rooms, [agent('ana', '/a', 'working'), agent(id, '/a', 'working')], 2), T0 + 200);
+    expect(stepOf(sim.chars.get(id)!)).toBe('elevOut');
+  });
+
   it('subagente com id de carro sai do elevador; a carga inicial nunca tem carro', () => {
     const [id] = ids(true, 1);
     const { sim } = start([agent(id, '/a', 'working', { kind: 'sub', parentId: 'ana' })]);
