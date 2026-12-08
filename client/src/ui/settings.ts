@@ -157,8 +157,8 @@ export class SettingsPopover implements UiComponent {
     this.coreLayout = segmented<UiPrefs['coreLayout']>(
       tr('Layout do escritório'),
       [
-        ['full', tr('Completas')],
-        ['compact', tr('Compactas')],
+        ['full', tr('Completo')],
+        ['compact', tr('Compacto')],
         ['individual', tr('Individual')],
       ],
       (v) => {
