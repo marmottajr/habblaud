@@ -17,6 +17,15 @@ describe('spawnFolders', () => {
       { roomId: 'r4', lastEventAt: 20 },
     ];
     expect(spawnFolders({ rooms, agents } as never)).toEqual(['/Users/a/novo', 'C:\\code\\win', '/Users/a/antigo']);
+    expect(
+      spawnFolders({
+        rooms: [{ id: 'group:app', path: '/srv/App' }],
+        agents: [
+          { id: 'a1', roomId: 'group:app', cwd: '/home/alice/app', lastEventAt: 80 },
+          { id: 'a2', roomId: 'group:app', cwd: '/srv/App', lastEventAt: 40 },
+        ],
+      } as never),
+    ).toEqual(['/home/alice/app', '/srv/App']);
     expect(spawnFolders(null)).toEqual([]);
   });
 });

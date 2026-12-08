@@ -928,7 +928,7 @@ Tudo funciona sem configurar nada. Se precisar ajustar, use variáveis de ambien
 | `HABBLAUD_USAGE_DIR` | `~/.habblaud/usage` | Onde o mod (ou o tap de statusline) grava o uso. |
 | `HABBLAUD_DEMO` | desligado | `1` liga o modo demonstração ao iniciar. |
 | `HABBLAUD_ROOM_TITLES` | desligado | `1` dá a cada sala o título da sessão (a do agente principal) em vez do nome da pasta. O nome que você der em Renomear continua valendo. |
-| `HABBLAUD_GROUP_ROOMS` | desligado | `1` agrupa na mesma sala pastas diferentes cujo projeto tenha o mesmo nome final (ex.: dois clones do mesmo repositório). Pastas com nomes diferentes dados em Renomear continuam separadas. |
+| `HABBLAUD_GROUP_ROOMS` | desligado | `1` agrupa na mesma sala pastas diferentes com o mesmo nome final (ex.: dois clones do mesmo repositório). **Atenção:** a junção olha **somente o nome final da pasta** — projetos distintos como `/empresa/app` e `/pessoal/app` **viram a mesma sala** (salvo se receberem nomes diferentes em Renomear). |
 | `HABBLAUD_ALLOWED_HOSTS` | — | Nomes extras aceitos no endereço (ex.: `meu-mac.local`), além de `localhost` e IPs. |
 | `HABBLAUD_TERMINAL` | ligado (só com acesso local) | `0` desliga o terminal, responder e mandar mensagens pelo escritório e o editor de personagem. Com a porta exposta eles já ficam desligados, sem opção de ligar. |
 | `HABBLAUD_PTY` | desligado | `1` liga o terminal interativo (abrir, assumir e encerrar sessões do Claude Code pelo escritório; só com acesso local e fora do Docker) e o **Novo agente** (também no Docker, pelo `npm run codex:bridge`). Leia o aviso em [Privacidade e segurança](#privacidade-e-segurança). |

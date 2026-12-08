@@ -917,7 +917,7 @@ Everything works without configuring anything. If you need to adjust something, 
 | `HABBLAUD_USAGE_DIR` | `~/.habblaud/usage` | Where the mod (or the statusline tap) writes usage. |
 | `HABBLAUD_DEMO` | off | `1` turns on demo mode at startup. |
 | `HABBLAUD_ROOM_TITLES` | off | `1` names each room after the title of its session (the main agent's) instead of the folder name. A name you set with Rename still wins. |
-| `HABBLAUD_GROUP_ROOMS` | off | `1` groups different folders that share the same final project name (e.g. two checkouts of the same repository) into a single room. Folders given different names with Rename stay separate. |
+| `HABBLAUD_GROUP_ROOMS` | off | `1` groups different folders with the same final name (e.g. two checkouts of the same repository) into a single room. **Note:** matching uses **only the final folder name** — unrelated projects such as `/company/app` and `/personal/app` **become the same room** (unless given different names with Rename). |
 | `HABBLAUD_ALLOWED_HOSTS` | — | Extra names accepted in the address (e.g. `meu-mac.local`), besides `localhost` and IPs. |
 | `HABBLAUD_TERMINAL` | on (local access only) | `0` turns off the terminal, answering and sending messages from the office, and the character editor. With the port exposed they're already off, with no way to turn them on. |
 | `HABBLAUD_PTY` | off | `1` turns on the interactive terminal (open, take over and end Claude Code sessions from the office; local access only and outside Docker) and **New agent** (also in Docker, through `npm run codex:bridge`). Read the warning in [Privacy and security](#privacy-and-security). |

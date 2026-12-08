@@ -339,6 +339,7 @@ export function matchesQuery(agent: AgentInfo, room: RoomInfo | undefined, accou
       agent.title ?? '',
       room?.name ?? '',
       room?.path ?? '',
+      agent.cwd ?? '',
       accountText(account),
       agent.activity?.text ?? '',
       // Quem espera um shell também aparece ao buscar "shell" (ou pelo rótulo do comando).

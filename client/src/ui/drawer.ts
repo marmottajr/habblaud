@@ -569,7 +569,8 @@ class AgentView {
     setText(this.accEmail, accSub);
     setHidden(this.accEmail, !accSub);
     setText(this.roomName, room?.name ?? a.roomId);
-    setTitle(this.roomBtn, room ? tr('{0}\nClique para ver a sala', [room.path]) : '');
+    const agentPath = a.cwd ?? room?.path;
+    setTitle(this.roomBtn, room && agentPath ? tr('{0}\nClique para ver a sala', [agentPath]) : '');
     setHidden(this.gone, !!live);
     this.el.classList.toggle('is-gone', !live);
 

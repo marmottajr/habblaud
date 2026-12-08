@@ -23,6 +23,7 @@ import { errMsg, log } from './log';
 import { NameStore } from './model/names';
 import { Office } from './model/office';
 import { RoomAliases } from './model/room-aliases';
+import { isGroupedRoomId } from './model/rooms';
 import { createPtyRoutes } from './http/pty';
 import { claudeBinFrom, isExecutableFile, loadPty, PtyManager, type ScreenFactory, type SpawnPty } from './pty/manager';
 import { loadHeadlessScreen } from './pty/screen';
@@ -132,6 +133,7 @@ const accounts = new AccountsService({
 const office = new Office({
   names,
   roomAlias: (path) => roomAliases.get(path),
+  roomAliasConflict: (key) => roomAliases.hasConflictForProjectKey(key),
   roomTitles: config.roomTitles,
   groupRoomsByName: config.groupRoomsByName,
   version: config.version,
@@ -468,7 +470,12 @@ const api = createApiHandler({
   renameRoom: (id, name) => {
     const path = office.roomPath(id);
     if (!path) return undefined;
-    roomAliases.set(path, name);
+    if (isGroupedRoomId(id)) {
+      roomAliases.set(id, name);
+      for (const p of office.roomPaths(id)) if (roomAliases.get(p) !== undefined) roomAliases.set(p, '');
+    } else {
+      roomAliases.set(path, name);
+    }
     office.refreshRoomNames();
     return office.roomName(id);
   },
@@ -493,8 +500,15 @@ const api = createApiHandler({
   spawnFolders: async () => {
     const snap = hub.current();
     const last = new Map<string, number>();
-    for (const a of snap.agents) last.set(a.roomId, Math.max(last.get(a.roomId) ?? 0, a.lastEventAt ?? 0));
-    const rooms = snap.rooms.filter((r) => !isDemoId(r.id)).map((r) => ({ path: r.path, lastAt: last.get(r.id) ?? 0 }));
+    const byPath = new Map<string, number>();
+    for (const a of snap.agents) {
+      last.set(a.roomId, Math.max(last.get(a.roomId) ?? 0, a.lastEventAt ?? 0));
+      if (!(a.id && isDemoId(a.id)) && a.cwd) byPath.set(a.cwd, Math.max(byPath.get(a.cwd) ?? 0, a.lastEventAt ?? 0));
+    }
+    for (const r of snap.rooms) {
+      if (!isDemoId(r.id)) byPath.set(r.path, Math.max(byPath.get(r.path) ?? 0, last.get(r.id) ?? 0));
+    }
+    const rooms = [...byPath].map(([path, lastAt]) => ({ path, lastAt }));
     return recentFolders(history ? await history.list().catch(() => []) : [], rooms);
   },
   codexLive,

@@ -938,7 +938,7 @@ export class TerminalPanel implements UiComponent, TerminalControl {
     if (a) setVariant(this.roleEl, 'ui-role--', a.kind);
     const room = a ? this.ctx.store.room(a.roomId) : undefined;
     setText(this.roomEl, room ? tr('sala {0}', [room.name]) : '');
-    setTitle(this.roomEl, room?.path ?? '');
+    setTitle(this.roomEl, a?.cwd ?? room?.path ?? '');
     setHidden(this.roomEl, !room);
     setAttr(this.el, 'aria-label', tr('Terminal de {0}', [name]));
     this.el.classList.toggle('is-gone', !live);

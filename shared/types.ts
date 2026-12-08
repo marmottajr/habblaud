@@ -181,6 +181,8 @@ export interface AgentInfo {
   /** Para subagentes: id do agente que o disparou. */
   parentId?: string;
   roomId: string;
+  /** Pasta real normalizada da sessão (pode diferir de RoomInfo.path com HABBLAUD_GROUP_ROOMS=1). */
+  cwd?: string;
   /** Nome humano único no escritório. Ex.: "Marina". */
   name: string;
   /** Dica de apresentação do nome (usada pela arte para variar o visual). */
@@ -233,7 +235,7 @@ export interface AgentInfo {
 }
 
 export interface RoomInfo {
-  /** Chave estável: cwd normalizado do projeto. */
+  /** Chave estável: cwd normalizado do projeto (ou "group:<nome>" com HABBLAUD_GROUP_ROOMS=1). */
   id: string;
   /** Nome exibido (basename do cwd, desambiguado se repetido). */
   name: string;

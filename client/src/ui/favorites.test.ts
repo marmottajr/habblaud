@@ -76,6 +76,13 @@ describe('agentSession (estrela da gaveta)', () => {
     expect(bare.title).toBeUndefined();
   });
 
+  it('usa agent.cwd quando o agente está em outro clone de uma sala agrupada (HABBLAUD_GROUP_ROOMS)', () => {
+    const cloneRoom = { path: '/srv/Habblaud' };
+    const s = agentSession(agent({ cwd: '/home/alice/habblaud' }), cloneRoom, false)!;
+    expect(s.project).toBe('/home/alice/habblaud');
+    expect(s.projectDir).toBe('-home-alice-habblaud');
+  });
+
   it('sem estrela para subagente e para o demo', () => {
     expect(agentSession(agent({ kind: 'sub' }), room, false)).toBeNull();
     expect(agentSession(agent(), room, true)).toBeNull();

@@ -13,10 +13,12 @@ do meio (0.**3**.0).
 ### Adicionado
 
 - **Agrupar pastas do mesmo projeto numa sala só (opcional).** Com `HABBLAUD_GROUP_ROOMS=1`, clones ou pastas
-  diferentes com o mesmo nome final (como `~/habblaud` e `/srv/Habblaud`) dividem a mesma sala no escritório em vez de
-  abrir salas desambiguadas pelo caminho pai, preferindo a grafia com maiúsculas e preservando a pasta real de cada
-  agente para o `@` de arquivos e a retomada do terminal. Pastas renomeadas com apelidos diferentes continuam
-  separadas, e o nome dado em Renomear continua valendo. Desligado por padrão.
+  diferentes com o mesmo nome final (como `~/habblaud` e `/srv/Habblaud`) dividem a mesma sala no escritório (com id,
+  personagem e apelido estáveis independente da ordem em que cada clone abrir) em vez de abrir salas desambiguadas pelo
+  caminho pai, preferindo a grafia com maiúsculas e levando a pasta real de cada agente (`cwd`) para o `@` de arquivos,
+  os favoritos da gaveta e o comando de retomar sessão. **Atenção:** a junção compara somente o nome final da pasta
+  (`/empresa/app` e `/pessoal/app` viram a mesma sala, salvo se renomeadas com apelidos diferentes). Desligado por
+  padrão.
 
 ## [1.0.7] - 2026-12-07
 

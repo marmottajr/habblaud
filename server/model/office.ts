@@ -33,7 +33,17 @@ import { nameFromType, uniqueName } from '../../shared/names';
 import { applyPermission } from '../permissions/registry';
 import type { NameStore, StoredCharacter } from './names';
 import { ROOM_NAME_MAX } from './room-aliases';
-import { normalizeCwd, projectBaseName, projectNameKey, roomDisplayNames, SlotAllocator } from './rooms';
+import {
+  groupedRoomId,
+  groupedRoomKey,
+  isGroupedRoomId,
+  normalizeCwd,
+  pickCanonicalRoomPath,
+  projectBaseName,
+  projectNameKey,
+  roomDisplayNames,
+  SlotAllocator,
+} from './rooms';
 import { tr } from '../../shared/i18n';
 import type { WorldMeta } from '../../shared/world/api';
 
@@ -59,6 +69,8 @@ export interface OfficeDeps {
   names: NameStore;
   /** Nome escolhido pelo usuário para a sala da pasta (model/room-aliases.ts), se houver. */
   roomAlias?: (path: string) => string | undefined;
+  /** Verdadeiro quando duas pastas com o mesmo nome final (`projectKey`) têm apelidos diferentes salvos. */
+  roomAliasConflict?: (projectKey: string) => boolean;
   /** Nomeia a sala com o título da sessão do agente principal quando não há apelido (HABBLAUD_ROOM_TITLES). */
   roomTitles?: boolean;
   /** Agrupa na mesma sala pastas diferentes cujo projeto tenha o mesmo nome final (HABBLAUD_GROUP_ROOMS). */
@@ -306,9 +318,16 @@ export class Office {
     return [...this.agents.values()].map((r) => r.info);
   }
 
-  /** Pasta do projeto da sala (cwd original, sem normalizar). */
+  /** Pasta do projeto da sala (cwd representativo). */
   roomPath(roomId: string): string | undefined {
     return this.rooms.get(roomId)?.path;
+  }
+
+  /** Todas as pastas reais conhecidas de uma sala aberta (com HABBLAUD_GROUP_ROOMS pode haver mais de uma). */
+  roomPaths(roomId: string): string[] {
+    const r = this.rooms.get(roomId);
+    if (!r) return [];
+    return r.paths?.size ? [...r.paths] : [r.path];
   }
 
   /** Pasta normalizada da sessão do agente (útil quando duas pastas do mesmo projeto dividem a mesma sala). */
@@ -317,7 +336,13 @@ export class Office {
   }
 
   roomName(roomId: string): string {
-    return this.roomNames.get(roomId) ?? roomId.split('/').filter(Boolean).pop() ?? roomId;
+    const named = this.roomNames.get(roomId);
+    if (named) return named;
+    const alias = this.deps.roomAlias?.(roomId);
+    if (alias) return alias;
+    const grouped = groupedRoomKey(roomId);
+    if (grouped) return grouped;
+    return roomId.split(/[\\/]/).filter(Boolean).pop() ?? roomId;
   }
 
   detail(id: string): AgentDetail | undefined {
@@ -348,8 +373,8 @@ export class Office {
     }
     const normCwd = normalizeCwd(p.cwd);
     const roomId = this.resolveRoomId(normCwd);
-    this.ensureRoom(roomId, now);
-    const chosen = this.roomCharacter(roomId, p.id, p.sessionId);
+    this.ensureRoom(roomId, now, normCwd);
+    const chosen = this.roomCharacter(roomId, p.id, p.sessionId, normCwd);
     // A mesma sessão retomada noutro processo (ex.: "Assumir aqui") mantém o nome, mesmo com o processo antigo
     // ainda saindo do escritório.
     const person = chosen ?? this.deps.names.assign(p.sessionId, this.takenNames(undefined, p.sessionId));
@@ -359,6 +384,7 @@ export class Office {
       id: p.id,
       kind: 'main',
       roomId,
+      cwd: normCwd,
       name: person.name,
       look: person.look,
       role: p.role,
@@ -386,6 +412,7 @@ export class Office {
     const rec: AgentRecord = { info, history: [], cwd: normCwd };
     if (p.status === 'working') rec.turnStart = now;
     this.agents.set(p.id, rec);
+    this.syncRoomPaths(roomId);
     const acc = this.deps.accountName(p.account);
     this.notice('arrive', p.id, 'info', tr('👋 {0} chegou em {1}{2}', [info.name, this.roomName(roomId), acc ? ` (${acc})` : '']), roomId);
     this.markDirty();
@@ -399,26 +426,27 @@ export class Office {
     const rec = this.agents.get(id);
     if (!rec || rec.info.kind !== 'main') return;
     const normCwd = normalizeCwd(cwd);
-    rec.cwd = normCwd;
+    const prevCwd = rec.cwd;
     const roomId = this.resolveRoomId(normCwd);
     const from = rec.info.roomId;
-    if (roomId === from) return;
+    if (roomId === from && prevCwd === normCwd) return;
+    rec.cwd = normCwd;
+    rec.info.cwd = normCwd;
+    const subs = this.descendants(id);
+    for (const sub of subs) {
+      sub.cwd = normCwd;
+      sub.info.cwd = normCwd;
+    }
+    if (roomId === from) {
+      this.syncRoomPaths(roomId);
+      this.markDirty();
+      return;
+    }
     const now = this.now();
-    this.ensureRoom(roomId, now);
-    const family = new Set([id]);
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const r of this.agents.values()) {
-        if (r.info.parentId && family.has(r.info.parentId) && !family.has(r.info.id)) {
-          family.add(r.info.id);
-          grew = true;
-        }
-      }
-    }
-    for (const member of family) {
-      const r = this.agents.get(member);
-      if (r) r.info.roomId = roomId;
-    }
+    this.ensureRoom(roomId, now, normCwd);
+    rec.info.roomId = roomId;
+    for (const sub of subs) sub.info.roomId = roomId;
+    this.syncRoomPaths(roomId);
     this.dropEmptyRooms();
     this.notice('arrive', id, 'info', tr('🚚 {0} foi para {1}', [rec.info.name, this.roomName(roomId)]), roomId);
     this.markDirty();
@@ -679,9 +707,10 @@ export class Office {
     };
     const provider = p.provider ?? parent.info.provider;
     if (provider && provider !== 'claude') info.provider = provider;
+    if (parent.info.cwd) info.cwd = parent.info.cwd;
     if (p.title) info.title = p.title;
     if (p.background) info.background = true;
-    this.agents.set(p.id, { info, history: [], turnStart: now });
+    this.agents.set(p.id, { info, history: [], cwd: parent.cwd, turnStart: now });
     this.markDirty();
     return true;
   }
@@ -923,6 +952,9 @@ export class Office {
       delete o.custom;
     }
     this.deps.names.setCharacter(info.roomId, { name: input.name, look: info.look, seed: input.seed, ...(parts ? { parts } : {}), owner: info.sessionId });
+    if (isGroupedRoomId(info.roomId)) {
+      for (const p of this.roomPaths(info.roomId)) if (p !== info.roomId) this.deps.names.clearCharacter(p);
+    }
     // O personagem também fica guardado na sessão: se outro agente da sala salvar depois, este não perde o visual.
     this.deps.names.remember(info.sessionId, { name: input.name, look: info.look }, { seed: input.seed, parts });
     info.name = input.name;
@@ -947,6 +979,12 @@ export class Office {
     const info = rec.info;
     const owner = this.deps.names.character(info.roomId)?.owner;
     if (owner === undefined || owner === info.sessionId) this.deps.names.clearCharacter(info.roomId);
+    if (isGroupedRoomId(info.roomId)) {
+      for (const p of this.roomPaths(info.roomId)) {
+        const legOwner = this.deps.names.character(p)?.owner;
+        if (legOwner === undefined || legOwner === info.sessionId) this.deps.names.clearCharacter(p);
+      }
+    }
     if (info.custom) {
       // O personagem salvo também ficou na sessão: esquece para o sorteio valer de novo.
       this.deps.names.forget(info.sessionId);
@@ -974,11 +1012,19 @@ export class Office {
    * tem nome guardado mantém o dela: depois de um reinício, a ordem de chegada não troca identidades nem muda o
    * personagem de uma sessão no meio dela.
    */
-  private roomCharacter(roomId: string, id: string, sessionId: string): StoredCharacter | undefined {
-    const c = this.deps.names.character(roomId);
+  private roomCharacter(roomId: string, id: string, sessionId: string, normCwd?: string): StoredCharacter | undefined {
+    let c = this.deps.names.character(roomId);
+    if (!c && isGroupedRoomId(roomId) && normCwd) {
+      const legacy = this.deps.names.character(normCwd);
+      if (legacy) {
+        this.deps.names.setCharacter(roomId, legacy);
+        this.deps.names.clearCharacter(normCwd);
+        c = this.deps.names.character(roomId);
+      }
+    }
     if (!c) return undefined;
     if (c.owner !== undefined && c.owner !== sessionId && this.deps.names.get(sessionId)) return undefined;
-    if (this.nameConflict(c.name, id, roomId)) return undefined;
+    if (this.nameConflict(c.name, id, roomId, false, normCwd)) return undefined;
     this.deps.names.claimCharacter(roomId, sessionId);
     return c;
   }
@@ -987,7 +1033,7 @@ export class Office {
    * Por que `name` não pode ser o personagem de `id` na sala `roomId` (undefined = pode). Quem está saindo só conta com
    * `leaving`: na chegada costuma ser a mesma sessão reaberta; no editor, é alguém que pode voltar com esse nome.
    */
-  private nameConflict(name: string, id: string, roomId: string, leaving = false): string | undefined {
+  private nameConflict(name: string, id: string, roomId: string, leaving = false, extraOwnPath?: string): string | undefined {
     const key = nameKey(name);
     for (const r of this.agents.values()) {
       if (r.info.id === id || (r.removeAt !== undefined && !leaving) || nameKey(r.info.name) !== key) continue;
@@ -996,7 +1042,10 @@ export class Office {
     for (const a of this.demoSnap?.agents ?? []) {
       if (nameKey(a.name) === key) return tr('{0} já está no escritório em {1}', [a.name, this.roomName(a.roomId)]);
     }
+    const ownRooms = new Set([roomId, ...this.roomPaths(roomId)]);
+    if (extraOwnPath) ownRooms.add(extraOwnPath);
     for (const [n, room] of this.deps.names.reservedNames(roomId)) {
+      if (ownRooms.has(room)) continue;
       if (nameKey(n) === key) return tr('{0} já é o personagem de {1}', [n, this.roomName(room)]);
     }
     return undefined;
@@ -1137,17 +1186,23 @@ export class Office {
     return out;
   }
 
-  /** Tira as salas sem ninguém (nem em período de graça). */
+  /** Tira as salas sem ninguém (nem em período de graça) e atualiza o caminho representativo das que ficaram. */
   private dropEmptyRooms(): void {
     const occupied = new Set([...this.agents.values()].map((r) => r.info.roomId));
-    for (const id of [...this.rooms.keys()]) if (!occupied.has(id)) this.rooms.delete(id);
+    for (const id of [...this.rooms.keys()]) {
+      if (!occupied.has(id)) this.rooms.delete(id);
+      else this.syncRoomPaths(id, false);
+    }
     this.recomputeRoomNames();
   }
 
-  private roomAliasOf(room: { path: string; paths?: Set<string> }): string | undefined {
+  private roomAliasOf(id: string, room: { path: string; paths?: Set<string> }): string | undefined {
+    const byId = this.deps.roomAlias?.(id);
+    if (byId) return byId;
     const direct = this.deps.roomAlias?.(room.path);
     if (direct) return direct;
-    for (const alt of room.paths ?? []) {
+    const sorted = [...(room.paths ?? [])].sort();
+    for (const alt of sorted) {
       const alias = this.deps.roomAlias?.(alt);
       if (alias) return alias;
     }
@@ -1155,28 +1210,48 @@ export class Office {
   }
 
   private resolveRoomId(norm: string): string {
-    if (this.rooms.has(norm) || !this.deps.groupRoomsByName) return norm;
+    if (!this.deps.groupRoomsByName) return norm;
     const key = projectNameKey(norm);
     if (!key) return norm;
+    const baseId = groupedRoomId(key);
     const normAlias = this.deps.roomAlias?.(norm);
-    for (const [id, r] of this.rooms) {
-      if (projectNameKey(r.path) !== key) continue;
-      const roomAlias = this.roomAliasOf(r);
-      if (normAlias && roomAlias && normAlias !== roomAlias) continue;
-      (r.paths ??= new Set([r.path])).add(norm);
-      const incomingBase = projectBaseName(norm);
-      const curBase = r.preferredName ?? projectBaseName(r.path) ?? '';
-      const promoteCase = Boolean(incomingBase && /\p{Lu}/u.test(incomingBase) && !/\p{Lu}/u.test(curBase));
-      if (promoteCase) r.preferredName = incomingBase;
-      if (promoteCase || (normAlias && !roomAlias)) this.recomputeRoomNames();
-      return id;
+    if (normAlias) {
+      if (this.deps.roomAliasConflict?.(key)) return groupedRoomId(key, normAlias);
+      const groupAlias = this.deps.roomAlias?.(baseId);
+      if (groupAlias && groupAlias !== normAlias) return groupedRoomId(key, normAlias);
+      const existing = this.rooms.get(baseId);
+      if (existing) {
+        const curAlias = this.roomAliasOf(baseId, existing);
+        if (curAlias && curAlias !== normAlias) return groupedRoomId(key, normAlias);
+      }
     }
-    return norm;
+    return baseId;
   }
 
-  private ensureRoom(roomId: string, now: number): void {
+  private syncRoomPaths(roomId: string, recompute = true): void {
+    const room = this.rooms.get(roomId);
+    if (!room) return;
+    const active = new Set<string>();
+    for (const r of this.agents.values()) {
+      if (r.info.roomId === roomId && r.cwd) active.add(r.cwd);
+    }
+    if (active.size) {
+      room.paths = active;
+      const canonical = pickCanonicalRoomPath(active);
+      if (canonical) room.path = canonical;
+      if (isGroupedRoomId(roomId)) room.preferredName = projectBaseName(room.path);
+    }
+    if (recompute) this.recomputeRoomNames();
+  }
+
+  private ensureRoom(roomId: string, now: number, initialPath = roomId): void {
     if (this.rooms.has(roomId)) return;
-    this.rooms.set(roomId, { path: roomId, createdAt: now, paths: new Set([roomId]) });
+    this.rooms.set(roomId, {
+      path: initialPath,
+      createdAt: now,
+      ...(isGroupedRoomId(roomId) ? { preferredName: projectBaseName(initialPath) } : {}),
+      paths: new Set([initialPath]),
+    });
     this.recomputeRoomNames();
     this.notice('room', roomId, 'info', tr('🏗️ Nova sala: {0}', [this.roomName(roomId)]), roomId);
   }
@@ -1188,7 +1263,7 @@ export class Office {
     for (const [id, path] of paths) {
       const room = this.rooms.get(id);
       if (room?.preferredName) this.roomNames.set(id, room.preferredName);
-      const alias = (room ? this.roomAliasOf(room) : this.deps.roomAlias?.(path)) ?? (this.deps.roomTitles ? this.sessionRoomTitle(id) : undefined);
+      const alias = (room ? this.roomAliasOf(id, room) : this.deps.roomAlias?.(path)) ?? (this.deps.roomTitles ? this.sessionRoomTitle(id) : undefined);
       if (alias) this.roomNames.set(id, alias);
     }
   }
