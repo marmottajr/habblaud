@@ -25,20 +25,44 @@ vi.mock('./update');
 vi.mock('./viewport');
 vi.mock('./topbar', () => ({ TopBar: class {
   panelGroup = { prepend() {} };
+  // O botão do Habblaud World: a WorldDialog o recebe no construtor e o esconde/mostra no render.
+  worldBtn = document.createElement('button');
   addPanelButton() {}
   addStatus() {}
   render() {}
 } }));
 
-/** DOM mínimo para os controles do player, sem layout nem canvas. */
+/** classList apoiado no className do próprio elemento, como no DOM: as duas visões nunca divergem. */
+class ClassListStub {
+  constructor(private readonly el: { className: string }) {}
+  private get tokens(): string[] { return this.el.className.split(/\s+/).filter(Boolean); }
+  private set tokens(list: string[]) { this.el.className = list.join(' '); }
+  contains(name: string): boolean { return this.tokens.includes(name); }
+  add(...names: string[]): void { this.tokens = [...new Set([...this.tokens, ...names])]; }
+  remove(...names: string[]): void { this.tokens = this.tokens.filter((t) => !names.includes(t)); }
+  toggle(name: string, force?: boolean): boolean {
+    const on = force ?? !this.contains(name);
+    if (on) this.add(name);
+    else this.remove(name);
+    return on;
+  }
+}
+
+/** DOM mínimo para os controles do player e os painéis montados junto, sem layout nem canvas. */
 class ElementStub extends EventTarget {
   className = '';
   textContent = '';
   value = '';
+  hidden = false;
   children: ElementStub[] = [];
-  classList = { add() {}, toggle() {} };
+  readonly classList = new ClassListStub(this);
   style = { getPropertyValue: () => '', setProperty() {} };
   private attrs = new Map<string, string>();
+  /** Sem Popover API no stub: nada fica `:popover-open`; outros seletores não são simulados e falham alto. */
+  matches(selector: string): boolean {
+    if (selector === ':popover-open') return false;
+    throw new SyntaxError(`ElementStub.matches: seletor não simulado: ${selector}`);
+  }
   append(...children: ElementStub[]): void { this.children.push(...children.filter((el) => el instanceof ElementStub)); }
   insertBefore(child: ElementStub, ref: ElementStub): void {
     if (child instanceof ElementStub) this.children.splice(Math.max(0, this.children.indexOf(ref)), 0, child);
@@ -46,6 +70,8 @@ class ElementStub extends EventTarget {
   replaceChildren(...children: ElementStub[]): void { this.children = children; }
   setAttribute(name: string, value: string): void { this.attrs.set(name, value); }
   getAttribute(name: string): string | null { return this.attrs.get(name) ?? null; }
+  removeAttribute(name: string): void { this.attrs.delete(name); }
+  hasAttribute(name: string): boolean { return this.attrs.has(name); }
   getContext(): null { return null; }
 }
 
