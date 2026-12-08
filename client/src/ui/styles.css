@@ -11663,7 +11663,6 @@ html.is-replay #world {
   display: none;
 }
 
-<<<<<<< HEAD
 .ui-astro { width: min(900px, calc(100vw - 32px)); max-height: min(85vh, 860px); color: #eee; }
 .ui-astro__head { align-items: flex-start; gap: 16px; }
 .ui-astro__hint, .ui-astro__message, .ui-astro__last, .ui-astro__task, .ui-astro__events p { color: #a9a9b2; font-size: 13px; }
@@ -11683,7 +11682,7 @@ html.is-replay #world {
 .ui-astro__events li > div { justify-content: space-between; }
 .ui-astro__events time, .ui-astro__events li > span { color: #a9a9b2; font-size: 11px; }
 @media (max-width: 600px) { .ui-astro__head { flex-wrap: wrap; } .ui-astro__actions { margin-left: 0; } }
-=======
+
 /* ---------------------------------------------------------------- cidade dos projetos (ui/project-city.ts) */
 
 .ui-pcity {
@@ -11785,4 +11784,3 @@ html.is-replay #world {
   width: 10px;
   height: 10px;
 }
->>>>>>> upstream/main

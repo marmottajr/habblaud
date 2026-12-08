@@ -10,11 +10,10 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
-<<<<<<< HEAD
 ### Adicionado
 
 - **Painel Astro AI Office:** acompanha status derivados dos agentes, tarefas associadas e atividade recente, com atualização periódica e estado de conexão.
-=======
+
 ## [1.0.7] - 2026-12-07
 
 ### Corrigido
@@ -621,7 +620,6 @@ Esta versão reúne os pull requests da comunidade integrados em dois passos (o 
 
 - **Testes: o teste do tema do uplink não depende mais da data** (o CI voltou a ficar verde). — [#264](https://github.com/marmottajr/habblaud/pull/264) (@diegotimoteo)
 - **Docker: imagem base node:24-alpine atualizada.** — [#166](https://github.com/marmottajr/habblaud/pull/166) (@dependabot)
->>>>>>> upstream/main
 
 ## [1.0.3] - 2026-10-16
 
