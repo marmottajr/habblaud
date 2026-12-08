@@ -367,6 +367,22 @@ describe('projeção: regras', () => {
     expect(JSON.stringify(u)).not.toContain('grok');
   });
 
+  it('agentes do Gemini ficam fora: o protocolo não tem essa ferramenta, e eles não saem rotulados como Claude', () => {
+    const rooms = [room('/p/claude'), room('/p/gemini')];
+    const agents = [
+      agent('m1', '/p/claude'),
+      agent('gm1', '/p/gemini', { provider: 'gemini', account: '.gemini' }),
+      agent('gm2', '/p/claude', { kind: 'sub', provider: 'gemini', parentId: 'gm1', account: '.gemini' }),
+    ];
+    const ids = new FakeIds();
+    const u = project(input(rooms, agents), ids, NOW);
+    expect(validate(u)).toEqual([]);
+    expect(agentsOf(u).map((a) => a.provider)).toEqual(['claude']);
+    expect(u.floors).toHaveLength(1);
+    expect(JSON.stringify(u)).not.toContain('/p/gemini');
+    expect(JSON.stringify(u)).not.toContain('gemini');
+  });
+
   it('tokens só com tokensVisible, arredondados a 2 algarismos', () => {
     const base = input([room('/p/a')], [agent('m1', '/p/a')], { tokens: { day: 1_234_567, week: 98_765_432.7 } });
     expect(project(base, new FakeIds(), NOW).tokens).toEqual({ day: 1_200_000, week: 99_000_000 });

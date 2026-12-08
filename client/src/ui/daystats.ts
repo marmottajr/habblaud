@@ -12,6 +12,7 @@ import {
   StatsTracker,
   systemTimeZone,
   TIMED_STATUSES,
+  type AccountDayStats,
   type DayStatsResponse,
   type StatsDaysResponse,
   type StatsSource,
@@ -330,7 +331,11 @@ export class DayPanel implements UiComponent {
   private sections(res: DayStatsResponse): HTMLElement[] {
     const stats = res.stats;
     const clock = (t: number) => formatClock(t, false);
-    const hl = highlights(stats, clock, stats.accounts.some((a) => this.isCodexAccount(a.id) && a.counts.tokensIn + a.counts.tokensOut > 0));
+    const hl = highlights(stats, clock, {
+      codex: stats.accounts.some((a) => this.providerOfAccount(a.id, a.provider) === 'codex' && a.counts.tokensIn + a.counts.tokensOut > 0),
+      gemini: stats.accounts.some((a) => this.providerOfAccount(a.id, a.provider) === 'gemini' && a.counts.tokensIn + a.counts.tokensOut > 0),
+      nonClaudeCost: stats.accounts.some((a) => this.providerOfAccount(a.id, a.provider) !== 'claude' && a.counts.costUSD > 0),
+    });
     const out: HTMLElement[] = [this.kpis(hl)];
     if (isEmptyDay(stats)) {
       const today = stats.day === res.today;
@@ -576,7 +581,8 @@ export class DayPanel implements UiComponent {
       const acc = accounts.get(w.account);
       const chip = h('span', { class: 'ui-acc-chip', text: acc?.short ?? '?', title: acc?.name ?? w.account });
       setStyleVar(chip, '--acc', acc?.color ?? '#8b98b3');
-      if (this.isCodexAccount(w.account)) chip.dataset.provider = 'codex';
+      const prov = this.providerOfAccount(w.account);
+      if (prov !== 'claude') chip.dataset.provider = prov;
       list.append(
         h(
           'li',
@@ -610,7 +616,8 @@ export class DayPanel implements UiComponent {
   // ---------------------------------------------------------------- por conta
 
   private accountsCard(res: DayStatsResponse): HTMLElement {
-    const cards = accountCards(res.stats.accounts, (id) => this.isCodexAccount(id));
+    const byId = new Map(res.stats.accounts.map((a) => [a.id, a.provider]));
+    const cards = accountCards(res.stats.accounts, (id) => this.isTokenOnlyAccount(id, byId.get(id)));
     const c = this.card('accounts', tr('Por conta'), tr('Cada conta na cor dela, com a fatia do tempo de trabalho do dia'));
     if (!cards.length) {
       c.body.append(h('p', { class: 'ui-day__muted', text: tr('Nenhuma conta com tempo neste dia.') }));
@@ -618,7 +625,8 @@ export class DayPanel implements UiComponent {
     }
     const grid = h('div', { class: 'ui-day__accounts' });
     for (const a of cards) {
-      const chip = h('span', { class: 'ui-acc-chip ui-acc-chip--md', text: a.short, attrs: { 'aria-hidden': 'true', ...(a.codex ? { 'data-provider': 'codex' } : {}) } });
+      const prov = this.providerOfAccount(a.id, byId.get(a.id));
+      const chip = h('span', { class: 'ui-acc-chip ui-acc-chip--md', text: a.short, attrs: { 'aria-hidden': 'true', ...(prov !== 'claude' ? { 'data-provider': prov } : {}) } });
       setStyleVar(chip, '--acc', a.color);
       const meter = h(
         'span',
@@ -626,6 +634,7 @@ export class DayPanel implements UiComponent {
         h('span', { class: 'ui-day__meter-fill', style: `width:${a.share}%` }),
       );
       const stat = (label: string, value: string) => [h('dt', { text: label }), h('dd', { text: value })];
+      const noCostTitle = prov === 'gemini' ? tr('O Gemini não grava custo, só tokens') : tr('O Codex não grava custo, só tokens');
       const card = h(
         'article',
         { class: 'ui-day__account', attrs: { 'aria-label': a.name } },
@@ -638,8 +647,8 @@ export class DayPanel implements UiComponent {
           ...stat(tr('Trabalhando'), a.working),
           ...stat(tr('Esperando você'), a.waiting),
           ...stat('Tokens', a.tokens),
-          // Codex: não grava custo, só tokens.
-          ...(a.cost !== null ? stat(tr('Custo'), a.cost) : [h('dt', { text: tr('Custo') }), h('dd', { text: tr('só tokens'), title: tr('O Codex não grava custo, só tokens') })]),
+          // Codex e Gemini: não gravam custo, só tokens.
+          ...(a.cost !== null ? stat(tr('Custo'), a.cost) : [h('dt', { text: tr('Custo') }), h('dd', { text: tr('só tokens'), title: noCostTitle })]),
         ),
       );
       setStyleVar(card, '--acc', a.color);
@@ -649,9 +658,14 @@ export class DayPanel implements UiComponent {
     return c.el;
   }
 
-  /** Conta do Codex: a do snapshot diz; uma conta que já saiu, o jeito do id (".codex"). */
-  private isCodexAccount(id: string): boolean {
-    return accountProvider(this.ctx.account(id), id) === 'codex';
+  private providerOfAccount(id: string, stored?: AccountDayStats['provider']) {
+    return stored ?? accountProvider(this.ctx.account(id), id);
+  }
+
+  /** Conta do Codex ou do Gemini (não gravam custo, só tokens; Grok Build, OpenCode e externos não entram aqui). */
+  private isTokenOnlyAccount(id: string, stored?: AccountDayStats['provider']): boolean {
+    const prov = this.providerOfAccount(id, stored);
+    return prov === 'codex' || prov === 'gemini';
   }
 
   // ---------------------------------------------------------------- dica (hover e foco)

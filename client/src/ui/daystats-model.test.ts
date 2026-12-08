@@ -147,7 +147,7 @@ describe('contas, esperas e destaques', () => {
     { id: '.e', name: 'Conta E', short: 'E', color: '#5cc97b', ...totals() },
   ];
 
-  it('cartões das contas com a fatia do trabalho', () => {
+  it('cartões das contas com a fatia do trabalho e distinção de custo por provedor', () => {
     const cards = accountCards(accounts);
     expect(cards.map((c) => [c.short, c.share])).toEqual([
       ['C', 75],
@@ -155,6 +155,24 @@ describe('contas, esperas e destaques', () => {
     ]);
     expect(cards[0]).toMatchObject({ color: '#f08a3c', shareText: '75% do trabalho do dia', sessions: '2 sessões · 3 sub', tokens: '1,2 M', cost: 'US$ 4,50' });
     expect(cards[1]).toMatchObject({ sessions: '1 sessão', cost: '—' });
+
+    const multi: AccountDayStats[] = [
+      { ...accounts[0], id: '.grok', provider: 'grok', name: 'Grok', short: 'K', counts: counts({ tokensIn: 500_000, tokensOut: 100_000, costUSD: 1.25 }) },
+      { ...accounts[1], id: 'opencode', provider: 'opencode', name: 'OpenCode', short: 'O', counts: counts({ tokensIn: 100_000, tokensOut: 20_000, costUSD: 0 }) },
+      { ...accounts[1], id: 'ext', provider: 'external', name: 'Script', short: 'S', counts: counts({ tokensIn: 50_000, tokensOut: 10_000, costUSD: 0 }) },
+      { ...accounts[1], id: '.codex', provider: 'codex', name: 'Codex', short: 'X', counts: counts({ tokensIn: 300_000, tokensOut: 40_000, costUSD: 0 }) },
+      { ...accounts[1], id: '.gemini', provider: 'gemini', name: 'Gemini', short: 'G', counts: counts({ tokensIn: 400_000, tokensOut: 60_000, costUSD: 0 }) },
+    ];
+    const byProv = new Map(multi.map((a) => [a.id, a.provider]));
+    const isTokenOnly = (id: string) => byProv.get(id) === 'codex' || byProv.get(id) === 'gemini';
+    const multiCards = accountCards(multi, isTokenOnly);
+    expect(multiCards.map((c) => [c.id, c.cost])).toEqual([
+      ['.grok', 'US$ 1,25'],
+      ['opencode', '—'],
+      ['ext', '—'],
+      ['.codex', null],
+      ['.gemini', null],
+    ]);
   });
 
   it('ranking das esperas', () => {
@@ -202,6 +220,12 @@ describe('contas, esperas e destaques', () => {
     const empty = { ...stats, totals: { ...totals(), waitWallMs: 0 }, waits: [] };
     expect(isEmptyDay(empty)).toBe(true);
     expect(highlights(empty, clock)).toMatchObject({ waits: 'nenhuma espera', longest: '', wall: '', costHint: 'Nenhum gasto registrado' });
+    expect(highlights(stats, clock, { gemini: true }).costHint).toBe('O Gemini não grava custo, só tokens');
+    expect(highlights(stats, clock, { codex: true, gemini: true }).costHint).toBe('Codex e Gemini não gravam custo, só tokens');
+    const withCost = { ...stats, totals: { ...stats.totals, counts: { ...stats.totals.counts, costUSD: 2.5 } } };
+    expect(highlights(withCost, clock, { gemini: true }).costHint).toBe('Só do Claude Code: o Gemini não grava custo, só tokens');
+    expect(highlights(withCost, clock, { gemini: true, nonClaudeCost: true }).costHint).toBe('Custo gravado nos transcripts (o Gemini não grava custo, só tokens)');
+    expect(highlights(withCost, clock, { nonClaudeCost: true }).costHint).toBe('Custo gravado nos transcripts');
   });
 
   it('tabela equivalente', () => {

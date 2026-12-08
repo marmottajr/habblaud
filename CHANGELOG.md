@@ -10,6 +10,10 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Gemini CLI no escritório.** Sessões e histórico locais aparecem nas salas dos projetos, apenas pela leitura dos arquivos de conversa. A integração não altera configurações da conta.
+
 ## [1.0.7] - 2026-12-07
 
 ### Corrigido

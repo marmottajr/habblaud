@@ -179,6 +179,9 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/\bxox[abposr]-[A-Za-z0-9-]{8,}/g, 'xox*-***'],
   [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, 'AKIA***'],
   [/\bAIza[0-9A-Za-z_-]{30,}/g, 'AIza***'],
+  [/\bya29\.[0-9A-Za-z._-]{20,}/g, 'ya29.***'],
+  [/\bGOCSPX-[0-9A-Za-z_-]{20,}/g, 'GOCSPX-***'],
+  [/\b1\/\/[0-9A-Za-z_-]{30,}/g, '1//***'],
   [/\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/g, 'sk_***'],
   // Token solto do npm e do Hugging Face (tamanho de token real; "npm test" e "hf" ficam).
   [/\bnpm_[A-Za-z0-9]{30,}/g, 'npm_***'],

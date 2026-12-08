@@ -20,7 +20,7 @@ export type AgentKind = 'main' | 'sub';
  * - external: agente de uma ferramenta sem suporte próprio, que entra mandando eventos para
  *   POST /api/external/events (server/sources/external/source.ts). Uma conta por ferramenta: o nome dela é o da conta.
  */
-export type Provider = 'claude' | 'codex' | 'opencode' | 'grok' | 'external';
+export type Provider = 'claude' | 'codex' | 'gemini' | 'opencode' | 'grok' | 'external';
 
 /**
  * Estado de alto nível de um agente — é o que dirige o comportamento do personagem.
@@ -173,6 +173,7 @@ export interface AgentInfo {
   /**
    * Estável enquanto o agente existir. Claude Code: principal "<conta>:<pid>", sub "<sessionId>:<agentId>".
    * Codex: principal e sub "<conta>:<threadId>" (o sub com `parentId`).
+   * Gemini: "<conta>:<sessionId>".
    */
   id: string;
   kind: AgentKind;
