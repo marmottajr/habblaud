@@ -3973,4 +3973,12 @@ export const ES: Readonly<Record<string, string>> = {
   "Agente principal (Gemini)": "Agente principal (Gemini)",
   "Abra o Claude Code{0}, o Codex, o Gemini ou o Grok Build em qualquer projeto e veja seu agente chegar.": "Abre Claude Code{0}, Codex, Gemini o Grok Build en cualquier proyecto y verás llegar a tu agente.",
   "Abra o Claude Code{0}, o Gemini ou o Grok Build em qualquer projeto e veja seu agente chegar.": "Abre Claude Code{0}, Gemini o Grok Build en cualquier proyecto y verás llegar a tu agente.",
+  "O Gemini não grava custo, só tokens": "Gemini no guarda el costo, solo los tokens",
+  "Codex e Gemini não gravam custo, só tokens": "Codex y Gemini no guardan el costo, solo los tokens",
+  "Só do Claude Code: o Gemini não grava custo, só tokens": "Solo de Claude Code: Gemini no guarda el costo, solo los tokens",
+  "Só do Claude Code: Codex e Gemini não gravam custo, só tokens": "Solo de Claude Code: Codex y Gemini no guardan el costo, solo los tokens",
+  "Custo gravado nos transcripts": "Costo guardado en los transcripts",
+  "Custo gravado nos transcripts (o Codex não grava custo, só tokens)": "Costo guardado en los transcripts (Codex no guarda el costo, solo los tokens)",
+  "Custo gravado nos transcripts (o Gemini não grava custo, só tokens)": "Costo guardado en los transcripts (Gemini no guarda el costo, solo los tokens)",
+  "Custo gravado nos transcripts (Codex e Gemini não gravam custo, só tokens)": "Costo guardado en los transcripts (Codex y Gemini no guardan el costo, solo los tokens)",
 };

@@ -1,14 +1,17 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { AccountsService } from '../../accounts/service';
 import { NameStore } from '../../model/names';
 import { Office } from '../../model/office';
+import { symlinkOrSkip } from '../../test/fixtures';
 import { discoverGeminiDirs } from './accounts';
 import { GeminiHistory } from './history';
-import { GeminiIndex, readGeminiHead } from './files';
+import { GeminiIndex, MAX_JSON_SESSION_BYTES, readGeminiHead } from './files';
+import { createGeminiState, inferWorkspacePath, normalizeGeminiWorkspace, parseGeminiJsonSession, parseGeminiLine } from './session';
 import { GeminiSource } from './source';
+import { createGeminiTerminalParser } from './terminal';
 
 const temps: string[] = [];
 afterEach(() => { for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -73,4 +76,270 @@ it('reads legacy monolithic Gemini CLI JSON sessions', () => {
   expect(files).toHaveLength(1);
   expect(files[0].kind).toBe('gemini-cli-json');
   expect(readGeminiHead(files[0])).toMatchObject({ title: 'Revise o arquivo', model: 'gemini-2.5-flash' });
+});
+
+describe('Gemini CLI parser (session.ts)', () => {
+  it('interpreta prompts, tokens, write_todos, ferramentas, awaiting_approval, pensamentos, erros e máscara de segredos', () => {
+    const state = createGeminiState();
+    const t0 = 1_700_000_000_000;
+    const secret = `sk-ant-${'a'.repeat(40)}`;
+
+    const head = parseGeminiLine(state, JSON.stringify({ sessionId: 'sess-parse-1', projectHash: 'p1', cwd: '/proj/app', startTime: t0 }), { idPrefix: 'g', now: t0 });
+    expect(head.signals[0]).toMatchObject({ type: 'meta', meta: { sessionId: 'sess-parse-1', cwd: '/proj/app' } });
+
+    const user = parseGeminiLine(state, JSON.stringify({ type: 'user', id: 'u1', timestamp: t0 + 1000, content: `Analise usando ${secret}` }), { idPrefix: 'g', now: t0 + 1000 });
+    expect(state.turnOpen).toBe(true);
+    expect(state.title).not.toContain(secret);
+    expect(user.signals).toEqual([{ type: 'turnStart' }]);
+
+    const awaiting = parseGeminiLine(state, JSON.stringify({
+      type: 'gemini',
+      id: 'g1',
+      timestamp: t0 + 2000,
+      model: 'gemini-2.5-pro',
+      tokens: { input: 120, output: 30, thoughts: 50 },
+      toolCalls: [
+        {
+          id: 'tc-todo',
+          name: 'write_todos',
+          status: 'completed',
+          args: { todos: [{ id: '1', description: 'Ler código', status: 'completed' }, { id: '2', description: 'Rodar testes', status: 'in_progress' }] },
+        },
+        {
+          id: 'tc-shell',
+          name: 'run_shell_command',
+          status: 'awaiting_approval',
+          args: { command: 'npm test', dir_path: '/proj/app' },
+        },
+      ],
+    }), { idPrefix: 'g', now: t0 + 2000 });
+    expect(state.stats).toMatchObject({ tokensIn: 120, tokensOut: 80, toolCalls: 2 });
+    expect(state.tasks.map((t) => [t.title, t.status])).toEqual([['Ler código', 'completed'], ['Rodar testes', 'in_progress']]);
+    expect(awaiting.signals).toEqual([{ type: 'waiting', reason: 'aprovar uma ferramenta' }]);
+
+    const thinking = parseGeminiLine(state, JSON.stringify({
+      type: 'gemini',
+      id: 'g2',
+      timestamp: t0 + 3000,
+      thoughts: [{ subject: 'Plano', description: 'Verificando saída' }],
+    }), { idPrefix: 'g', now: t0 + 3000 });
+    expect(thinking.signals).toEqual([{ type: 'progress' }]);
+    expect(thinking.activities[0]?.activity.kind).toBe('think');
+
+    const errLine = parseGeminiLine(state, JSON.stringify({ type: 'error', id: 'e1', timestamp: t0 + 4000, content: `Falha com ${secret}` }), { idPrefix: 'g', now: t0 + 4000 });
+    expect(errLine.activities[0]?.activity.error).toBe(true);
+    expect(errLine.activities[0]?.activity.text).not.toContain(secret);
+
+    const done = parseGeminiLine(state, JSON.stringify({ type: 'gemini', id: 'g3', timestamp: t0 + 5000, content: 'Tudo certo!' }), { idPrefix: 'g', now: t0 + 5000 });
+    expect(state.turnOpen).toBe(false);
+    expect(done.signals).toEqual([{ type: 'turnEnd' }]);
+
+    const jsonState = createGeminiState();
+    const jsonRes = parseGeminiJsonSession(jsonState, JSON.stringify({
+      sessionId: 'legacy-2',
+      startTime: t0,
+      messages: [
+        { type: 'user', id: 'u1', content: 'Oi' },
+        { type: 'gemini', id: 'g1', toolCalls: [{ name: 'run_shell_command', status: 'awaiting_approval', args: { command: 'ls' } }] },
+      ],
+    }), { idPrefix: 'g', now: t0 });
+    expect(jsonRes.signals.some((s) => s.type === 'waiting')).toBe(true);
+  });
+
+  it('normaliza e deduz workspace em POSIX, Windows e file:// ignorando pastas .gemini', () => {
+    expect(normalizeGeminiWorkspace('file:///C:/www/Habblaud/src/index.ts')).toBe('C:\\www\\Habblaud\\src');
+    expect(normalizeGeminiWorkspace('/Users/ana/.gemini/tmp/abc/session.jsonl')).toBeUndefined();
+    expect(inferWorkspacePath(['/home/ana/loja/src/a.ts', '/home/ana/loja/test/b.ts'])).toBe('/home/ana/loja');
+    expect(inferWorkspacePath(['/Users/ana/p1/a.ts', '/Users/ana/p2/b.ts'])).toBe('/Users/ana/p1');
+  });
+});
+
+describe('GeminiSource: waiting e arquivos grandes (.jsonl > 16 MB)', () => {
+  it('reflete awaiting_approval como status waiting no escritório e volta a working/idle', () => {
+    const home = mkdtempSync(join(tmpdir(), 'habblaud-gemini-wait-'));
+    temps.push(home);
+    const geminiDir = join(home, '.gemini');
+    const chats = join(geminiDir, 'tmp', 'proj', 'chats');
+    mkdirSync(chats, { recursive: true });
+    writeFileSync(join(geminiDir, 'tmp', 'proj', '.project_root'), '/workspace/wait-app\n');
+    let now = Date.now();
+    const file = join(chats, 'session-wait.jsonl');
+    writeFileSync(file, [
+      JSON.stringify({ sessionId: 'sess-wait-1', projectHash: 'proj', startTime: new Date(now - 3_000).toISOString() }),
+      JSON.stringify({ type: 'user', id: 'u1', timestamp: new Date(now - 2_000).toISOString(), content: 'Rode os testes' }),
+      JSON.stringify({
+        type: 'gemini',
+        id: 'g1',
+        timestamp: new Date(now - 1_000).toISOString(),
+        toolCalls: [{ id: 't1', name: 'run_shell_command', status: 'awaiting_approval', args: { command: 'npm test' } }],
+      }),
+    ].join('\n') + '\n');
+
+    const accounts = new AccountsService({ dirs: [], home, env: {}, onChange: () => {}, now: () => now });
+    const office = new Office({
+      names: new NameStore(null), version: '1.0.7', startedAt: now,
+      accounts: (s) => accounts.list(s), sources: () => source.sources(),
+      accountName: (id) => accounts.find(id)?.detected.name, now: () => now,
+    });
+    const source = new GeminiSource({ accounts, office, dirs: [geminiDir], home, now: () => now });
+    source.poll(true);
+    let agent = office.commit().snapshot.agents[0];
+    expect(agent).toMatchObject({ status: 'waiting', waitingFor: 'aprovar uma ferramenta' });
+
+    now += 3_000;
+    appendFileSync(file, JSON.stringify({
+      type: 'gemini',
+      id: 'g2',
+      timestamp: new Date(now).toISOString(),
+      toolCalls: [{ id: 't1', name: 'run_shell_command', status: 'executing', args: { command: 'npm test' } }],
+    }) + '\n');
+    utimesSync(file, new Date(now), new Date(now));
+    source.poll();
+    agent = office.commit().snapshot.agents[0];
+    expect(agent.status).toBe('working');
+    expect(agent.waitingFor).toBeUndefined();
+
+    now += 3_000;
+    appendFileSync(file, JSON.stringify({ type: 'gemini', id: 'g3', timestamp: new Date(now).toISOString(), content: 'Passou!' }) + '\n');
+    utimesSync(file, new Date(now), new Date(now));
+    source.poll();
+    expect(office.commit().snapshot.agents[0].status).toBe('idle');
+  });
+
+  it('mantém sessões .jsonl acima de 16 MB vivas com FileTail, enquanto ignora .json monolítico acima do limite', () => {
+    const home = mkdtempSync(join(tmpdir(), 'habblaud-gemini-large-'));
+    temps.push(home);
+    const geminiDir = join(home, '.gemini');
+    const chats = join(geminiDir, 'tmp', 'proj', 'chats');
+    mkdirSync(chats, { recursive: true });
+    writeFileSync(join(geminiDir, 'tmp', 'proj', '.project_root'), '/workspace/large-app\n');
+    const now = Date.now();
+
+    const jsonlFile = join(chats, 'session-huge.jsonl');
+    writeFileSync(jsonlFile, [
+      JSON.stringify({ sessionId: 'sess-huge-jsonl', projectHash: 'proj', startTime: new Date(now - 10_000).toISOString() }),
+      JSON.stringify({ type: 'user', id: 'u1', timestamp: new Date(now - 9_000).toISOString(), content: 'Título preservado do cabeçalho' }),
+    ].join('\n') + '\n');
+    const fillerLine = JSON.stringify({ type: 'info', id: 'pad', content: 'x'.repeat(256 * 1024) }) + '\n';
+    const count = Math.ceil((MAX_JSON_SESSION_BYTES + 512 * 1024) / Buffer.byteLength(fillerLine));
+    for (let i = 0; i < count; i++) appendFileSync(jsonlFile, fillerLine);
+    appendFileSync(jsonlFile, JSON.stringify({
+      type: 'gemini',
+      id: 'g-tail',
+      timestamp: new Date(now - 1_000).toISOString(),
+      model: 'gemini-2.5-pro',
+      toolCalls: [{ id: 't1', name: 'run_shell_command', status: 'executing', args: { command: 'npm run build' } }],
+    }) + '\n');
+    utimesSync(jsonlFile, new Date(now), new Date(now));
+
+    const hugeJson = join(chats, 'session-huge-legacy.json');
+    writeFileSync(hugeJson, `{"sessionId":"sess-huge-json","padding":"${'y'.repeat(MAX_JSON_SESSION_BYTES + 1024)}"}`);
+    utimesSync(hugeJson, new Date(now), new Date(now));
+
+    const accounts = new AccountsService({ dirs: [], home, env: {}, onChange: () => {}, now: () => now });
+    const office = new Office({
+      names: new NameStore(null), version: '1.0.7', startedAt: now,
+      accounts: (s) => accounts.list(s), sources: () => source.sources(),
+      accountName: (id) => accounts.find(id)?.detected.name, now: () => now,
+    });
+    const source = new GeminiSource({ accounts, office, dirs: [geminiDir], home, now: () => now, tailBytes: 64 * 1024 });
+    source.poll(true);
+    const agents = office.commit().snapshot.agents;
+    expect(agents.map((a) => a.sessionId)).toEqual(['sess-huge-jsonl']);
+    expect(agents[0]).toMatchObject({
+      sessionId: 'sess-huge-jsonl',
+      title: 'Título preservado do cabeçalho',
+      model: 'gemini-2.5-pro',
+      status: 'working',
+    });
+  });
+});
+
+describe('GeminiTerminalParser (terminal.ts)', () => {
+  it('formata conversa .jsonl e .json multilinha, deduplica ids e mascara segredos (incluindo OAuth Google/T3/Antigravity)', () => {
+    const parser = createGeminiTerminalParser();
+    const secret = `ghp_${'Z'.repeat(36)}`;
+    const googleApiKey = `AIza${'B'.repeat(35)}`;
+    const googleAccess = `ya29.${'c'.repeat(40)}`;
+    const googleRefresh = `1//0g${'R'.repeat(40)}`;
+    const googleClientSecret = `GOCSPX-${'S'.repeat(28)}`;
+    const t0 = '2026-12-08T10:00:00.000Z';
+
+    const e1 = parser.push(JSON.stringify({
+      type: 'user',
+      id: 'm1',
+      timestamp: t0,
+      content: `Tokens: ${secret} ${googleApiKey} ${googleAccess} ${googleRefresh} ${googleClientSecret}`,
+    }));
+    expect(e1).toHaveLength(1);
+    expect(e1[0]).toMatchObject({ kind: 'user', id: 'm1:u' });
+    const uText = e1[0].kind === 'user' ? e1[0].text : '';
+    for (const tok of [secret, googleApiKey, googleAccess, googleRefresh, googleClientSecret]) {
+      expect(uText).not.toContain(tok);
+    }
+    // Deduplicação do mesmo id
+    expect(parser.push(JSON.stringify({ type: 'user', id: 'm1', timestamp: t0, content: 'repetido' }))).toEqual([]);
+
+    const e2 = parser.push(JSON.stringify({
+      type: 'gemini',
+      id: 'm2',
+      timestamp: t0,
+      thoughts: [{ subject: 'Análise', description: 'Checando pacote' }],
+      toolCalls: [{ id: 'call-1', name: 'run_shell_command', status: 'error', args: { command: 'npm test' }, result: { output: `Erro com ${secret}` } }],
+      content: 'Corrigi o problema.',
+    }));
+    expect(e2.map((x) => x.kind)).toEqual(['thinking', 'tool', 'result', 'assistant']);
+    const resEntry = e2.find((x) => x.kind === 'result');
+    expect(resEntry).toMatchObject({ kind: 'result', toolUseId: 'call-1', error: true });
+    expect(resEntry?.kind === 'result' ? resEntry.text : '').not.toContain(secret);
+
+    const e3 = parser.push(JSON.stringify({ type: 'error', id: 'm3', timestamp: t0, content: 'Limite excedido' }));
+    expect(e3).toEqual([expect.objectContaining({ kind: 'system', level: 'error', text: 'Limite excedido' })]);
+
+    // JSON legado formatado em múltiplas linhas
+    const multiParser = createGeminiTerminalParser();
+    const pretty = JSON.stringify({
+      sessionId: 'leg-pretty',
+      startTime: t0,
+      messages: [
+        { type: 'user', id: 'u1', content: 'Pergunta multilinha' },
+        { type: 'gemini', id: 'g1', content: 'Resposta multilinha' },
+      ],
+    }, null, 2).split('\n');
+    const collected = pretty.flatMap((line) => multiParser.push(line));
+    expect(collected.map((x) => x.kind)).toEqual(['user', 'assistant']);
+  });
+});
+
+describe('Gemini contenção de symlink e junction', () => {
+  it('ignora pasta junction apontando para fora da conta no índice e no histórico', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'habblaud-gemini-junc-'));
+    temps.push(root);
+    const geminiDir = join(root, '.gemini');
+    const outside = join(root, 'outside-chats');
+    mkdirSync(join(geminiDir, 'tmp', 'proj'), { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, 'session-escaped.jsonl'), JSON.stringify({ sessionId: 'escaped-1', startTime: new Date().toISOString() }) + '\n');
+    symlinkSync(outside, join(geminiDir, 'tmp', 'proj', 'chats'), 'junction');
+
+    expect(new GeminiIndex(geminiDir).scanAll()).toEqual([]);
+    const history = new GeminiHistory({ accounts: () => [{ id: '.gemini', dir: geminiDir }], openAgentOf: () => undefined });
+    expect(await history.list()).toEqual([]);
+    expect(history.resolve('.gemini', 'escaped-1')).toMatchObject({ status: 404 });
+  });
+
+  it('rejeita symlink de arquivo apontando para fora da pasta da conta', ({ skip }) => {
+    const root = mkdtempSync(join(tmpdir(), 'habblaud-gemini-sym-'));
+    temps.push(root);
+    const geminiDir = join(root, '.gemini');
+    const chats = join(geminiDir, 'tmp', 'proj', 'chats');
+    mkdirSync(chats, { recursive: true });
+    const secretFile = join(root, 'outside-secret.jsonl');
+    writeFileSync(secretFile, JSON.stringify({ sessionId: 'sym-escape-1', startTime: new Date().toISOString() }) + '\n');
+    symlinkOrSkip(skip, secretFile, join(chats, 'session-sym-escape-1.jsonl'));
+
+    expect(new GeminiIndex(geminiDir).scanAll()).toEqual([]);
+    const history = new GeminiHistory({ accounts: () => [{ id: '.gemini', dir: geminiDir }], openAgentOf: () => undefined });
+    expect(history.resolve('.gemini', 'sym-escape-1')).toMatchObject({ status: 404 });
+  });
 });

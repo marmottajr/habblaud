@@ -1,7 +1,7 @@
 // Read-only index of Gemini CLI session files and project metadata.
 import { createHash } from 'node:crypto';
-import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { createGeminiState, inferWorkspacePath, isGeminiSessionId, normalizeGeminiWorkspace, parseGeminiJsonSession, parseGeminiLine, type GeminiMeta } from './session';
 
 export interface GeminiSessionFile {
@@ -65,16 +65,20 @@ export class GeminiIndex {
   constructor(readonly home: string, private readonly now: () => number = Date.now) {}
   scanAll(): GeminiSessionFile[] {
     const next = new Map<string, GeminiSessionFile>();
+    let rootReal: string;
+    try { rootReal = realpathSync(this.home); } catch { this.files = next; this.lastScan = this.now(); return []; }
     for (const hash of listDir(join(this.home, 'tmp'))) {
       for (const name of listDir(join(this.home, 'tmp', hash, 'chats'))) {
         const parsed = parseGeminiChatName(name);
         if (!parsed) continue;
         const path = join(this.home, 'tmp', hash, 'chats', name);
         try {
-          const st = statSync(path);
+          const real = realpathSync(path);
+          if (!real.startsWith(rootReal + sep)) continue;
+          const st = statSync(real);
           if (!st.isFile()) continue;
           const kind = parsed.jsonl ? 'gemini-cli-jsonl' : 'gemini-cli-json';
-          const sessionId = readSessionId(path, kind) ?? parsed.fileStem;
+          const sessionId = readSessionId(real, kind) ?? parsed.fileStem;
           if (!isGeminiSessionId(sessionId)) continue;
           const prev = next.get(sessionId);
           if (!prev || (prev.kind === 'gemini-cli-json' && kind === 'gemini-cli-jsonl') || st.mtimeMs > prev.mtimeMs)

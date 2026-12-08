@@ -4,15 +4,18 @@ import type { AgentStatus, SourceInfo } from '../../../shared/types';
 import type { AccountsService, AccountEntry } from '../../accounts/service';
 import type { Office, TranscriptSummary } from '../../model/office';
 import type { AgentSource } from '../source';
+import { FileTail } from '../tail';
 import type { TerminalParser } from '../terminal';
+import type { ParsedActivity } from '../transcript';
 import { detectGeminiAccounts } from './accounts';
-import { GeminiIndex, MAX_JSON_SESSION_BYTES, readGeminiProjectRoot, readGeminiProjectsMap, type GeminiSessionFile } from './files';
-import { createGeminiState, inferWorkspacePath, normalizeGeminiWorkspace, parseGeminiJsonSession, parseGeminiLine, type GeminiState } from './session';
+import { GeminiIndex, MAX_JSON_SESSION_BYTES, readGeminiHead, readGeminiProjectRoot, readGeminiProjectsMap, type GeminiSessionFile } from './files';
+import { createGeminiState, inferWorkspacePath, normalizeGeminiWorkspace, parseGeminiJsonSession, parseGeminiLine, type GeminiSignal, type GeminiState } from './session';
 import { createGeminiTerminalParser } from './terminal';
 import { tr } from '../../../shared/i18n';
 
 const RECENT_MS = 30 * 60_000;
 const MISSING_MS = 1_500;
+const DEFAULT_TAIL_BYTES = 1024 * 1024;
 const MAIN_ROLE = tr('Agente principal (Gemini)');
 
 export interface GeminiSourceOptions {
@@ -32,7 +35,8 @@ interface Account {
 }
 interface Tracked {
   id: string; sessionId: string; account: Account; file: GeminiSessionFile;
-  signature: string; state: GeminiState; inOffice: boolean; missingSince?: number;
+  signature: string; state: GeminiState; tail?: FileTail; waitingFor?: string;
+  inOffice: boolean; missingSince?: number;
 }
 
 export class GeminiSource implements AgentSource {
@@ -101,37 +105,87 @@ export class GeminiSource implements AgentSource {
       this.sessions.delete(id);
     }
   }
+  private applySignals(session: Tracked, signals: readonly GeminiSignal[]): void {
+    for (const sig of signals) {
+      if (sig.type === 'waiting') session.waitingFor = sig.reason;
+      else if (sig.type === 'turnStart' || sig.type === 'progress' || sig.type === 'turnEnd') delete session.waitingFor;
+    }
+  }
+  private seedHead(session: Tracked, file: GeminiSessionFile): void {
+    const head = readGeminiHead(file);
+    if (head.meta) session.state.meta = head.meta;
+    if (head.title) session.state.title = head.title;
+    if (head.cwd) session.state.cwd = head.cwd;
+    if (head.model) session.state.model = head.model;
+    if (head.firstAt !== undefined) session.state.firstAt = head.firstAt;
+  }
   private sync(session: Tracked, boot: boolean): void {
     const { file, account } = session;
     let stat;
     try { stat = statSync(file.path); } catch { return; }
     const signature = `${stat.mtimeMs}:${stat.size}`;
     if (signature === session.signature && session.inOffice) return;
-    if (stat.size > MAX_JSON_SESSION_BYTES) return;
-    let raw: string;
-    try { raw = readFileSync(file.path, 'utf8'); } catch { return; }
-    const state = createGeminiState();
-    const activities = [];
+    const activities: ParsedActivity[] = [];
     if (file.kind === 'gemini-cli-json') {
-      activities.push(...parseGeminiJsonSession(state, raw, { idPrefix: session.id, now: this.now() }).activities);
+      if (stat.size > MAX_JSON_SESSION_BYTES) return;
+      let raw: string;
+      try { raw = readFileSync(file.path, 'utf8'); } catch { return; }
+      const state = createGeminiState();
+      delete session.waitingFor;
+      const res = parseGeminiJsonSession(state, raw, { idPrefix: session.id, now: this.now() });
+      this.applySignals(session, res.signals);
+      activities.push(...res.activities);
+      session.state = state;
+      delete session.tail;
     } else {
-      for (const line of raw.split('\n')) activities.push(...parseGeminiLine(state, line, { idPrefix: session.id, now: this.now() }).activities);
+      const maxTail = this.opts.tailBytes ?? DEFAULT_TAIL_BYTES;
+      if (!session.tail || session.tail.path !== file.path) {
+        session.state = createGeminiState();
+        delete session.waitingFor;
+        session.tail = new FileTail(file.path);
+        if (stat.size > maxTail) {
+          this.seedHead(session, file);
+          session.tail.seekTail(maxTail);
+        }
+      }
+      while (true) {
+        let chunk;
+        try { chunk = session.tail.read(); } catch { return; }
+        if (chunk.missing) return;
+        if (chunk.reset) {
+          session.state = createGeminiState();
+          delete session.waitingFor;
+          if (stat.size > maxTail) {
+            this.seedHead(session, file);
+            session.tail.seekTail(maxTail);
+            continue;
+          }
+        }
+        for (const line of chunk.lines) {
+          const res = parseGeminiLine(session.state, line, { idPrefix: session.id, now: this.now() });
+          this.applySignals(session, res.signals);
+          activities.push(...res.activities);
+        }
+        if (!chunk.more) break;
+      }
     }
-    session.state = state;
+    const state = session.state;
     session.signature = signature;
     const project = readGeminiProjectRoot(account.dir, file.projectHash, account.projects);
     const cwd = (state.cwd ? normalizeGeminiWorkspace(state.cwd) : undefined) ?? (project ? normalizeGeminiWorkspace(project) : undefined) ?? inferWorkspacePath(state.seenPaths);
     if (!cwd) return;
-    const status: AgentStatus = state.turnOpen && this.now() - stat.mtimeMs < RECENT_MS ? 'working' : 'idle';
+    const active = state.turnOpen && this.now() - stat.mtimeMs < RECENT_MS;
+    const status: AgentStatus = !active ? 'idle' : session.waitingFor ? 'waiting' : 'working';
+    const waitingFor = status === 'waiting' ? session.waitingFor : undefined;
     if (!session.inOffice) {
       this.opts.office.addMain({
         id: session.id, provider: 'gemini', account: account.id, sessionId: session.sessionId,
-        cwd, role: MAIN_ROLE, startedAt: state.firstAt ?? stat.mtimeMs, status,
+        cwd, role: MAIN_ROLE, startedAt: state.firstAt ?? stat.mtimeMs, status, waitingFor,
       });
       session.inOffice = this.opts.office.has(session.id);
     }
     if (!session.inOffice) return;
-    this.opts.office.setStatus(session.id, status);
+    this.opts.office.setStatus(session.id, status, waitingFor);
     const summary: TranscriptSummary = { tasks: state.tasks, stats: { ...state.stats } };
     if (state.title) summary.title = state.title;
     if (state.model) summary.model = state.model;
