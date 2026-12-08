@@ -14,7 +14,7 @@ export interface UiPrefs {
   /** Ciclo dia/noite: automático (hora local), sempre dia ou sempre noite. */
   daylight: DaylightMode;
   theme: NonNullable<WorldOptions['theme']>;
-  /** Salas comuns: completas ou compactas (vale ao recarregar a página). */
+  /** Layout do escritório: completo, compacto ou individual (vale ao recarregar a página). */
   coreLayout: CoreLayout;
   /** Economia de energia: escritório desenhado em densidade 1 (desligada por padrão). */
   powerSave: boolean;
@@ -75,7 +75,7 @@ export function sanitizePrefs(raw: unknown): UiPrefs {
     // preferências antigas: o interruptor "dia e noite" desligado vira "sempre dia"
     daylight: oneOf(o.daylight, ['auto', 'day', 'night'] as const, o.dayNight === false ? 'day' : d.daylight),
     theme: oneOf(o.theme, ['auto', 'none', 'christmas', 'halloween'] as const, d.theme),
-    coreLayout: oneOf(o.coreLayout, ['full', 'compact'] as const, d.coreLayout),
+    coreLayout: oneOf(o.coreLayout, ['full', 'compact', 'individual'] as const, d.coreLayout),
     powerSave: bool(o.powerSave, d.powerSave),
     sound: bool(o.sound, d.sound),
     sounds: sanitizeSoundSettings(o.sounds),

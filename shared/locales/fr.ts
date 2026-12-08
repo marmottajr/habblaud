@@ -3680,10 +3680,11 @@ export const FR: Readonly<Record<string, string>> = {
   "{0}d": "{0}j",
   "Copiar comando para retomar": "Copier la commande pour reprendre",
   "Comando para retomar a sessão": "Commande pour reprendre la session",
-  "Salas comuns": "Salles communes",
+  "Layout do escritório": "Agencement du bureau",
   "Completas": "Complètes",
   "Compactas": "Compactes",
-  "Compactas: só a recepção e um lounge com copa, sem banheiros, deixando mais espaço para as salas de projeto. A página recarrega.": "Compactes : seulement la réception et un salon avec coin cuisine, sans toilettes, laissant plus d'espace pour les salles de projet. La page va se recharger.",
+  "Individual": "Individuel",
+  "Completo: mantém todas as áreas comuns. Compacto: recepção e lounge com copa. Individual: Sala de projetos com três cubículos.": "Complet : conserve tous les espaces communs. Compact : réception et salon avec coin cuisine. Individuel : salle de projet avec trois espaces de travail cloisonnés.",
   " com {0}": " avec {0}",
   // traduções recuperadas dos PRs integrados
   "{0} e {1}": "{0} et {1}",

@@ -23,7 +23,7 @@ export function getCoreLayout(): CoreLayout {
 
 /** Colunas do núcleo: recepção/banheiros e copa/lounge, ou só recepção/lounge no compacto. */
 export function coreCols(): number {
-  return coreLayout === 'compact' ? 1 : 2;
+  return coreLayout === 'full' ? 2 : 1;
 }
 
 export const NORTH_Y = 0;

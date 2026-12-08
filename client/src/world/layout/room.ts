@@ -11,7 +11,7 @@
 // (descanso, impressão, verde, mesa de pé) e a coluna de apoio junto à parede.
 import { FURNITURE, type Dir, type FurnitureKind, type RoomTheme, type WallStyle } from '../../art/api';
 import { mulberry32 } from '../../../../shared/hash';
-import { DOOR_W, DOOR_X, TILE } from '../constants';
+import { DOOR_W, DOOR_X, getCoreLayout, TILE } from '../constants';
 import { AreaBuilder, type SpotOpts } from './builder';
 import { slotRect, slotSide } from './geometry';
 import type { AreaLayout, SpotDef, SpotKind } from './types';
@@ -69,6 +69,7 @@ export function roomVariant(seed: number): RoomVariant {
 export function layoutProjectRoom(room: RoomInput, theme: RoomTheme): AreaLayout {
   const rect = slotRect(room.slot);
   const side = slotSide(room.slot);
+  const individual = getCoreLayout() === 'individual';
   const rng = mulberry32(room.seed ^ 0x5eed);
   const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(rng() * arr.length) % arr.length];
   const v = roomVariant(room.seed);
@@ -96,8 +97,12 @@ export function layoutProjectRoom(room: RoomInput, theme: RoomTheme): AreaLayout
   // ---- piso: porcelanato claro (o banheiro é que usa azulejo); leve tom do tema dá identidade
   b.floor('marble', 0, 0, 16, 12, room.seed);
   area.floorTint = theme.carpet;
-  // tapete na cor do tema sob a ilha (identidade da sala)
-  rug(1.5, 3.25, 7, 5.5, theme.carpet, room.seed);
+  // Tapete: uma peça em cada cubículo.
+  if (individual) {
+    rug(1.2, 3.25, 3.6, 5.5, theme.carpet, room.seed);
+    rug(6.2, 3.25, 3.6, 5.5, theme.carpet, room.seed + 1);
+    rug(11.2, 3.25, 3.6, 5.5, theme.carpet, room.seed + 2);
+  } else rug(1.5, 3.25, 7, 5.5, theme.carpet, room.seed);
   // tapetinho na entrada
   rug(DOOR_X - 0.25, north ? 9.5 : 2, DOOR_W + 0.5, 1.25, shade(theme.carpet2, -0.1), room.seed + 1);
 
@@ -139,6 +144,30 @@ export function layoutProjectRoom(room: RoomInput, theme: RoomTheme): AreaLayout
   }
   spot('whiteboard', north ? 4 : 2, 2, 'up', { dx: 8, dy: 2 });
 
+  // ---- sala individual: três cubículos iguais na horizontal.
+  if (individual) {
+    const deskV = theme.deskVariant;
+    const chairV = theme.chairVariant;
+    // As divisórias chegam nas paredes do fundo e deixam uma entrada para cada cubículo junto ao corredor.
+    const partitionYs = north ? [2, 3, 4, 5, 6, 7, 8] : [4, 5, 6, 7, 8, 9, 10];
+    for (const x of [5, 10]) {
+      for (const y of partitionYs) {
+        const first = y === partitionYs[0];
+        const last = y === partitionYs.at(-1);
+        const variant = first && north ? 'vtop' : first || last ? 'end' : 'v';
+        furn('glass_partition', x, y, variant, { order: 0.33 + y * 0.001 });
+      }
+    }
+    const desks = [
+      { x: 2, rank: 1 },
+      { x: 7, rank: 0 },
+      { x: 12, rank: 2 },
+    ];
+    for (const { x, rank } of desks) {
+      const desk = furn('desk', x, 5, deskV, { order: 0.4 + rank * 0.01, seat: `S${rank}` });
+      seat('desk', 'office_chair', x, 6, 'up', chairV, { dx: TILE / 2, deskId: desk, rank, side: 'S', order: 0.6 + rank * 0.01 });
+    }
+  } else {
   // ---- ilha de trabalho 3x2 face a face (colunas 2–7, linhas 4–7)
   const deskV = theme.deskVariant;
   const chairV = theme.chairVariant;
@@ -261,6 +290,7 @@ export function layoutProjectRoom(room: RoomInput, theme: RoomTheme): AreaLayout
   spot('stand', 9, 3, 'left');
   spot('stand', 1, 7, 'right');
   spot('stand', 13, 9, 'up', { dy: -2 });
+  }
 
   // ---- sombreamento quando a luz está apagada (salas ao norte: a mureta sul fica clara)
   const p = { x: rect.x * TILE, y: rect.y * TILE, w: rect.w * TILE, h: rect.h * TILE };
