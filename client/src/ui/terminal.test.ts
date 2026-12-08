@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentInfo, ShellJob, TerminalEntry } from '../../../shared/types';
+import type { AgentInfo, ShellJob, TaskItem, TerminalEntry } from '../../../shared/types';
 import {
+  currentTaskText,
   diffLineKind,
   entryKey,
   footerGlyph,
@@ -177,6 +178,12 @@ describe('previewText', () => {
     expect(splitPreview('curto', 6)).toMatchObject({ headEnd: 5, collapsed: false });
   });
 
+  it('splitPreview com 0 linhas: recolhe tudo a partir de 3 linhas, até 2 linhas curtas ficam à vista', () => {
+    expect(splitPreview('ok\nfeito', 0)).toMatchObject({ collapsed: false, headEnd: 8 });
+    expect(splitPreview('a\nb\nc', 0)).toMatchObject({ collapsed: true, headEnd: 0, hiddenLines: 3 });
+    expect(splitPreview('x'.repeat(401), 0)).toMatchObject({ collapsed: true, headEnd: 0, hiddenLines: 1 });
+  });
+
   it('rótulo do botão', () => {
     expect(moreLabel(1)).toBe('… +1 linha');
     expect(moreLabel(14)).toBe('… +14 linhas');
@@ -283,5 +290,20 @@ describe('rodapé do Codex', () => {
     expect(footerGlyph('working', 'codex')).toBe('•');
     expect(footerGlyph('waiting', 'codex')).toBe('✋');
     expect(footerGlyph('ended', 'claude')).toBe('■');
+  });
+});
+
+describe('currentTaskText', () => {
+  const task = (title: string, status: TaskItem['status'], activeForm?: string): TaskItem => ({ id: title, title, status, ...(activeForm ? { activeForm } : {}) });
+
+  it('mostra o passo em andamento (no gerúndio), senão o próximo pendente', () => {
+    expect(currentTaskText([task('Ler', 'completed'), task('Corrigir', 'in_progress', 'Corrigindo o bug'), task('Testar', 'pending')])).toBe('Corrigindo o bug');
+    expect(currentTaskText([task('Ler', 'completed'), task('Corrigir', 'in_progress'), task('Testar', 'pending')])).toBe('Corrigir');
+    expect(currentTaskText([task('Ler', 'completed'), task('Testar', 'pending')])).toBe('Testar');
+  });
+
+  it('tudo concluído diz isso; lista vazia não diz nada', () => {
+    expect(currentTaskText([task('Ler', 'completed')])).toBe('Tudo concluído');
+    expect(currentTaskText([])).toBe('');
   });
 });

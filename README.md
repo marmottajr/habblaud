@@ -5,7 +5,7 @@
 <h1 align="center">Habblaud</h1>
 
 <p align="center">
-  <b>The virtual office for your Claude Code (and Codex) agents.</b><br />
+  <b>The virtual office for your Claude Code, Codex and Grok Build agents.</b><br />
   Each project becomes a room, and each agent becomes a pixel-art character that shows, in real time, what it's doing.
 </p>
 
@@ -127,7 +127,8 @@ shrinks on its own.
 
 ### Requirements
 
-- **macOS** (tested) or Linux.
+- **macOS**, **Linux** or **Windows 10/11** (Windows Terminal or PowerShell; Git for Windows is used by the statusline
+  tap and, if installed, provides the `openssl` for remote access).
 - **[Claude Code](https://code.claude.com)** installed, with one or more accounts (2.1.287 or newer for the mod).
 - **Node.js 22.12+** and **npm** (developed with Node 24; Docker already uses Node 24).
 - **Docker Desktop** (or Docker Engine with Compose v2), if you're going to run it in a container.
@@ -191,6 +192,9 @@ load the mod with `/reload-plugins` (or when reopened). If the account had the o
 tap and the hook from `settings.json` (with a backup), because the mod does the same thing. Check with `npm run mod:status`; to
 undo: `npm run mod:uninstall`.
 
+With Docker you can skip this step: `npm run docker:up` installs the mod in the accounts that don't have it yet
+(`npm run docker:up -- --no-mod` skips it).
+
 > The mod is loaded from this folder. If you move the folder, run `npm run mod:install` again.
 
 <details>
@@ -228,6 +232,24 @@ Then **open Codex and approve the Habblaud hooks in `/hooks`**: Codex only runs 
 approve it (Habblaud never writes that approval). With Habblaud in Docker, to send messages to Codex sessions,
 also keep `npm run codex:bridge` running on the Mac (see [Codex](#codex)).
 
+
+### 5. Grok Build in the office (optional)
+
+If you use the **Grok Build** terminal (`grok`), its open sessions join the same office: each project is a room — the
+same room as Claude Code or Codex when they are open in the same folder — and each session is a character with the
+**GROK** tag. Habblaud finds the folder on its own (`~/.grok`, `GROK_HOME` or `~/.grok*`) and reads the files the CLI
+already writes. There is nothing to install and no call out to xAI or Cursor. `HABBLAUD_GROK=0` turns it off. The
+editor's Agents Window, the older `cursor-agent` CLI and cloud agents are not read (see [Grok Build](#grok-build)).
+In Docker the `~/.grok` folder is not mounted, so use Node mode.
+
+### 6. OpenCode in the office (optional)
+
+If you run [OpenCode](https://opencode.ai) as a server (`opencode serve`), its sessions join the office as main agents (in the room of their project folder), and their subagents as subagents of the main one. To turn it on, set `HABBLAUD_OPENCODE_URL` (e.g. `http://127.0.0.1:4096`) and, if the server has a password, `HABBLAUD_OPENCODE_PASSWORD_FILE` (or `HABBLAUD_OPENCODE_PASSWORD`); see [Configuration](#configuration). For now Habblaud only reads from the server. When it goes away, the agents leave the office and come back when it returns. It isn't wired into Docker yet: use Node mode.
+
+The `codex` in the terminal, which runs its sessions on a background server (the app-server daemon), can also be
+approved from the office **without the hooks**, through the parallel channel, with Habblaud in Node mode (see
+[Codex](#codex)).
+
 ### Open on your phone (optional)
 
 By default Habblaud only accepts connections from the computer it runs on. To open it on your phone (on the same Wi-Fi), with Docker:
@@ -263,6 +285,9 @@ accept the warning, tap **Install the Habblaud certificate** and trust it (iPhon
 Install, then Settings › General › About › Certificate Trust Settings; Android: Security › Encryption & credentials ›
 Install a certificate › CA certificate), checking the fingerprint the setup showed.
 
+On Windows there is no automatic `.local` announcement service: use the computer's IP or a name in your router's DNS,
+and `openssl` must be on the PATH (the one from Git for Windows works: `C:\Program Files\Git\usr\bin`).
+
 - **Restricted CA:** it only signs `localhost`, `.local` names, your own address and private-network IPs. Even if its
   key leaked, a certificate for any other site would be rejected by the phone that trusts it. Changing your own
   address creates a new CA (install the certificate on the phone again). The CA key never goes into the container.
@@ -289,7 +314,7 @@ Install a certificate › CA certificate), checking the fingerprint the setup sh
   certificate at `https://<computador>.<tailnet>.ts.net`; add that name to `HABBLAUD_ALLOWED_HOSTS`. Always point it at
   the remote port, never at 4747 (which has no login).
 - **Session:** 30 days; changing the password (running the setup again) ends all of them, and **Settings › Phone
-  access › Sign out** ends the one on that device. After 5 wrong passwords in a row, each new attempt waits from 1 s up to 5 min.
+  access › Sign out** ends the one on that device. After 5 wrong passwords in a row from the same address, each new attempt from that address waits from 1 s up to 5 min; an address's wrong passwords never delay another address, and about 60 wrong passwords in 5 min from all addresses together pause every login until the window ends.
 - **IP changed?** `docker:up` re-issues the server certificate when the new IP is missing or when it's 30 days from
   expiring, with the same CA (the phone keeps trusting it); the server swaps the certificate without restarting.
 - **Turn off:** `npm run remote:setup -- --off` and `npm run docker:up`.
@@ -297,6 +322,38 @@ Install a certificate › CA certificate), checking the fingerprint the setup sh
 Without HTTPS the remote port doesn't start; `HABBLAUD_REMOTE_INSECURE_HTTP=1` forces plain HTTP (password and cookie
 in the clear on the network). In Node mode: `HABBLAUD_REMOTE_PORT` and `HABBLAUD_REMOTE_HOST` (default
 `0.0.0.0:4748`) and `HABBLAUD_REMOTE_TLS_DIR` (default `~/.habblaud/remote-tls/server`).
+
+Behind a reverse proxy (e.g. Traefik terminating HTTPS), `HABBLAUD_REMOTE_TRUST_PROXY=<ip>[,<ip>...]` (the proxy's exact IPs **as Habblaud sees them**; no mask) makes the login throttle use the real client address (`X-Forwarded-For`) and makes the cookie carry `Secure` when the proxy speaks HTTPS (`X-Forwarded-Proto: https`). Without the variable both headers are ignored, because any client can write them, and every client behind the proxy shares the same throttle.
+
+### Running as a service (Linux and WSL)
+
+On Linux, or on WSL with systemd on, Habblaud can run as a user service, so the office comes up with your session without a terminal open. Run `npm run build` first: the service runs `dist/`, the same as `npm start`.
+
+```bash
+npm run build
+npm run service:install     # writes ~/.config/systemd/user/habblaud.service and turns it on
+npm run service:status      # unit, enabled at boot, running, and linger
+npm run service:uninstall   # turns it off and deletes the unit
+```
+
+Put options after `--`, e.g. `npm run service:install -- --port 5000`; without `--`, npm swallows `--force` and `--dry-run`.
+
+Options: `--port <n>` (a port other than 4747), `--dry-run` (shows what would change without writing anything, for install and uninstall) and `--force` (replaces or deletes a `habblaud.service` you wrote by hand). The unit uses the `node` that ran the install, this folder and your `PATH` (so the server finds `claude` and `codex`). Like `npm start`, the service does not read `.env`, and it does not inherit variables exported in your shell either (like `HABBLAUD_LANG` or `HABBLAUD_CLAUDE_DIRS` in `~/.bashrc`). For the port, use `--port`.
+
+If the service does not come up (for example, the port is already taken by an open `npm start`), check `npm run service:status` and `journalctl --user -u habblaud`.
+
+On WSL, systemd must be on in `/etc/wsl.conf`:
+
+```ini
+[boot]
+systemd=true
+```
+
+Then run `wsl --shutdown` in Windows.
+
+> **Linger:** a user service stops when your last session closes. For it to start at boot and stay up without a login, run `loginctl enable-linger $USER` yourself (the installer only prints the hint).
+
+**After `git pull`:** the service keeps running the old `dist/`. Run `npm install`, `npm run build` and `systemctl --user restart habblaud`.
 
 ### Updating
 
@@ -316,7 +373,7 @@ npm run docker:up        # ou: npm run build && npm start (e depois npm run mod:
 > package-lock.json", run `git checkout -- package-lock.json` and try again: up to 0.4.0, `npm install` changed that
 > file.
 
-`docker:up` also updates the mod in the accounts where it's already installed (it never installs it on its own) and tells you:
+`docker:up` also updates the mod in the accounts where it's already installed, installs it in the ones that don't have it yet (skip with `--no-mod`) and tells you:
 "Mod updated to 0.3.0 on Account D; open sessions: /reload-plugins". In Node mode, run `npm run mod:install`
 after updating. To skip checking GitHub, use `HABBLAUD_UPDATE_CHECK=0` (in `.env`, for Docker).
 
@@ -461,6 +518,11 @@ is busy, it goes in when the agent finishes what it's doing. Subagents and sessi
 - **Session history:** the clock in the top bar lists the sessions from the last 7 days across all accounts (up to 150), grouped
   by day, with search by title, project or account. An ended session opens in the terminal with the project, title and date in the
   header and "Session ended at …" at the bottom; a session that's still open opens the agent's live terminal.
+  Next to each ended session, **Copy resume command** copies a one-line command to your clipboard
+  (`cd <folder> && [CLAUDE_CONFIG_DIR=<account> ]claude --resume <id>`, or `codex resume <id>` for Codex) so you can
+  pick the conversation up in your own terminal. It only copies text: nothing is run, and it doesn't need `HABBLAUD_PTY`.
+  The button is for POSIX shells only (Linux, macOS, WSL), so a session whose folder is a Windows path (`C:\...`)
+  has no button, and neither does a session that's still open.
 
 Since the terminal (and the history) shows the whole conversation, it only exists when Habblaud is reachable **only from the
 computer it runs on** (the default), and it only opens through `http://localhost` or `http://127.0.0.1`. With the port open to the network
@@ -474,6 +536,8 @@ interactive: the drawer's **Open terminal** button, the shortcut next to each ag
 open the same window, with tabs for the other agents in the same project.
 
 - Session opened here: it's the real Claude Code (type, answer; Esc interrupts the agent, as in the terminal).
+- `F6` moves the focus between the terminal and the window bar (inside the terminal, Tab and Esc belong to Claude Code).
+  With the focus outside the terminal, `Esc` closes the window, and the focus goes back to whatever opened it.
 - Session opened in another terminal: **Take over here** (at the top of the window) ends the session there and continues the **same
   conversation** here (`claude --resume <sessão>`, in the same folder and account). The character keeps its name. On Windows, the
   terminal the session came from goes back to normal (Habblaud turns off the mouse/keyboard modes that Claude turned on).
@@ -550,6 +614,26 @@ With the messages plugin installed (`npm run mod:install`, which installs it alo
 goes into the session **as if you had typed it in its terminal**. You can reply when the agent finishes its turn
 and waits for the next request, give a new instruction or correct its course, without hunting for the right window.
 
+- **Slash commands** work too: a message that starts with `/` (`/compact`, `/model opus`) runs the command in the
+  session, as if you had typed it. With the agent busy, the command waits for the turn to end. A command the
+  session does not know comes back as **not delivered**. Those that open a panel in the terminal (`/usage`, `/config`, `/model`
+  with no argument) are not sent: the box says so and keeps the text. The output of text commands shows up in the
+  office terminal. Claude Code only: in Codex, the text goes as a
+  regular message.
+- **Command menu:** type `/` at the start of the box and it lists the commands the session has (Claude Code's own,
+  plugins', yours and MCP servers'), each with its description. Keep typing to filter; the arrows move, `Enter` or
+  `Tab` complete and `Esc` closes. Those tagged "terminal only" open a panel and do not go through the box.
+- **Mention files with `@`:** type `@` and the start of a name and the box lists the files of the agent's project
+  that match (the search is fuzzy and covers the whole path). `Enter` or `Tab` put `@path` in the message; it goes as
+  text (Claude Code does not attach a file mentioned in a message that comes from a plugin) and the agent opens it by
+  the path. The list
+  follows `.gitignore` and never shows environment files, keys or credential folders; only the names leave the
+  computer for the page. In Docker the host helper does the listing: keep `npm run codex:bridge` running.
+- **Attachments:** paste (`Ctrl`/`⌘`+`V`) or drag images and files onto the box. They show up above it, with a
+  thumbnail, and go with the message: up to 5 per message, 15 MB each, and you can send attachments alone, with no
+  text. The files are saved on the computer, in `~/.habblaud/attachments/`, and the message carries the paths for the
+  agent to read. Attachment folders older than a week are deleted when new attachments arrive. In Docker the host
+  helper (`npm run codex:bridge`) does the saving.
 - The box shows the status: **queued** (the session fetches messages every 2 seconds), **delivered** or **not
   delivered**, with the reason. With the agent busy, the message waits and goes in when it finishes its turn, like a
   prompt typed while the agent is working.
@@ -581,32 +665,139 @@ is, with Habblaud reachable only from the computer it runs on and opened through
 ### Codex
 
 Codex sessions (CLI or app) show up like Claude Code's: character, project room, activity, tasks,
-subagents, terminal and history, 5-hour and weekly usage and **My day** (tokens only: Codex doesn't report cost). The
+subagents, terminal and history, the plan's usage windows and **My day** (tokens only: Codex doesn't report cost). The
 Codex account chip is hollow and carries the **CODEX** tag.
 
-- **Without installing anything**, Habblaud reads the files Codex itself writes (the conversations in `~/.codex/sessions` and the
-  locks of the open sessions in `~/.codex/thread-writer-locks`). The catch is that Codex writes each step **after** it
-  finishes and never writes "waiting on you": without the hooks, the office shows Codex with a delay and doesn't tell you when it
-  needs you.
+- **Without installing anything**, Habblaud reads the files Codex itself writes (the conversations in `~/.codex/sessions`,
+  the locks of the open sessions in `~/.codex/thread-writer-locks` and the conversation names in
+  `~/.codex/session_index.jsonl`). The catch is that Codex writes each step **after** it finishes and never writes
+  "waiting on you" for an approval: without the hooks, the office shows Codex with a delay.
 - **With the hooks** (`npm run codex:install` and approving them in `/hooks`), Codex notifies Habblaud at every step: the session
   shows up right away, the activity is the current one and an approval request makes the character raise a hand.
-- **Approving from the office:** with some Habblaud page open, Codex's approval request waits for your
-  answer in the **Asks for permission** card for up to **25 seconds** (`npm run codex:install -- --espera <s>`, from 5 to 120):
-  **Approve** or **Deny** (with the reason). Unlike Claude Code, Codex only shows the approval in the terminal
-  **after** the office answers or the time runs out — in the meantime the terminal shows "Waiting for an answer in
-  Habblaud…". There's no "always allow" or "interrupt", and Codex doesn't let you answer its questions from outside.
+- **Approving from the office**, in one of two ways, depending on which Codex is asking:
+  - **`codex` in the terminal, connected to the daemon** (the background server where the CLI runs its sessions): the
+    request shows up in the **Asks for permission** card and in the terminal **at the same time**, with no time limit,
+    and whichever answer comes first wins. The buttons are **Approve**, **Approve for this session** (when Codex offers
+    it; it doesn't ask again for identical requests in this session) and **Deny** (with no reason: this channel carries
+    no text). If you answered in the terminal, the card closes on its own. The card shows the inner command (without
+    the `pwsh.exe -Command` wrapper), and a request that offers no answer the office knows how to give stays in the
+    terminal only. It works without the hooks, only with Habblaud in Node mode (in Docker, the container can't reach the
+    daemon) and with Habblaud's terminal on (same safeguard). Habblaud only joins a daemon that is already running: it
+    never starts it or changes its configuration. It also only joins the conversations the daemon already has loaded
+    (it never loads one), lets go of each one 60 seconds after the turn closes and subscribes to it again when a turn
+    opens, so as not to hold on to the session of a terminal you closed. With the turn open, it also lets go of the
+    conversation after 30 minutes with no event from it, because from here there's no way to tell whether the terminal
+    closed (for example, while waiting on an approval). It happens with the terminal open too: a card with no answer
+    for 30 minutes closes and the approval stays in the terminal only, and a command that goes past that with no events
+    loses the channel. In both cases, the rest of the turn goes through the hook, and the conversation returns to the
+    channel on the next turn. Every 15 seconds it checks that the daemon responds; with no response in 10 seconds (a
+    daemon stuck for longer than that counts as dead), the connection drops, the open cards close, new requests go
+    through the hook and it tries to connect again shortly after. On Windows, the parallel channel and the messages use
+    the `codex.exe` from PATH; with Codex installed only through npm (which puts only the `codex.cmd`/`codex.ps1`
+    shortcuts on PATH, without `codex.exe`), point `HABBLAUD_CODEX_BIN` to the native executable.
+    `HABBLAUD_CODEX_APPSERVER=0` turns it off.
+  - **Everywhere else** (the Codex app, the VS Code extension and the CLI outside the daemon): through the hook. With
+    some Habblaud page open, the request waits for your answer for up to **25 seconds**
+    (`npm run codex:install -- --espera <s>`, from 5 to 120): **Approve** or **Deny** (with the reason). Unlike Claude
+    Code, Codex only shows the approval in the terminal **after** the office answers or the time runs out — in the
+    meantime the terminal shows "Waiting for an answer in Habblaud…". Once the time runs out, the card's buttons turn
+    off: the decision would no longer reach Codex.
+
+  There's no "always allow" or "interrupt", and Codex doesn't let you answer its questions from outside. The hook only
+  accepts the decision of a Habblaud that proves it's the one on this machine, with the local key
+  `~/.habblaud/codex-hook.key` (Habblaud creates it on startup; in Docker, `docker:up` creates it on the computer and
+  mounts it): without it, the request stays in the terminal. After updating Habblaud, restart it, otherwise the new
+  hook doesn't decide.
 - **Sending messages:** the **Send message** box works for Codex too, through `codex queue`: the message joins
   the session's queue and Codex picks it up when it finishes what it's doing (up to about 10 seconds later). In Node mode
   Habblaud runs the command itself; **in Docker**, keep `npm run codex:bridge` running on the Mac (the container can't
   see your Codex).
-- **5-hour and weekly usage:** comes from Codex's own files and only refreshes while some session is running; the card
-  shows how old the numbers are and "no quota" when the workspace has run out of credits.
+- **Plan usage:** comes from Codex's own files and only refreshes while some session is running (with no open session,
+  Habblaud rereads them every minute, to catch a short session that has already closed); the card shows only the meters
+  the plan has (on a weekly-only plan, just the week), how old the numbers are and "no quota" when the workspace has run
+  out of credits.
 - **When the session comes in:** with the first message (that's when Codex records the project folder); a CLI that's open
   and still has no conversation doesn't show up.
-- **When the session leaves the office:** the Codex CLI runs sessions on a background server, which keeps them
-  loaded for up to a minute after they go idle with no one watching; that's why the character may take a
-  little while to leave after you close the terminal.
+- **While it's open:** Habblaud checks that Codex still holds the session's lock (without ever locking it). On Windows
+  and Linux, the session stays in the office for as long as it's open, even if idle for hours, and a long turn stays
+  "working"; on macOS, in Docker and with the Codex folder on another kernel or over the network (WSL2's `/mnt/c`, NFS,
+  a VM shared folder), where this can't be checked, a session with no new line for 12 hours leaves, and a turn with no
+  writes for 30 minutes goes idle (and goes back to working when the file grows again). If restarted in the middle of a
+  turn, Habblaud reads the conversation backwards to the start of the turn.
+- **When the session leaves the office:** the Codex CLI runs sessions on a background server, which only unloads the
+  conversation after it has been idle with no one subscribed, within a time limit set by Codex itself (in the test with
+  0.160.1, about 1 to 2 minutes; Codex's code allows up to 30 minutes, `thread_unload_delay_secs`); until then the lock
+  stays held, and the character may stay in the office even with the terminal closed. Habblaud holds the conversation
+  only 60 seconds after the turn closes (and again for about 60 seconds when it restarts or when another Codex client
+  loads the conversation again, which restarts Codex's count), so a closed terminal leaves on Codex's schedule: at
+  worst, those 60 seconds plus Codex's time limit.
+  On Windows and Linux (outside Docker), the session leaves seconds after the process that holds its lock closes (the
+  app, the CLI outside the daemon or the daemon itself, when it unloads the conversation), even if it went down without
+  warning (up to about 1 minute, if it had just written to the conversation). A subagent that hasn't finished waits 2
+  minutes before leaving, because it comes back with the same id when the parent sends it a new request
+  (`followup_task`).
+- **What shows up:** commands run through PowerShell or cmd show up by the inner command (`npm test`, not
+  `pwsh.exe -Command …`), and with them GitHub pushes and PRs; a Codex question leaves the character waiting on you,
+  with the questions; the code mode's plan updates the tasks; subagents count and arrive with the task as title; web
+  search, waiting and image generation become activities; a command that keeps running after the turn leaves the
+  character "waiting on a shell". The terminal also shows the command in progress, the plan, the questions and the
+  subagents launched. The history brings the main sessions from the last 7 days (subagents don't take up the slots), by
+  the date of the conversations, with the name the conversation has in Codex.
 - ChatGPT cloud conversations (with no file on the computer) don't show up. `HABBLAUD_CODEX=0` turns Codex off.
+
+### Grok Build
+
+The `grok` CLI (Grok Build, the xAI coding agent) shows up next to Claude Code and Codex: a character in the project
+room, with the **GROK** tag, what it is doing right now, and the session's tokens and cost.
+
+- Habblaud only reads files the CLI already writes under `~/.grok` (or `GROK_HOME`, or any `~/.grok*`): `active_sessions.json`
+  (open sessions and their process), `sessions/<project>/<id>/summary.json` (title, model, branch, whether it is a
+  subagent), `updates.jsonl` (the turn, followed from the end), `usage.json` (tokens and cost) and `signals.json` (counts).
+  It never opens `config.toml`, auth files or keys, and it never writes in that folder. There is no network call.
+- A session stays in the office while its process is still running, and leaves a few seconds after the process exits.
+  Status comes from the end of `updates.jsonl`: a tool, a message or a thought in progress is working; the end of the
+  turn is idle. The CLI does not save permission prompts, so the raised hand does not appear.
+- Tokens are input plus cache read plus cache creation; output is the output tokens. Cost is `costUsdTicks` (10^10 ticks
+  per US dollar) and only when the file says the cost is complete.
+- Subagents (`session_kind` `subagent` or `subagent_fork`) stand with the main session when that session is open too.
+  A fork or a worktree stays a main agent in its own folder.
+- The editor's Agents Window, the older `cursor-agent` CLI and cloud agents are not read. The editor stores chats in
+  the same database as its credentials. `cursor-agent` stores an opaque database per conversation. Cloud agents run on
+  another machine: a hook there does not reach the Habblaud on yours. Other tools can still send events to
+  `POST /api/external/events`.
+- There is no message box and no plan-usage card (the CLI does not store the 5-hour and weekly windows). Tokens and
+  cost are on the agent. `HABBLAUD_GROK=0` turns the source off. `HABBLAUD_GROK_DIRS` lists folders instead of the
+  automatic detection.
+- Docker does not mount `~/.grok`. Run Habblaud in Node mode to see these sessions.
+
+### Other tools (external agents)
+
+Tools without their own support in Habblaud join the office by sending events to `POST /api/external/events`, from a
+script, a hook or a wrapper. The Grok Build terminal already has its own source (see [Grok Build](#grok-build)); this
+path is for the other tools. Each tool becomes an account and each session a character in the project's room, with
+the tool's name on the badge (like **CODEX**). `scripts/agent-event.mjs` sends the events from the command line:
+
+```bash
+node scripts/agent-event.mjs start    --tool script --title "Refactor login"
+node scripts/agent-event.mjs prompt   --tool script --text "Fix the login test"
+node scripts/agent-event.mjs activity --tool script --kind run --text "Running the tests" --detail "npm test"
+node scripts/agent-event.mjs activity --tool script --tool-name Read --input '{"file_path":"src/login.ts"}'
+node scripts/agent-event.mjs waiting  --tool script --text "approve a command"
+node scripts/agent-event.mjs idle     --tool script
+node scripts/agent-event.mjs end      --tool script
+```
+
+- **Events:** `start` (arrives idle), `prompt` (new instruction: working), `activity` (what it's doing: `kind` +
+  `text`, or `toolName` + `input` in Claude Code's format), `waiting` (raises a hand), `idle` (turn finished) and
+  `end` (leaves). The session's first event needs `cwd` (the project folder, which sets the room); the script uses
+  the current folder.
+- **Session:** without `--session`, one per tool and folder. A session with no events for `HABBLAUD_EXTERNAL_TTL`
+  minutes (default 30) leaves on its own.
+- **POST body** (JSON): `{tool, toolLabel?, session, event, cwd?, title?, model?, text?, kind?, detail?, toolName?,
+  input?}`; `tool` is a short lowercase name (`script`) that becomes the account id.
+- **Limits:** only accepted from this computer (like Codex events); there's no terminal, history, tokens, replying or
+  messaging (Habblaud has no way to talk to the tool); and external agents **never go up to Habblaud World**.
+  `HABBLAUD_EXTERNAL=0` turns it off.
 
 ### GitHub in the office
 
@@ -682,6 +873,11 @@ percentages (and when they reset) in `~/.habblaud/usage/<conta>.json`. The numbe
 reply. Check with `npm run mod:status`. On earlier versions of Claude Code, the statusline tap
 (`npm run usage:install`) does the same through the statusline command, in the same file.
 
+**Usage limit alerts.** When a window (the 5-hour session or the week) of an account reaches 80% and then 95%,
+Habblaud shows a warning toast, once per account and window until it resets. It only warns on current numbers (not on
+stale readings, demo accounts or the timelapse), and it is silent: no sound and no browser notification. Turn it off in
+**Settings › Alerts › Usage limit alerts**.
+
 <details>
 <summary><b>Details of the tap and the /usage cache</b></summary>
 
@@ -715,25 +911,35 @@ Everything works without configuring anything. If you need to adjust something, 
 | `HABBLAUD_PORT` | `4747` | HTTP port (in Docker, the port published on the host). |
 | `HABBLAUD_HOST` | `127.0.0.1` | Server interface in Node mode. Anything other than `127.0.0.1`/`localhost` turns off the terminal (and answering and sending messages from the office). |
 | `HABBLAUD_BIND` | `127.0.0.1` | Docker only (in `.env`): where the port is published. `0.0.0.0` opens it to the local network (and turns off the terminal and anything that acts on the sessions). |
-| `HABBLAUD_CLAUDE_DIRS` | automatic detection | Account folders, comma-separated (e.g. `/caminho/conta1,/caminho/conta2`). |
+| `HABBLAUD_CLAUDE_DIRS` | automatic detection | Account folders, comma-separated (e.g. `/caminho/conta1,/caminho/conta2`). Under WSL, automatic detection also watches (view-only) the Windows Claude Code folders in `/mnt/<drive>/Users/<you>/.claude*`. |
 | `HABBLAUD_DATA_DIR` | `~/.habblaud` | Where Habblaud keeps its own data (character and room names, the timelapse timeline and the My day stats). |
 | `HABBLAUD_TIMELINE` | on | `0` turns off timeline recording (the days already recorded stay in the timelapse). In Docker it's always on. |
 | `HABBLAUD_USAGE_DIR` | `~/.habblaud/usage` | Where the mod (or the statusline tap) writes usage. |
 | `HABBLAUD_DEMO` | off | `1` turns on demo mode at startup. |
+| `HABBLAUD_ROOM_TITLES` | off | `1` names each room after the title of its session (the main agent's) instead of the folder name. A name you set with Rename still wins. |
 | `HABBLAUD_ALLOWED_HOSTS` | — | Extra names accepted in the address (e.g. `meu-mac.local`), besides `localhost` and IPs. |
 | `HABBLAUD_TERMINAL` | on (local access only) | `0` turns off the terminal, answering and sending messages from the office, and the character editor. With the port exposed they're already off, with no way to turn them on. |
 | `HABBLAUD_PTY` | off | `1` turns on the interactive terminal (open, take over and end Claude Code sessions from the office; local access only and outside Docker) and **New agent** (also in Docker, through `npm run codex:bridge`). Read the warning in [Privacy and security](#privacy-and-security). |
 | `HABBLAUD_CLAUDE_BIN` | `claude` from PATH | The Claude Code executable that the interactive terminal and New agent run. |
 | `HABBLAUD_REMOTE_ALLOW` | `permissions` | What the [phone with login](#phone-with-login-and-https-approving-requests) can do: `permissions`, `messages`, `terminal`, `spawn` (comma-separated) or `none`. The other `HABBLAUD_REMOTE_*` are written by `npm run remote:setup`. |
+| `HABBLAUD_REMOTE_TRUST_PROXY` | — | IPs (comma-separated) of the reverse proxy in front of the remote port, so the login throttle uses `X-Forwarded-For` and the cookie carries `Secure` with `X-Forwarded-Proto: https`. Without it both headers are ignored. |
 | `HABBLAUD_MENSAGENS` | on (with the terminal) | `0` turns off only messages from the office (the box in the terminal and in the agent's details). |
 | `HABBLAUD_CODEX` | on | `0` turns off Codex in the office. |
 | `HABBLAUD_CODEX_DIRS` | automatic detection | Codex folders, comma-separated (instead of `~/.codex*` and `CODEX_HOME`). |
-| `HABBLAUD_CODEX_BIN` | `codex` from PATH (on Windows, `codex.exe`) | The Codex binary that delivers the messages (`codex queue`), in Node mode or in `npm run codex:bridge`. |
+| `HABBLAUD_GROK` | on | `0` turns off Grok Build in the office. |
+| `HABBLAUD_GROK_DIRS` | automatic detection | Grok Build folders, comma-separated (instead of `~/.grok*` and `GROK_HOME`). |
+| `HABBLAUD_CODEX_BIN` | `codex` from PATH (on Windows, `codex.exe`) | The Codex binary that delivers the messages (`codex queue`), in Node mode or in `npm run codex:bridge`, and that the parallel channel uses to join the daemon. |
+| `HABBLAUD_OPENCODE_URL` | off | Address of the `opencode serve` server (e.g. `http://127.0.0.1:4096`), in Node mode. Origin only: no user, path or query. Without it, OpenCode stays off. |
+| `HABBLAUD_OPENCODE_PASSWORD_FILE` | — | File with the server password (basic auth, user `opencode`). Read when Habblaud starts; it wins over `HABBLAUD_OPENCODE_PASSWORD`. |
+| `HABBLAUD_OPENCODE_PASSWORD` | — | The server password, when there's no file.|
+| `HABBLAUD_EXTERNAL` | on | `0` turns external agents off (`POST /api/external/events`, see [Other tools](#other-tools-external-agents)). |
+| `HABBLAUD_EXTERNAL_TTL` | `30` | Minutes without events before an external agent leaves on its own (1 to 1440).|
+| `HABBLAUD_CODEX_APPSERVER` | on (Node mode only, with the terminal) | `0` turns off the parallel channel: approving from the office the requests of `codex` in the terminal connected to the daemon (see [Codex](#codex)). |
 | `HABBLAUD_UPDATE_CHECK` | on | `0` turns off the new-version check (a request to the repository's releases on GitHub every 6 h). |
 | `HABBLAUD_LANG` | system language (except English), otherwise `pt-BR` | Language of the texts the server builds (activities, notices, logs): `pt-BR`, `en`, `es` or `fr`. The interface follows the browser or the choice in Settings › Language. See [Languages](#languages). |
 | `HABBLAUD_ACCOUNTS` | — | JSON to customize name, letter or color, matched by the account folder name. E.g. `[{"id":".claude-conta2","name":"Trabalho","short":"T","color":"#5cc97b"}]`. |
 
-**In Docker**, `HABBLAUD_PORT`, `HABBLAUD_BIND`, `HABBLAUD_ALLOWED_HOSTS`, `HABBLAUD_DEMO`, `HABBLAUD_TERMINAL`,
+**In Docker**, `HABBLAUD_PORT`, `HABBLAUD_BIND`, `HABBLAUD_ALLOWED_HOSTS`, `HABBLAUD_DEMO`, `HABBLAUD_ROOM_TITLES`, `HABBLAUD_TERMINAL`,
 `HABBLAUD_MENSAGENS`, `HABBLAUD_CODEX`, `HABBLAUD_UPDATE_CHECK`, `HABBLAUD_LANG`, `HABBLAUD_PTY`, the `HABBLAUD_WORLD*` and the
 `HABBLAUD_REMOTE_*` apply (in `.env` or in the environment), as do `HABBLAUD_CLAUDE_DIRS`, `HABBLAUD_CODEX_DIRS`, `HABBLAUD_USAGE_DIR` and
 `HABBLAUD_ACCOUNTS` (read by `docker:up` on the host); the rest are fixed inside the container. Options: `npm run docker:up -- --no-build` (starts without rebuilding),
@@ -843,6 +1049,28 @@ How the section looks, in demo mode (`?mock=1&world=logged_out`, `waiting` or `a
 [character](docs/screenshots/world-personagem.png), [Your building](docs/screenshots/world-predio.png) and
 [what was sent](docs/screenshots/world-enviado.png).
 
+### Your company logo
+
+Put a PNG in the `brand/` folder inside the data folder (`~/.habblaud/brand/`, or the one in `HABBLAUD_DATA_DIR`):
+
+| File | Where it shows |
+| --- | --- |
+| `logo.png` | Top bar and splash screen icon, favicon and app icons. Use a square image of 256×256 or larger, ideally with a transparent background. |
+| `signage.png` (optional) | Sign on the reception wall. Wide format (e.g. 64×16 in pixel art or 256×64). Without it, the sign shows `logo.png`. |
+
+Just reload the page, no restart needed. To go back to the Habblaud brand, delete the files. The browser caches the
+favicon on its own: if the tab keeps the old icon, open the address in a private window to check.
+
+**On Docker**, the data folder is the `/data` volume:
+
+```bash
+docker compose exec habblaud mkdir -p /data/brand
+docker compose cp ./logo.png habblaud:/data/brand/logo.png
+```
+
+The "Habblaud" name next to the icon and the link preview image stay the project's.
+
+
 ## How it works
 
 ```
@@ -864,6 +1092,7 @@ How the section looks, in demo mode (`?mock=1&world=logged_out`, `waiting` or `a
   stats come from there too.
 - **Subagents:** the transcripts in `<sessão>/subagents/` (including those from workflows) become characters linked to the
   agent that called them.
+- **Grok Build:** open `grok` sessions come from `~/.grok` (`active_sessions.json` and the tail of `updates.jsonl`), the same way, with no network call. The editor, `cursor-agent` and cloud agents are not read.
 - **GitHub:** PRs, pushes, CI and releases come from the same transcript lines (the command and its output, or the
   `gitOperation` that Claude Code itself records); nothing is queried on GitHub.
 - **The drawing:** the browser receives the state over SSE and draws everything on a canvas — characters, furniture, floors and walls
@@ -898,9 +1127,9 @@ mod/      o mod do Habblaud e os plugins de permissões e de mensagens (plugins 
 | `POST /api/demo` | `{"enabled": true \| false}` turns the simulated agents on or off. |
 | `POST /api/rooms/rename` | `{"id": sala, "name": nome}` renames the room (empty goes back to the folder name); the name is stored in `rooms.json`, in the data folder. Local access only. |
 | `GET /api/mod/summary` | For the Claude Code mod: version, how many agents, how many are working and who needs you (without the demo and, with `?account=&session=`, without its own session). |
-| `/api/permissions…` | Answering from the office: the permission hook registers the request (permission or question) and waits; the page fetches the details and decides or answers. Local access only. |
+| `/api/permissions…` | Answering from the office: the permission hook registers the request (permission or question) and waits; the page fetches the details and decides or answers. Local access only; calls from the Codex hook coming from outside the loopback (Docker) only count with the proof of the hook key. |
 | `/api/messages…` and `/api/mod/inbox…` | Sending messages: the page puts the message in the queue and follows its delivery; the `habblaud-mensagens` plugin fetches it, delivers it to the session and confirms. Local access only. |
-| `POST /api/codex/events` | Events from the Codex hooks (session opened, tool, approval, end of turn). Local access only. |
+| `POST /api/codex/events` | Events from the Codex hooks (session opened, tool, approval, end of turn). Local access only: through the loopback or, in Docker, with the proof of the hook key (`~/.habblaud/codex-hook.key`). |
 | `/api/codex/bridge/poll` and `/ack` | `npm run codex:bridge` fetches the messages for Codex and confirms delivery. Local access only. |
 
 More server details in [`server/README.md`](server/README.md).
@@ -915,12 +1144,16 @@ More server details in [`server/README.md`](server/README.md).
 | `<conta>/sessions/` | `/claude/<conta>/sessions` (read-only) | Open sessions and their status. |
 | `<conta>/projects/` | `/claude/<conta>/projects` (read-only) | Transcripts of the sessions and subagents. |
 | `~/.habblaud/usage/` | `/usage` (read-only) | Usage captured by the mod (or by the statusline tap). |
+| `<pasta do Codex>/sessions/`, `archived_sessions/`, `thread-writer-locks/` and `session_index.jsonl` | `/codex/<conta>/...` (read-only) | Codex conversations, locks of the open sessions and conversation names. A Codex folder without `sessions/` is left out. |
+| `~/.habblaud/codex-hook.key` | `/keys/codex-hook.key` (read-only) | Codex hook key (`docker:up` creates it if missing): in the container, the hook's events and requests arrive through Docker's network and only count with proof of it. On Linux with Docker Engine and your uid other than 1000 (the container user's), the key gets mode 0640 and the container gets its group (`group_add`), so it can read it, as long as that group is yours alone (otherwise `docker:up` warns and the key stays 0600). |
 | `habblaud-data` volume | `/data` | Habblaud's own data (character names, the timelapse timeline and the My day stats). |
 | `~/.habblaud/remote-tls/server/` | `/remote-tls` (read-only) | Only after `npm run remote:setup`: the server certificate and key of the [phone with login](#phone-with-login-and-https-approving-requests) (never the CA key). |
 
-The account folder is **never** mounted whole (credentials and settings live there). The container runs as an unprivileged
-user, with a read-only file system, no extra capabilities and with `no-new-privileges`. The accounts'
-metadata (letter, email, organization) is read on the host by `docker:up` and passed to the container.
+With `HABBLAUD_CODEX=0` (in `.env` or in the environment), nothing from Codex is mounted. The Grok Build folder
+(`~/.grok`) is not mounted either: those sessions only show up in Node mode. The account folder is **never**
+mounted whole (credentials and settings live there). The container runs as an unprivileged user, with a read-only file
+system, no extra capabilities and with `no-new-privileges`. The accounts' metadata (letter, email, organization) is read
+on the host by `docker:up` and passed to the container.
 
 </details>
 
@@ -947,10 +1180,11 @@ metadata (letter, email, organization) is read on the host by `docker:up` and pa
   account and sign in, and only what is listed in [what leaves your computer](docs/world/privacidade.md) (in Portuguese);
   `HABBLAUD_WORLD=0` turns it all off.
   So is the [phone with login](#phone-with-login-and-https-approving-requests), which only exists after `npm run remote:setup`.
-- **No credentials:** Habblaud doesn't read passwords or access tokens. From each account's `.claude.json` it only uses the
+- **No credentials:** Habblaud doesn't read passwords or access tokens. The Grok Build source never opens `config.toml`, auth files or keys under `~/.grok`. From each account's `.claude.json` it only uses the
   email, the organization and the `/usage` cache; live usage comes from the mod (or the statusline tap).
 - **Masked secrets:** tokens and passwords in known formats (`Bearer`, `-u usuário:senha`, `TOKEN=`, `sk-…`,
-  `ghp_…`, `AKIA…` keys, JWTs, passwords in URLs) become `***` before they reach the browser.
+  `ghp_…`, `AKIA…` keys, JWTs, passwords in URLs) become `***` before they reach the browser, always before any
+  truncation of the text (a token cut in half would escape the mask), including in task titles and errors.
 - **Protected against malicious sites:** the server refuses addresses that aren't `localhost`/IP (DNS rebinding) and
   `POST` requests coming from other origins (CSRF), and doesn't let the page be embedded in other sites.
 - **Local-only terminal:** the full conversation of the sessions (and the history of the ended sessions, with their
@@ -1006,16 +1240,26 @@ metadata (letter, email, organization) is read on the host by `docker:up` and pa
   and the server answers `403`. Changes require JSON and a local origin. `HABBLAUD_TERMINAL=0` turns it off too.
 - **My day stats:** only aggregate numbers (time per status, counts, tokens, cost) with project,
   account and agent names, kept in `HABBLAUD_DATA_DIR/stats/` for 30 days — nothing from the conversation.
-- **Codex:** Habblaud only reads the conversations (`sessions/`, `archived_sessions/`) and the locks of the open sessions
-  (`thread-writer-locks/`); in Docker, only those three folders are mounted, read-only. It never reads `auth.json`,
-  `config.toml`, the shell environment (`shell_snapshots/`), the prompt history, the logs or the Codex databases, and doesn't
-  show the ChatGPT account ids. `npm run codex:install` only adds groups to `hooks.json` (with a backup; those from
-  other apps stay where they are) and writes `~/.habblaud/codex-hook.json`; approving the hooks is always up to you, in
-  `/hooks`. The hooks only talk to `127.0.0.1`. Messages to Codex carry the same warning as those to Claude Code: any
-  program on this machine that talks to Habblaud can leave a message in a session's queue.
+- **Codex:** Habblaud only reads the conversations (`sessions/`, `archived_sessions/`), their names
+  (`session_index.jsonl`) and the locks of the open sessions (`thread-writer-locks/`), which it only probes, never
+  locking them; in Docker, only those items are mounted, read-only. It never reads `auth.json`, `config.toml`, the shell
+  environment (`shell_snapshots/`), the prompt history, the logs or the Codex databases, and doesn't show the ChatGPT
+  account ids. `npm run codex:install` only adds groups to `hooks.json` (with a backup; those from other apps stay where
+  they are) and writes `~/.habblaud/codex-hook.json`; approving the hooks is always up to you, in `/hooks`. The hooks
+  only talk to `127.0.0.1` and only accept a decision that carries proof of the local key `~/.habblaud/codex-hook.key`
+  (outside the Codex folder): whoever takes the port while Habblaud is stopped can't approve anything. For the parallel
+  channel, Habblaud runs `codex app-server daemon version` and `codex app-server proxy` with the account's folder: it
+  only joins a daemon that is already running and conversations it already has loaded, never starts or configures the
+  daemon or loads a conversation, and the channel writes nothing to the Codex folder. Apart from `codex:install`, the
+  only write there is Codex's own: the `codex queue` that delivers a message keeps the queue in its own state (only when
+  you send one). Messages to Codex carry the same warning as those to Claude Code: any program on this machine that
+  talks to Habblaud can leave a message in a session's queue.
 - **What shows up on screen:** activity summaries (tool, file, command or query), session titles,
   tasks and stats (and, in the terminal, the conversation). Don't expose the port on networks you don't
   trust.
+
+To report a vulnerability, use GitHub's private vulnerability report and see [SECURITY.md](SECURITY.md); do not open a
+public issue.
 
 ## Development
 
@@ -1151,8 +1395,30 @@ folder with `HABBLAUD_CODEX_DIRS` (and run `npm run docker:up` again: in Docker,
 `docker:up` are mounted). Without the hooks, Codex shows up through its files, which are only written after each step:
 run `npm run codex:install`, **approve the hooks in `/hooks` in Codex** and check with `npm run codex:status`. Codex runs
 the hooks through the login shell, which may have an old Node; `codex:install` picks a Node 22+ and tells you which one (or use
-`--node <caminho>`). A freshly opened CLI session only shows up with the **first message**: before that, Codex doesn't
-say which folder it's in (it only creates the session lock), and without the folder there's no room.
+`--node <caminho>`). On Windows, it runs them through PowerShell, and the installer writes `node "<hook>"` (put a Node 22+ on PATH; a quoted Node path is not used, because PowerShell would not run it). A freshly opened CLI session only shows up with the **first
+message**: before that, Codex doesn't say which folder it's in (it only creates the session lock), and without the
+folder there's no room.
+
+</details>
+
+<details>
+<summary><b>Codex's approval request doesn't show up in the office</b></summary>
+
+In the `codex` of the terminal connected to the daemon, the startup log has the line "Codex approval in the terminal
+from the office": it says whether the parallel channel is on and, if it isn't, why (Docker,
+`HABBLAUD_CODEX_APPSERVER=0`, terminal off). Without the Codex binary, the log warns about it; on Windows, it has to be
+`codex.exe` (npm's `codex.cmd`/`codex.ps1` shortcuts won't do): point `HABBLAUD_CODEX_BIN` to the native executable.
+"The app-server wasn't ready" in the log means the connection to the daemon wasn't ready in 15 seconds or was refused;
+"the connection to the app-server dropped (the daemon isn't responding)", that the daemon went more than 10 seconds
+without responding. In both cases the requests go through the hook and Habblaud tries again; a `thread/resume` that
+fails also leaves a line, one per conversation. A request where Codex offers no answer the office knows how to give
+(approve, approve for the session, deny; for example, only `cancel`) stays in the terminal only, and the log says so. In
+the other Codex clients, the request goes through the hook: check with `npm run codex:status`, approve the hooks in
+`/hooks` (on Windows, again after a `codex:install` that changed the command) and keep a Habblaud page open through
+`http://localhost`; once the hook's time runs out, the card turns the buttons off. After updating Habblaud, restart it:
+the new hook only decides with the proof of the key `~/.habblaud/codex-hook.key`, which an old server doesn't send. In
+Docker, run `npm run docker:up` again (it creates the key and mounts it in the container); with
+`HABBLAUD_HOOK_DEBUG=1`, the hook tells on stderr what it did.
 
 </details>
 
@@ -1202,6 +1468,10 @@ Habblaud is an independent project, **not affiliated with, sponsored or endorsed
 To show the agents, Habblaud only reads local files that Claude Code itself writes on your machine
 (records of the open sessions, transcripts and account settings). This format isn't documented and may change between Claude Code versions:
 after an update, Habblaud may stop working, fully or partially, until it's adjusted.
+
+Habblaud also has no affiliation with OpenAI; "Codex" is a trademark of OpenAI. From Codex, it reads the files Codex
+itself writes and talks to its background server (the app-server), two formats with no stable official documentation:
+the same warning applies to Codex updates.
 
 ## License
 

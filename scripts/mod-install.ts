@@ -18,7 +18,8 @@
 //
 // Mensagens pelo escritório (habblaud-mensagens, o plugin que digita na sessão em seu nome): vai junto por padrão;
 // com --sem-mensagens fica de fora, e um já instalado continua (como o de permissões com --sem-permissoes). O
-// docker:up nunca o instala sozinho: numa conta com o mod e sem ele, só dá a dica de rodar o mod:install.
+// docker:up não o acrescenta sozinho: numa conta com o mod e sem ele, só dá a dica de rodar o mod:install (numa conta
+// sem nada do Habblaud, o docker:up instala os três, menos com --no-mod).
 //
 // Migração do jeito antigo: o mod grava o uso no mesmo arquivo do tap de statusline (usage:install) e o plugin
 // de permissões faz o mesmo que o settings hook PermissionRequest (hooks:install). Na instalação, cada um sai do
@@ -33,13 +34,14 @@
 // saídas documentadas que já resolvem escopo, ligado/desligado e CLAUDE_CODE_PLUGIN_CACHE_DIR. Os arquivos
 // <conta>/plugins/installed_plugins.json e known_marketplaces.json são internos do Claude Code e podem mudar de
 // formato (o primeiro já está na versão 2).
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { discoverClaudeDirs, expandHome, isDefaultDir } from '../server/accounts/detect';
 import { LEGACY_NAME } from '../server/legacy';
+import { claudeBinFrom, claudeLaunch } from '../server/claude-bin';
 import { DEFAULT_PORT, installedHook, planUninstall as planHookUninstall } from './hooks-install';
 import {
   formatAge,
@@ -98,7 +100,10 @@ export type ClaudeRunner = (args: string[], env: NodeJS.ProcessEnv) => ClaudeRes
 /** O runner de verdade. stdin fechado: nada fica esperando uma resposta no terminal. */
 export function makeClaudeRunner(cmd = 'claude'): ClaudeRunner {
   return (args, env) => {
-    const r = spawnSync(cmd, args, { env, encoding: 'utf8', timeout: CLI_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
+    // No Windows, os lançadores do npm/bun viram o programa de verdade; um .cmd desconhecido roda pelo cmd.exe.
+    const run = claudeLaunch(claudeBinFrom({ ...env, HABBLAUD_CLAUDE_BIN: cmd }) ?? cmd, args, env);
+    const opts: SpawnSyncOptionsWithStringEncoding = { env, encoding: 'utf8', timeout: CLI_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsVerbatimArguments: run.verbatim };
+    const r = spawnSync(run.file, run.args, opts);
     if (r.error) {
       const code = (r.error as NodeJS.ErrnoException).code;
       const error = code === 'ENOENT' ? tr('o comando "{0}" não foi encontrado no PATH', [cmd]) : code === 'ETIMEDOUT' ? tr('"{0} {1}" não terminou em {2} s', [cmd, args.join(' '), CLI_TIMEOUT_MS / 1000]) : r.error.message;
@@ -472,7 +477,7 @@ export function verifyInstall(after: AccountState, plugins: string[], version: s
 }
 
 /**
- * Para o docker:up: atualiza só o que já está instalado, nunca instala. `hint` é a dica para quem tem o mod e não o
+ * Para o docker:up: atualiza só o que já está instalado (instalar do zero é com o run(), chamado pelo docker:up). `hint` é a dica para quem tem o mod e não o
  * plugin de mensagens (que veio depois): o docker:up não o instala sozinho.
  */
 export type UpdatePlan =
@@ -899,16 +904,19 @@ export interface ModUpdateResult {
   installed: boolean;
   /** Não deu para consultar o Claude Code em nenhuma conta (ex.: `claude` fora do PATH). */
   unavailable: boolean;
+  /** Contas sem nenhum plugin do Habblaud (o docker:up instala nelas, menos com --no-mod). */
+  missing: string[];
   lines: Array<{ level: 'info' | 'warn'; text: string }>;
 }
 
 /**
  * Para cada conta com o mod instalado numa versão diferente da do package.json: relê o catálogo e atualiza os
  * plugins instalados. Com restos do nome antigo, só avisa (a troca é do mod:install). Com o mod e sem o plugin de
- * mensagens, dá a dica de rodar o mod:install. Nunca instala nada e nunca lança: qualquer falha vira um aviso.
+ * mensagens, dá a dica de rodar o mod:install. Não instala nada (as contas sem o mod voltam em `missing`) e nunca
+ * lança: qualquer falha vira um aviso.
  */
 export function updateInstalledMods(accounts: Array<{ dir: string; label: string }>, ctx: ModUpdateContext): ModUpdateResult {
-  const res: ModUpdateResult = { installed: false, unavailable: false, lines: [] };
+  const res: ModUpdateResult = { installed: false, unavailable: false, lines: [], missing: [] };
   if (!accounts.length) return res;
   // Um runner que nunca lança: qualquer exceção vira uma falha comum (o docker:up não pode cair por isso).
   const claude: ClaudeRunner = (args, env) => {
@@ -934,6 +942,7 @@ export function updateInstalledMods(accounts: Array<{ dir: string; label: string
     }
     const plan = planUpdate(state, { root: ctx.root, version: ctx.version });
     if (plan.action !== 'none' || plan.installed) res.installed = true;
+    else res.missing.push(dir);
     if (plan.action === 'warn') {
       res.lines.push({ level: 'warn', text: tr('mod na {0}: {1}', [label, plan.message]) });
       continue;

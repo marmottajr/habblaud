@@ -213,6 +213,16 @@ describe('projeção: regras', () => {
     expect(project(input([room('demo:/x')], [agent('demo:a', 'demo:/x')]), new FakeIds(), NOW).floors).toEqual([]);
   });
 
+  it('agentes externos (POST /api/external/events) nunca sobem (nem pedem id do mundo)', () => {
+    const ids = new FakeIds();
+    const rooms = [room('/p/a'), room('/p/so-externo')];
+    const agents = [agent('acc:1', '/p/a'), agent('grok:s1', '/p/a', { provider: 'external' }), agent('grok:s2', '/p/so-externo', { provider: 'external' })];
+    const u = project(input(rooms, agents), ids, NOW);
+    expect(u.floors).toHaveLength(1);
+    expect(agentsOf(u)).toHaveLength(1);
+    expect(ids.calls.some((c) => c.startsWith('grok:') || c === '/p/so-externo')).toBe(false);
+  });
+
   it('só agentes presentes: done e offline somem, e a sala sem ninguém presente não vira andar', () => {
     const rooms = [room('/p/a'), room('/p/b'), room('/p/vazia')];
     const agents = [
@@ -320,6 +330,41 @@ describe('projeção: regras', () => {
   it('provider ausente é claude; codex continua codex', () => {
     const u = project(input([room('/p/a')], [agent('m1', '/p/a'), agent('m2', '/p/a', { provider: 'codex' })]), new FakeIds(), NOW);
     expect(agentsOf(u).map((a) => a.provider).sort()).toEqual(['claude', 'codex']);
+  });
+
+  it('agentes do OpenCode ficam fora (principal, subagente e os de uma sala mista): nada deles sai, nem id nem andar', () => {
+    const rooms = [room('/p/claude'), room('/p/opencode')];
+    const agents = [
+      agent('m1', '/p/claude'),
+      agent('s1', '/p/claude', { kind: 'sub', parentId: 'm1' }),
+      agent('oc1', '/p/opencode', { provider: 'opencode' }),
+      agent('oc2', '/p/opencode', { kind: 'sub', provider: 'opencode', parentId: 'oc1' }),
+      agent('oc3', '/p/claude', { provider: 'opencode' }),
+    ];
+    const ids = new FakeIds();
+    const u = project(input(rooms, agents), ids, NOW);
+    expect(validate(u)).toEqual([]);
+    expect(agentsOf(u).map((a) => a.provider).sort()).toEqual(['claude', 'claude']);
+    expect(u.floors).toHaveLength(1);
+    expect(ids.calls.some((c) => c.startsWith('oc'))).toBe(false);
+    expect(ids.calls).not.toContain('/p/opencode');
+    expect(JSON.stringify(u)).not.toContain('/p/opencode');
+  });
+
+  it('agentes do Grok Build ficam fora: o protocolo não tem essa ferramenta, e eles não saem rotulados como Claude', () => {
+    const rooms = [room('/p/claude'), room('/p/grok')];
+    const agents = [
+      agent('m1', '/p/claude'),
+      agent('g1', '/p/grok', { provider: 'grok', account: '.grok' }),
+      agent('g2', '/p/claude', { kind: 'sub', provider: 'grok', parentId: 'g1', account: '.grok' }),
+    ];
+    const ids = new FakeIds();
+    const u = project(input(rooms, agents), ids, NOW);
+    expect(validate(u)).toEqual([]);
+    expect(agentsOf(u).map((a) => a.provider)).toEqual(['claude']);
+    expect(u.floors).toHaveLength(1);
+    expect(JSON.stringify(u)).not.toContain('/p/grok');
+    expect(JSON.stringify(u)).not.toContain('grok');
   });
 
   it('tokens só com tokensVisible, arredondados a 2 algarismos', () => {

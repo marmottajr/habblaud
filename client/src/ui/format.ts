@@ -39,7 +39,8 @@ export function formatDuration(ms: number): string {
   }
   const d = Math.floor(v / DAY);
   const h = Math.floor((v % DAY) / HOUR);
-  return h ? `${d} d ${h} h` : `${d} d`;
+  // "d" de dia muda com o idioma (em francês, "j", como no relativeTime).
+  return h ? tr('{0} d {1} h', [d, h]) : tr('{0} d', [d]);
 }
 
 /**
@@ -61,7 +62,7 @@ export function formatCountdown(target: number, now: number): string {
   const diff = target - now;
   if (diff <= 0) return tr('agora');
   if (diff < MINUTE) return tr('em menos de 1 min');
-  return `em ${formatDuration(diff)}`;
+  return tr('em {0}', [formatDuration(diff)]);
 }
 
 function startOfDay(t: number): number {
@@ -100,13 +101,13 @@ export function compactDuration(ms: number): string {
   }
   const d = Math.floor(v / DAY);
   const h = Math.floor((v % DAY) / HOUR);
-  return h ? `${d}d${h}h` : `${d}d`;
+  return h ? tr('{0}d{1}h', [d, h]) : tr('{0}d', [d]);
 }
 
 export const FIVE_HOURS_MS = 5 * HOUR;
 export const WEEK_MS = 7 * DAY;
 
-/** Apresentação de uma janela de uso (5 h ou semana), já considerando a idade dos números. */
+/** Apresentação de uma janela de uso do plano, já considerando a idade dos números. */
 export interface UsageWindowView {
   /** Percentual 0–100; null quando a janela renovou depois da leitura (o uso atual é desconhecido). */
   pct: number | null;
@@ -121,7 +122,7 @@ export interface UsageWindowView {
 }
 
 /**
- * `windowMs` é a duração da janela (5 h ou 7 d): sem horário de reinício, números lidos há mais que isso
+ * `windowMs` é a duração da janela do plano: sem horário de reinício, números lidos há mais que isso
  * já não valem (a janela certamente renovou).
  */
 export function usageWindowView(win: { utilization: number; resetsAt?: number } | undefined, fetchedAt: number, now: number, windowMs: number): UsageWindowView | null {
@@ -177,6 +178,12 @@ export function formatTokens(n: number): string {
 /** Número inteiro com separador de milhar: "12.345". */
 export function formatInt(n: number): string {
   return integerFmt.format(n);
+}
+
+/** Texto da linha "Compactações" da gaveta; `null` esconde a linha (ausente, 0, negativo ou não finito). */
+export function compactionsValue(n: number | undefined): string | null {
+  if (n === undefined || !Number.isFinite(n) || n < 1) return null;
+  return formatInt(n);
 }
 
 /** Custo em dólares: "US$ 1,23". */

@@ -1,6 +1,7 @@
-// Gaveta de detalhes (direita): agente ou sala selecionados. Agente do Codex: selo "Codex", textos dele (onde
+// Gaveta de detalhes (direita): agente ou sala selecionados. "Dispensar" tira o personagem do escritório desta
+// página até a sessão fazer algo novo (ui/dismiss.ts). Agente do Codex: selo "Codex", textos dele (onde
 // responder, o terminal, a aprovação no lugar do modo de permissão, sem custo) e a dica dos hooks do Codex.
-import type { Activity, AgentInfo, FeedItem, RoomInfo, ShellJob, TaskItem } from '../../../shared/types';
+import type { Activity, AgentInfo, FeedItem, RecentSession, RoomInfo, ShellJob, TaskItem } from '../../../shared/types';
 import { roomTheme } from '../art';
 import { createAvatarPlaceholder, updateAvatar } from './avatar';
 import { CharacterEditor } from './character-editor';
@@ -8,6 +9,7 @@ import { MessageComposer } from './composer';
 import type { UiComponent, UiContext } from './context';
 import { copyText, h, iconButton, KeyedList, setAttr, setHidden, setStyleVar, setText, setTitle, setVariant } from './dom';
 import {
+  compactionsValue,
   formatClock,
   formatDateTime,
   formatDuration,
@@ -35,14 +37,19 @@ import {
   shellWaitIn,
   sortByUrgency,
   statusLabel,
+  subagentsOf,
   taskProgress,
   visibleShells,
 } from './model';
 import { access } from '../net/access';
+import { canDismiss } from './dismiss';
 import { PermissionCard } from './permission';
+import { ReplyCard } from './reply';
 import { canRenameRoom } from './roomrename';
 import { accountChipLabel, accountProvider, CODEX_LIVE_HINT, codexApprovalLabel, providerOf } from './provider';
 import { ptyControllable } from './ptyapi';
+import { favorites } from './favorites';
+import { createFavStar, favoriteSessionOf, updateFavStar } from './favstar';
 import { createAgentRow, updateAgentRow } from './rows';
 import { SocialSection } from './social';
 import { TERMINAL_UNAVAILABLE_HINT, type TerminalControl } from './terminal';
@@ -54,10 +61,12 @@ import {
   createProgress,
   createProviderTag,
   createStatusDot,
+  createTaskItem,
   updateAccountChip,
   updateProgress,
   updateProviderTag,
   updateStatusDot,
+  updateTaskItem,
 } from './widgets';
 import { tr } from '../../../shared/i18n';
 
@@ -87,23 +96,6 @@ function copyButton(getText: () => string, label: string): HTMLButtonElement {
     }, 1400);
   }, 'ui-icon-btn--sm');
   return b;
-}
-
-const TASK_MARK: Record<TaskItem['status'], string> = { completed: '✓', in_progress: '◐', pending: '○' };
-const TASK_STATE: Record<TaskItem['status'], string> = { completed: tr('concluída'), in_progress: tr('em andamento'), pending: 'pendente' };
-
-function createTaskItem(): HTMLElement {
-  return h('li', { class: 'ui-task' }, h('span', { class: 'ui-task__mark', attrs: { 'aria-hidden': 'true' } }), h('span', { class: 'ui-task__text' }), h('span', { class: 'ui-task__owner' }));
-}
-
-function updateTaskItem(li: HTMLElement, t: TaskItem, owner?: string): void {
-  const [mark, text, ownerEl] = li.children as unknown as HTMLElement[];
-  setText(mark, TASK_MARK[t.status]);
-  setText(text, t.status === 'in_progress' && t.activeForm ? t.activeForm : t.title);
-  setText(ownerEl, owner ?? '');
-  setHidden(ownerEl, !owner);
-  setVariant(li, 'is-', t.status);
-  setAttr(li, 'aria-label', `${t.title}: ${TASK_STATE[t.status]}`);
 }
 
 function createTimelineItem(): HTMLElement {
@@ -214,6 +206,8 @@ class AgentView {
   private statusText: HTMLElement;
   private statusSince: HTMLElement;
   private followBtn: HTMLButtonElement;
+  /** "Dispensar": tira o personagem do escritório desta página (a sessão continua aberta). */
+  private dismissBtn: HTMLButtonElement;
   private termBtn: HTMLButtonElement;
   private termLabel: HTMLElement;
   /** Por que o terminal não abre: no celular não há hover para ler o title, então o toque mostra o motivo aqui. */
@@ -245,12 +239,18 @@ class AgentView {
   /** Mandar mensagem ao agente principal pelo Habblaud (plugin habblaud-mensagens). */
   private composer: MessageComposer;
   private msgSec: ReturnType<typeof section>;
+  /** Pergunta de fim de turno com os botões de resposta (ui/reply.ts), acima da caixa de mensagem. */
+  private reply: ReplyCard;
   private tasksSec: ReturnType<typeof section>;
   private tasksBar: HTMLElement;
   private tasks: KeyedList<TaskItem>;
   private teamSec: ReturnType<typeof section>;
   private team: KeyedList<AgentInfo>;
+  private favStar = createFavStar();
   private teamEmpty: HTMLElement;
+  /** Subagentes de um sub do Codex (o neto do principal); escondida quando não há. */
+  private childSec: ReturnType<typeof section>;
+  private children: KeyedList<AgentInfo>;
   private timeline: KeyedList<Activity>;
   private timelineSec: ReturnType<typeof section>;
   private timelineMore: HTMLButtonElement;
@@ -270,6 +270,8 @@ class AgentView {
     private terminal: TerminalControl,
     private pty: PtyControl,
   ) {
+    // Estrela marcada no Histórico ou em outra aba: atualiza a daqui.
+    favorites.subscribe(() => this.render());
     this.avatar = createAvatarPlaceholder('lg');
     this.name = h('h2', { class: 'ui-hero__name' });
     this.role = h('span', { class: 'ui-role' });
@@ -299,11 +301,19 @@ class AgentView {
     const centerBtn = h('button', { class: 'ui-btn', type: 'button', title: tr('Levar a câmera até o agente'), on: { click: () => ctx.focusSelection() } });
     centerBtn.innerHTML = ICONS.center;
     centerBtn.append(h('span', { text: tr('Centralizar') }));
+    this.dismissBtn = h('button', {
+      class: 'ui-btn ui-btn--dismiss',
+      type: 'button',
+      title: tr('Tira o personagem do escritório desta página. A sessão continua aberta, e ele volta sozinho se ela fizer algo novo.'),
+      on: { click: () => this.id && this.ctx.dismissAgent(this.id) },
+    });
+    this.dismissBtn.innerHTML = ICONS.close;
+    this.dismissBtn.append(h('span', { text: tr('Dispensar') }));
     const statusRow = h(
       'div',
       { class: 'ui-status' },
       h('span', { class: 'ui-status__label' }, this.dot, this.statusText, this.statusSince),
-      h('span', { class: 'ui-status__actions' }, this.followBtn, centerBtn),
+      h('span', { class: 'ui-status__actions' }, this.followBtn, centerBtn, this.dismissBtn),
     );
 
     // Terminal: a conversa da sessão como o Claude Code mostra, ao vivo (só com acesso local).
@@ -356,7 +366,8 @@ class AgentView {
     this.actDetails = h('details', { class: 'ui-now__details' }, h('summary', { text: tr('Detalhes') }), this.actDetail);
     const nowSec = section(tr('Agora'), h('div', { class: 'ui-now' }, this.actIcon, h('div', { class: 'ui-now__body' }, this.actText, this.actTime)), this.actDetails);
     this.composer = new MessageComposer(ctx, 'drawer');
-    this.msgSec = section(tr('Mandar mensagem'), this.composer.el);
+    this.reply = new ReplyCard(() => ctx.invalidate(), this.composer, 'drawer');
+    this.msgSec = section(tr('Mandar mensagem'), this.reply.el, this.composer.el);
     // No celular a caixa fica presa no rodapé da gaveta enquanto a conversa rola (styles.css, .ui-sec--msg).
     this.msgSec.el.classList.add('ui-sec--msg');
     this.social = new SocialSection(ctx);
@@ -371,6 +382,13 @@ class AgentView {
     this.teamEmpty = h('p', { class: 'ui-muted ui-small', text: tr('Nenhum subagente no momento.') });
     this.teamSec = section(tr('Subagentes'), teamList, this.teamEmpty);
     this.team = new KeyedList<AgentInfo>(teamList, {
+      key: (a) => a.id,
+      create: (a) => createAgentRow(a, (id) => ctx.select({ type: 'agent', id }, { focus: true }), 'sm'),
+      update: (row, a) => updateAgentRow(row, a, ctx.account(a.account), false, ctx.now(), ctx.store.snapshot?.agents),
+    });
+    const childList = h('div', { class: 'ui-team' });
+    this.childSec = section(tr('Subagentes'), childList);
+    this.children = new KeyedList<AgentInfo>(childList, {
       key: (a) => a.id,
       create: (a) => createAgentRow(a, (id) => ctx.select({ type: 'agent', id }, { focus: true }), 'sm'),
       update: (row, a) => updateAgentRow(row, a, ctx.account(a.account), false, ctx.now(), ctx.store.snapshot?.agents),
@@ -392,10 +410,11 @@ class AgentView {
       ['cost', tr('Custo estimado')],
       ['lines', tr('Linhas'), h('span', { class: 'ui-lines' }, this.linesPlus, this.linesMinus)],
       ['subs', tr('Subagentes disparados')],
+      ['compactions', tr('Compactações')],
       ['model', tr('Modelo')],
       ['branch', 'Branch'],
       ['perm', tr('Permissões')],
-      ['session', tr('Sessão'), h('span', { class: 'ui-copy-row' }, this.sessionValue, copyButton(() => this.last?.sessionId ?? '', tr('Copiar id da sessão')))],
+      ['session', tr('Sessão'), h('span', { class: 'ui-copy-row' }, this.sessionValue, this.favStar, copyButton(() => this.last?.sessionId ?? '', tr('Copiar id da sessão')))],
       ['start', tr('Início')],
       ['duration', tr('Duração')],
       ['bg', tr('Execução')],
@@ -422,6 +441,7 @@ class AgentView {
       this.social.el,
       this.tasksSec.el,
       this.teamSec.el,
+      this.childSec.el,
       this.timelineSec.el,
       statsSec.el,
       this.codexHint,
@@ -565,6 +585,8 @@ class AgentView {
     const following = this.ctx.world.getOptions().followSelected;
     setAttr(this.followBtn, 'aria-pressed', String(following));
     this.followBtn.classList.toggle('is-on', following);
+    // Dispensar: só um principal que esteja no escritório (o subagente vai junto com o principal dele).
+    setHidden(this.dismissBtn, !live || !canDismiss(a, this.ctx.dismissed));
     this.renderTerminalButton(!!live);
 
     // Alerta.
@@ -584,7 +606,20 @@ class AgentView {
     // não responde perguntas pelo escritório.
     const answerable =
       !codex && !!asking?.questions?.length && !this.perm.visible && !this.ctx.store.mock && !!this.ctx.store.snapshot?.meta.terminal && access().permissions;
-    setHidden(this.alertAnswerHint, !answerable);
+    // Perguntas de mais para o escritório mostrar: responder por aqui não dá, e a página di-lo em vez de sugerir um
+    // plugin que já está instalado. O hook só responde quando TODAS as perguntas têm resposta.
+    //
+    // A frase só sai com perguntas à vista: com zero mostradas não há nada em que se encaixe, e dizia «são 1
+    // perguntas e o escritório mostra 0». O modo simulado não tem terminal, logo também não a mostra.
+    const shown = asking?.questions?.length ?? 0;
+    const hidden = shown > 0 && !this.ctx.store.mock ? (asking?.questionsHidden ?? 0) : 0;
+    setText(
+      this.alertAnswerHint,
+      hidden > 0
+        ? tr('Esta pergunta só se responde no terminal: são {0} perguntas e o escritório mostra {1}.', [hidden + shown, shown])
+        : tr('Com o plugin habblaud-permissoes (npm run mod:install), dá para responder as perguntas por aqui.'),
+    );
+    setHidden(this.alertAnswerHint, !answerable && !(hidden > 0 && !this.perm.visible));
 
     // Esperando o shell.
     setHidden(this.shellBox, !wait);
@@ -617,6 +652,8 @@ class AgentView {
 
     // Mandar mensagem: só para principais presentes (com o recurso ligado e a página local; sem o plugin, a dica).
     setHidden(this.msgSec.el, this.composer.render(live, this.id) === 'off');
+    // Depois da caixa: os botões só valem quando ela está pronta para mandar.
+    this.reply.render(live ? a : undefined);
 
     // Vida social (personalidade, carteira, rodas): só de quem está no escritório.
     if (live) this.social.render(a.id, now);
@@ -629,9 +666,10 @@ class AgentView {
     setText(this.tasksSec.extra, `${tp.completed}/${tp.total}`);
     this.tasks.sync(a.tasks);
 
-    // Equipe: subagentes (principal) ou responsável (sub).
+    // Equipe: subagentes (principal) ou responsável (sub); o sub do Codex que disparou outros também os lista.
+    const subs = subagentsOf(a, this.ctx.store.snapshot?.agents ?? []);
     if (a.kind === 'main') {
-      const subs = sortByUrgency((this.ctx.store.snapshot?.agents ?? []).filter((s) => s.parentId === a.id));
+      setHidden(this.childSec.el, true);
       setText(this.teamSec.title, tr('Subagentes'));
       setText(this.teamSec.extra, subs.length ? String(subs.length) : '');
       setText(this.teamEmpty, a.stats.subagents ? tr('Nenhum ativo agora ({0} nesta sessão).', [plural(a.stats.subagents, tr('disparado'), tr('disparados'))]) : tr('Nenhum subagente disparado ainda.'));
@@ -644,6 +682,9 @@ class AgentView {
       setText(this.teamEmpty, tr('O agente principal já não está no escritório.'));
       setHidden(this.teamEmpty, !!parent);
       this.team.sync(parent ? [parent] : []);
+      setHidden(this.childSec.el, subs.length === 0);
+      setText(this.childSec.extra, subs.length ? String(subs.length) : '');
+      this.children.sync(subs);
     }
 
     // Linha do tempo (mais recente primeiro). No replay, nada depois do instante reproduzido.
@@ -742,12 +783,14 @@ class AgentView {
     setText(this.linesPlus, `+${formatInt(s.linesAdded ?? 0)}`);
     setText(this.linesMinus, `−${formatInt(s.linesRemoved ?? 0)}`);
     st.set('subs', a.kind === 'main' ? formatInt(s.subagents) : null);
+    st.set('compactions', compactionsValue(s.compactions));
     st.set('model', prettyModel(a.model));
     st.set('branch', a.gitBranch ?? null);
     // Codex: a política de aprovação (quando o servidor a manda) no lugar do modo de permissão do Claude Code.
     st.label('perm', codex ? tr('Aprovações') : tr('Permissões'));
     st.set('perm', a.kind !== 'main' ? null : codex ? (a.permissionMode ? codexApprovalLabel(a.permissionMode) : null) : permissionLabel(a.permissionMode));
 
+    updateFavStar(this.favStar, favoriteSessionOf(this.ctx, a));
     setText(this.sessionValue, a.sessionId);
     setTitle(this.sessionValue, a.sessionId);
     st.set('start', formatDateTime(a.startedAt));
@@ -756,7 +799,7 @@ class AgentView {
   }
 }
 
-type StatKey = 'tools' | 'tokensIn' | 'tokensOut' | 'cost' | 'lines' | 'subs' | 'model' | 'branch' | 'perm' | 'session' | 'start' | 'duration' | 'bg';
+type StatKey = 'tools' | 'tokensIn' | 'tokensOut' | 'cost' | 'lines' | 'subs' | 'compactions' | 'model' | 'branch' | 'perm' | 'session' | 'start' | 'duration' | 'bg';
 
 /** Lista chave/valor de linhas fixas: cada linha é criada uma vez e só tem o texto/visibilidade atualizados. */
 class KvList<K extends string> {
@@ -820,6 +863,7 @@ class RoomView {
     private ctx: UiContext,
     private pty: PtyControl,
   ) {
+    favorites.subscribe(() => this.render());
     this.newBtn = h('button', { class: 'ui-btn', type: 'button', text: tr('Nova sessão'), title: tr('Abre um Claude Code novo nesta pasta, num terminal interativo'), on: { click: () => this.newSession() } });
     this.newMsg = h('p', { class: 'ui-actions__msg is-error', role: 'status', hidden: true });
     this.swatch = h('span', { class: 'ui-room-hero__swatch', attrs: { 'aria-hidden': 'true' } });
@@ -858,8 +902,12 @@ class RoomView {
     this.agentsSec = section(tr('Agentes'), agentsList, this.agentsEmpty);
     this.agents = new KeyedList<AgentInfo>(agentsList, {
       key: (a) => a.id,
-      create: (a) => createAgentRow(a, (id) => ctx.select({ type: 'agent', id }, { focus: true }), 'sm'),
-      update: (row, a) => updateAgentRow(row, a, ctx.account(a.account), false, ctx.now(), ctx.store.snapshot?.agents),
+      // A estrela fica ao lado da linha (botão dentro de botão não vale) e não seleciona o agente.
+      create: (a) => h('div', { class: 'ui-agent-slot' }, createAgentRow(a, (id) => ctx.select({ type: 'agent', id }, { focus: true }), 'sm'), createFavStar('ui-agent-slot__star')),
+      update: (slot, a) => {
+        updateAgentRow(slot.firstElementChild as HTMLElement, a, ctx.account(a.account), false, ctx.now(), ctx.store.snapshot?.agents);
+        updateFavStar(slot.lastElementChild as HTMLButtonElement, favoriteSessionOf(ctx, a));
+      },
     });
 
     this.tasksBar = createProgress(tr('Progresso das tarefas da sala'));

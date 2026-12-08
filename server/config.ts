@@ -4,7 +4,7 @@ import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { discoverClaudeDirs } from './accounts/detect';
+import { discoverObservedClaudeDirs } from './accounts/detect';
 import { parseAllowedHosts } from './http/guard';
 import { parseRemoteConfig, type RemoteConfig } from './http/remote';
 import { parseGithubRepo } from './updates/checker';
@@ -45,6 +45,8 @@ export interface ServerConfig {
   messages: boolean;
   /** Grava a linha do tempo do escritório para o timelapse (<dataDir>/timeline); HABBLAUD_TIMELINE=0 desliga. */
   timeline: boolean;
+  /** Nomeia cada sala com o título da sessão do agente principal, em vez do nome da pasta; HABBLAUD_ROOM_TITLES=1 liga. */
+  roomTitles: boolean;
   /** Raiz do projeto (onde fica o package.json); serve dist/client a partir daqui. */
   rootDir: string;
   version: string;
@@ -54,6 +56,22 @@ export interface ServerConfig {
   updateCheck: boolean;
   /** Observa as sessões do Codex (sources/codex/); HABBLAUD_CODEX=0 desliga. */
   codex: boolean;
+  /** Observa as sessões da CLI do Grok Build (sources/grok/); HABBLAUD_GROK=0 desliga. */
+  grok: boolean;
+  /** Servidor do OpenCode observado (sources/opencode/); ausente = desligada (sem HABBLAUD_OPENCODE_URL). */
+  opencode?: OpenCodeConfig;
+  /** Por que a fonte do OpenCode ficou desligada com a configuração errada (vai para o log ao iniciar). */
+  opencodeWarning?: string;
+  /** Aceita agentes externos (POST /api/external/events, sources/external/); HABBLAUD_EXTERNAL=0 desliga. */
+  external: boolean;
+  /** Minutos sem eventos até um agente externo sair sozinho (HABBLAUD_EXTERNAL_TTL; padrão 30). */
+  externalTtlMin?: number;
+  /**
+   * Canal paralelo de aprovação do Codex (sources/codex/appserver/service.ts: junta-se ao daemon do app-server que o
+   * TUI já subiu): o Codex ligado, fora do Docker, a trava do terminal e HABBLAUD_CODEX_APPSERVER sem desligar (ver
+   * codexAppServerOffReason).
+   */
+  codexAppServer: boolean;
   /** Segunda porta, com login, para o celular na rede local (http/remote.ts); ausente = desligada. */
   remote?: RemoteConfig;
   /** Por que o acesso remoto ficou desligado quando as variáveis estão incompletas. */
@@ -80,6 +98,53 @@ export interface WorldConfig {
   dev: boolean;
   /** Por que HABBLAUD_WORLD_URL foi recusada (vai para o log ao iniciar). */
   warning?: string;
+}
+
+export interface OpenCodeConfig {
+  /** Origem do servidor (HABBLAUD_OPENCODE_URL, sem barra no fim), ex.: http://127.0.0.1:4096. */
+  url: string;
+  /** Senha do basic auth (usuário `opencode`): do arquivo de HABBLAUD_OPENCODE_PASSWORD_FILE ou de HABBLAUD_OPENCODE_PASSWORD. */
+  password?: string;
+}
+
+/**
+ * A fonte do OpenCode só liga com HABBLAUD_OPENCODE_URL (origem http(s), sem usuário, caminho nem parâmetros). A senha
+ * vem do arquivo HABBLAUD_OPENCODE_PASSWORD_FILE (preferido) ou da variável HABBLAUD_OPENCODE_PASSWORD. Arquivo ilegível
+ * desliga a fonte (nunca tenta sem a senha que o servidor pediu).
+ */
+export function parseOpenCodeConfig(env: NodeJS.ProcessEnv): { config?: OpenCodeConfig; warning?: string } {
+  const raw = env.HABBLAUD_OPENCODE_URL?.trim();
+  if (!raw) return {};
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return { warning: tr('HABBLAUD_OPENCODE_URL recusada: não é uma URL. OpenCode desligado.') };
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return { warning: tr('HABBLAUD_OPENCODE_URL recusada: use http:// ou https://. OpenCode desligado.') };
+  if (url.username || url.password || url.search || url.hash || (url.pathname !== '/' && url.pathname !== '')) {
+    return { warning: tr('HABBLAUD_OPENCODE_URL recusada: só a origem (http://127.0.0.1:4096), sem usuário, caminho nem parâmetros. OpenCode desligado.') };
+  }
+  const file = env.HABBLAUD_OPENCODE_PASSWORD_FILE?.trim();
+  let password: string | undefined;
+  if (file) {
+    try {
+      const path = file === '~' || file.startsWith('~/') ? join(env.HOME || homedir(), file.slice(1)) : resolve(file);
+      password = readFileSync(path, 'utf8').trim() || undefined;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code ?? tr('erro de leitura');
+      return { warning: tr('HABBLAUD_OPENCODE_PASSWORD_FILE não pôde ser lido ({0}). OpenCode desligado.', [code]) };
+    }
+  } else {
+    password = env.HABBLAUD_OPENCODE_PASSWORD?.trim() || undefined;
+  }
+  return { config: { url: url.origin, ...(password ? { password } : {}) } };
+}
+
+/** HABBLAUD_EXTERNAL_TTL: minutos (inteiro de 1 a 1440); inválido ou ausente = o padrão da fonte. */
+export function externalTtlOf(v: string | undefined): number | undefined {
+  const n = Number.parseInt(v?.trim() ?? '', 10);
+  return Number.isInteger(n) && n >= 1 && n <= 1440 ? n : undefined;
 }
 
 export function isTruthy(v: string | undefined): boolean {
@@ -174,6 +239,21 @@ export function messagesOffReason(env: NodeJS.ProcessEnv, host: string, inDocker
 }
 
 /**
+ * Por que o canal paralelo de aprovação do Codex fica desligado (undefined = ligado). Ele responde pedidos do codex no
+ * terminal, então segue a trava do terminal; no Docker o daemon (socket AF_UNIX do host) não é alcançável; HABBLAUD_CODEX
+ * ou HABBLAUD_CODEX_APPSERVER com qualquer valor que não seja "ligado" (0, false, off...) desliga.
+ */
+export function codexAppServerOffReason(env: NodeJS.ProcessEnv, host: string, inDocker: boolean): string | undefined {
+  const codex = env.HABBLAUD_CODEX?.trim();
+  if (codex && !isTruthy(codex)) return `HABBLAUD_CODEX=${codex}`;
+  const flag = env.HABBLAUD_CODEX_APPSERVER?.trim();
+  if (flag && !isTruthy(flag)) return `HABBLAUD_CODEX_APPSERVER=${flag}`;
+  if (inDocker) return tr('no Docker o daemon do Codex (no host) não é alcançável');
+  const terminal = terminalOffReason(env, host, inDocker);
+  return terminal ? tr('mesma trava do terminal: {0}', [terminal]) : undefined;
+}
+
+/**
  * O servidor do Habblaud World quando HABBLAUD_WORLD_URL está ausente ou vazia: o World vem ligado por padrão, mas nada
  * sai do computador antes de a pessoa criar a conta e entrar (server/world/service.ts). HABBLAUD_WORLD=0 desliga tudo.
  */
@@ -232,26 +312,34 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: string[] 
   const host = env.HABBLAUD_HOST?.trim() || '127.0.0.1';
   const pkg = readPackage(rootDir);
   const remote = parseRemoteConfig(env, inDocker);
+  const opencode = parseOpenCodeConfig(env);
   return {
     port: Number.isFinite(port) && port > 0 && port < 65536 ? port : 4747,
     host,
     dev: argv.includes('--dev'),
-    demo: isTruthy(env.HABBLAUD_DEMO),
+    demo: isTruthy(env.HABBLAUD_DEMO) || argv.includes('--demo'),
     inDocker,
     astroAiOfficeUrl: env.HABBLAUD_ASTRO_AI_OFFICE_URL?.trim() === '0' ? undefined : (env.HABBLAUD_ASTRO_AI_OFFICE_URL?.trim() || (inDocker ? 'http://host.docker.internal:8000' : 'http://127.0.0.1:8000')).replace(/\/+$/, ''),
     home,
-    claudeDirs: discoverClaudeDirs(env, home),
+    claudeDirs: discoverObservedClaudeDirs(env, home),
     dataDir: resolve(env.HABBLAUD_DATA_DIR?.trim() || (inDocker ? '/data' : join(home, '.habblaud'))),
     usageDir: resolve(env.HABBLAUD_USAGE_DIR?.trim() || join(home, '.habblaud', 'usage')),
     allowedHosts: parseAllowedHosts(env.HABBLAUD_ALLOWED_HOSTS),
     terminal: terminalOffReason(env, host, inDocker) === undefined,
     messages: messagesOffReason(env, host, inDocker) === undefined,
     timeline: !env.HABBLAUD_TIMELINE?.trim() || isTruthy(env.HABBLAUD_TIMELINE),
+    roomTitles: isTruthy(env.HABBLAUD_ROOM_TITLES),
     rootDir,
     version: pkg.version,
     repo: pkg.repo,
     updateCheck: !env.HABBLAUD_UPDATE_CHECK?.trim() || isTruthy(env.HABBLAUD_UPDATE_CHECK),
     codex: !env.HABBLAUD_CODEX?.trim() || isTruthy(env.HABBLAUD_CODEX),
+    grok: !env.HABBLAUD_GROK?.trim() || isTruthy(env.HABBLAUD_GROK),
+    opencode: opencode.config,
+    opencodeWarning: opencode.warning,
+    external: !env.HABBLAUD_EXTERNAL?.trim() || isTruthy(env.HABBLAUD_EXTERNAL),
+    externalTtlMin: externalTtlOf(env.HABBLAUD_EXTERNAL_TTL),
+    codexAppServer: codexAppServerOffReason(env, host, inDocker) === undefined,
     remote: remote.config,
     remoteWarning: remote.warning,
     world: parseWorldConfig(env, argv),

@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { APP_PLAN_TOOL, APP_WRAP_UP_TOOL } from '../../shared/activity';
 import { log } from '../log';
 import { L, tempDir } from '../test/fixtures';
 import { FileTail, MAX_LINE_BYTES } from './tail';
@@ -128,6 +129,40 @@ describe('parseLine — atividades', () => {
   });
 });
 
+describe('parseLine — compactações', () => {
+  it('COMPACT-01: conta cada fronteira, auto, manual e sem metadata', () => {
+    const s = createTranscriptState();
+    feed(s, [
+      L.system('compact_boundary', { compactMetadata: { trigger: 'auto' } }),
+      L.system('compact_boundary', { compactMetadata: { trigger: 'manual' } }),
+      L.system('compact_boundary'),
+    ]);
+    expect(s.stats.compactions).toBe(3);
+  });
+
+  it('COMPACT-02: conta com activities: false', () => {
+    const s = createTranscriptState();
+    const r = parseLine(s, L.system('compact_boundary', { compactMetadata: { trigger: 'auto' } }), { idPrefix: 'acc:1', now: T0, activities: false });
+    expect(s.stats.compactions).toBe(1);
+    expect(r.activities).toEqual([]);
+  });
+
+  it('COMPACT-03 e COMPACT-04: sem fronteira o campo não existe; outros subtipos e textos parecidos não contam', () => {
+    const s = createTranscriptState();
+    expect('compactions' in s.stats).toBe(false);
+    feed(s, [
+      L.system('api_error', { retryAttempt: 1 }),
+      L.system('turn_duration', { durationMs: 1000 }),
+      L.assistant([L.text('o subtipo compact_boundary aparece neste texto')], { msgId: 'm1' }),
+      'isto não é JSON compact_boundary',
+    ]);
+    expect('compactions' in s.stats).toBe(false);
+    // Só a fronteira de verdade conta (e as anteriores não deixaram resíduo).
+    feed(s, [L.system('compact_boundary')]);
+    expect(s.stats.compactions).toBe(1);
+  });
+});
+
 describe('parseLine — títulos, tarefas e números', () => {
   it('título: custom-title > agent-name > ai-title > último prompt', () => {
     const s = createTranscriptState();
@@ -139,6 +174,31 @@ describe('parseLine — títulos, tarefas e números', () => {
     expect(titleOf(s)).toBe('Agente X');
     feed(s, [L.raw('custom-title', { customTitle: 'Loja' })]);
     expect(titleOf(s)).toBe('Loja');
+  });
+
+  it('segredos mascarados antes do corte: tarefas, primeira linha do erro e último prompt', () => {
+    const tok = `ghp_${'A'.repeat(36)}`;
+    const s = createTranscriptState();
+    const r = feed(s, [
+      L.prompt(`${' '.repeat(990)}${tok}`),
+      L.assistant([L.tool('t1', 'TodoWrite', { todos: [{ content: `Testar com GITHUB_TOKEN=${tok}`, status: 'pending', activeForm: `Testando ${tok}` }] })]),
+      L.assistant([L.tool('a', 'Bash', { command: 'npm test' })]),
+      L.result('a', `Error: ${'x'.repeat(120)} ${tok}`, { error: true }),
+    ]);
+    expect(s.tasks).toEqual([{ id: '1', title: 'Testar com GITHUB_TOKEN=***', status: 'pending', activeForm: 'Testando gh*_***' }]);
+    const error = acts(r).find((x) => x.activity.kind === 'error');
+    expect(error?.activity.detail).toBe(`Error: ${'x'.repeat(120)} gh*_***`);
+    expect(s.lastPrompt).toBe('gh*_***');
+    feed(s, [L.raw('custom-title', { customTitle: `Deploy com ${tok}` })]);
+    expect(titleOf(s)).toBe('Deploy com gh*_***');
+    const s2 = createTranscriptState();
+    feed(s2, [
+      L.assistant([L.tool('c1', 'TaskCreate', { subject: `Rodar com ${tok}`, activeForm: `Rodando com ${tok}` })]),
+      L.result('c1', 'Task #7 created successfully', { toolUseResult: { task: { id: '7', subject: 'x' } } }),
+      L.assistant([L.tool('u1', 'TaskUpdate', { taskId: '7', subject: `Rodar de novo com ${tok}`, activeForm: `Rodando de novo com ${tok}` })]),
+    ]);
+    expect(JSON.stringify(s2.tasks)).not.toContain('ghp_A');
+    expect(s2.tasks[0]).toMatchObject({ title: 'Rodar de novo com gh*_***', activeForm: 'Rodando de novo com gh*_***' });
   });
 
   it('TodoWrite substitui a lista; TaskCreate/TaskUpdate editam (id vindo do resultado)', () => {
@@ -228,6 +288,26 @@ describe('parseLine — sinais de subagentes', () => {
     expect(r[1].signals).toEqual([{ type: 'launched', toolUseId: 'toolu_b', agentId: 'bg1' }]);
     expect(r[3].signals).toEqual([{ type: 'launched', toolUseId: 'toolu_w', runId: 'wf_1', taskId: 'w1' }]);
     expect(r[5].signals).toEqual([{ type: 'stopped', taskId: 'w1' }]);
+  });
+
+  it('membro de equipe (teammate_spawned): lançado, não concluído', () => {
+    const s = createTranscriptState();
+    const r = feed(s, [
+      L.assistant([L.tool('toolu_t', 'Agent', { description: 'Membro impl da equipe', subagent_type: 'impl', name: 'impl', prompt: '...' })]),
+      L.result('toolu_t', 'Spawned successfully.', {
+        toolUseResult: { status: 'teammate_spawned', agentId: 'tm1', agent_id: 'tm1', name: 'impl', teammate_id: 'impl@session-x', tmux_session_name: 'in-process' },
+      }),
+    ]);
+    expect(r[1].signals).toEqual([{ type: 'launched', toolUseId: 'toolu_t', agentId: 'tm1', taskId: 'impl' }]);
+  });
+
+  it('membro de equipe dispensado com TaskStop: parado pelo nome (sem o sufixo @equipe)', () => {
+    const s = createTranscriptState();
+    const r = feed(s, [
+      L.assistant([L.tool('st1', 'TaskStop', { task_id: 'impl@session-x' })]),
+      L.result('st1', 'Successfully stopped task: tq1 (Membro impl)', { toolUseResult: { task_id: 'tq1', task_type: 'in_process_teammate', command: 'Membro impl' } }),
+    ]);
+    expect(r[1].signals).toEqual([{ type: 'stopped', taskId: 'impl' }]);
   });
 
   it('fork: a cópia herdada da chamada Agent não vira spawn nem término; a instrução vira o prompt', () => {
@@ -397,6 +477,26 @@ describe('parseLine — sinais de shells', () => {
       tmp.cleanup();
     }
   });
+
+  it('COMPACT-07: scanPrefix sem keepActivities conta as fronteiras do começo do arquivo', async () => {
+    const tmp = tempDir();
+    try {
+      const file = join(tmp.dir, 's.jsonl');
+      const text = [
+        L.system('compact_boundary', { compactMetadata: { trigger: 'auto' } }),
+        L.assistant([L.tool('t1', 'Read', { file_path: '/p/a.ts' })], { msgId: 'p1' }),
+        L.system('compact_boundary', { compactMetadata: { trigger: 'manual' } }),
+      ]
+        .map((l) => `${l}\n`)
+        .join('');
+      writeFileSync(file, text);
+      const prefix = await scanPrefix(file, Buffer.byteLength(text), new Set());
+      expect(prefix.state.stats.compactions).toBe(2);
+      expect(prefix.state.stats.toolCalls).toBe(1);
+    } finally {
+      tmp.cleanup();
+    }
+  });
 });
 
 describe('janela final + prefixo em segundo plano', () => {
@@ -441,6 +541,48 @@ describe('janela final + prefixo em segundo plano', () => {
     }
   });
 
+  it('COMPACT-08: mescla as compactações do prefixo e da janela, uma vez cada', async () => {
+    const tmp = tempDir();
+    try {
+      const file = join(tmp.dir, 's.jsonl');
+      const prefixText = [
+        L.system('compact_boundary', { compactMetadata: { trigger: 'auto' } }),
+        L.assistant([L.tool('t1', 'Read', { file_path: '/p/a.ts' })], { msgId: 'p1' }),
+        L.system('compact_boundary', { compactMetadata: { trigger: 'manual' } }),
+      ]
+        .map((l) => `${l}\n`)
+        .join('');
+      const tailText = `${L.system('compact_boundary')}\n`;
+      writeFileSync(file, prefixText + tailText);
+      const end = Buffer.byteLength(prefixText);
+
+      const tail = new FileTail(file);
+      tail.offset = end;
+      const state = createTranscriptState({ trackPrefix: true });
+      for (const line of tail.read().lines) parseLine(state, line, { idPrefix: 'a', now: T0 });
+      expect(state.stats.compactions).toBe(1);
+
+      mergePrefix(state, (await scanPrefix(file, end, new Set(state.firstMsgIds))).state);
+      expect(state.stats.compactions).toBe(3);
+    } finally {
+      tmp.cleanup();
+    }
+  });
+
+  it('COMPACT-03 e COMPACT-08: prefixo sem fronteira não cria nem altera o campo', () => {
+    const prefix = createTranscriptState();
+    feed(prefix, [L.assistant([L.tool('t1', 'Read', { file_path: '/p/a.ts' })], { msgId: 'p1' })]);
+
+    const comFronteira = createTranscriptState({ trackPrefix: true });
+    feed(comFronteira, [L.system('compact_boundary')]);
+    mergePrefix(comFronteira, prefix);
+    expect(comFronteira.stats.compactions).toBe(1);
+
+    const vazio = createTranscriptState({ trackPrefix: true });
+    mergePrefix(vazio, prefix);
+    expect('compactions' in vazio.stats).toBe(false);
+  });
+
   it.each(['antes', 'depois'])('TaskCreate preserva a tarefa concluída do prefixo quando o resultado chega %s da mesclagem', (quando) => {
     const prefix = createTranscriptState();
     feed(prefix, [
@@ -467,5 +609,118 @@ describe('janela final + prefixo em segundo plano', () => {
 
   it('applyTaskOp ignora atualização de tarefa desconhecida', () => {
     expect(applyTaskOp([], { op: 'update', id: '9', status: 'completed' })).toEqual([]);
+  });
+
+  it('update_plan do app: items substitui a lista, advance anda um passo e done/start mexem por posição', () => {
+    const s = createTranscriptState();
+    feed(s, [
+      L.assistant([
+        L.tool('p1', APP_PLAN_TOOL, {
+          items: [
+            { content: 'Ler o plano', status: 'in_progress' },
+            { content: 'Criar o worktree', status: 'pending' },
+            { content: 'Rodar a fase 0', status: 'pending' },
+          ],
+          scope: 'first_task',
+        }),
+      ]),
+    ]);
+    expect(s.tasks.map((t) => [t.id, t.title, t.status])).toEqual([
+      ['1', 'Ler o plano', 'in_progress'],
+      ['2', 'Criar o worktree', 'pending'],
+      ['3', 'Rodar a fase 0', 'pending'],
+    ]);
+
+    feed(s, [L.assistant([L.tool('p2', APP_PLAN_TOOL, { advance: true })])]);
+    expect(s.tasks.map((t) => t.status)).toEqual(['completed', 'in_progress', 'pending']);
+
+    feed(s, [L.assistant([L.tool('p3', APP_PLAN_TOOL, { done: [2], start: 3 })])]);
+    expect(s.tasks.map((t) => t.status)).toEqual(['completed', 'completed', 'in_progress']);
+
+    // Chamada sem lista nem posições válidas não mexe em nada.
+    feed(s, [L.assistant([L.tool('p4', APP_PLAN_TOOL, { done: ['x', 0, 1.5], start: null })])]);
+    expect(s.tasks.map((t) => t.status)).toEqual(['completed', 'completed', 'in_progress']);
+  });
+
+  it('update_plan do app: advance sem nada em andamento começa o primeiro pendente', () => {
+    expect(applyTaskOp([{ id: '1', title: 'A', status: 'pending' }], { op: 'advance' })).toEqual([{ id: '1', title: 'A', status: 'in_progress' }]);
+    // Tudo concluído: nada a começar.
+    expect(applyTaskOp([{ id: '1', title: 'A', status: 'completed' }], { op: 'advance' })).toEqual([{ id: '1', title: 'A', status: 'completed' }]);
+    // Posição que não existe é ignorada.
+    expect(applyTaskOp([{ id: '1', title: 'A', status: 'pending' }], { op: 'mark', done: [9], start: 9 })).toEqual([{ id: '1', title: 'A', status: 'pending' }]);
+  });
+
+  it('update_plan do app: o que mudou é reaplicado sobre a lista que veio do começo do arquivo', () => {
+    const prefix = createTranscriptState();
+    feed(prefix, [
+      L.assistant([L.tool('p1', APP_PLAN_TOOL, { items: [{ content: 'Primeira', status: 'in_progress' }, { content: 'Segunda', status: 'pending' }] })]),
+    ]);
+    const state = createTranscriptState({ trackPrefix: true });
+    feed(state, [L.assistant([L.tool('p2', APP_PLAN_TOOL, { advance: true })])]);
+    expect(state.tasks).toEqual([]);
+    mergePrefix(state, prefix);
+    expect(state.tasks.map((t) => [t.title, t.status])).toEqual([
+      ['Primeira', 'completed'],
+      ['Segunda', 'in_progress'],
+    ]);
+  });
+
+  it('wrap_up do app: fecha o passo em andamento (o app fecha a lista junto com a caixa)', () => {
+    const s = createTranscriptState();
+    feed(s, [
+      L.assistant([
+        L.tool('t1', 'TodoWrite', {
+          todos: [
+            { content: 'Conferir os arquivos', status: 'completed' },
+            { content: 'Commitar', status: 'in_progress' },
+            { content: 'Publicar', status: 'pending' },
+          ],
+        }),
+      ]),
+      L.assistant([L.tool('w1', APP_WRAP_UP_TOOL, { recap: 'Commitado em f11c74b.' })]),
+    ]);
+    // O passo que estava em andamento terminou com o turno; o que nem começou continua pendente.
+    expect(s.tasks.map((t) => t.status)).toEqual(['completed', 'completed', 'pending']);
+    expect(applyTaskOp([], { op: 'finish' })).toEqual([]);
+  });
+
+  it('wrap_up do app: parado esperando você (blocked), o passo continua em andamento', () => {
+    const s = createTranscriptState();
+    feed(s, [
+      L.assistant([L.tool('t1', 'TodoWrite', { todos: [{ content: 'Publicar', status: 'in_progress' }] })]),
+      L.assistant([
+        L.tool('w1', APP_WRAP_UP_TOOL, { recap: 'Falta a senha.', ask: 'Me passa a senha?', actions: [{ label: 'Segue' }], blocked: true }),
+      ]),
+    ]);
+    expect(s.tasks.map((t) => t.status)).toEqual(['in_progress']);
+  });
+
+  it('wrap_up do app: guarda a pergunta até o próximo prompt', () => {
+    const s = createTranscriptState();
+    feed(s, [
+      L.assistant([
+        L.tool('w1', APP_WRAP_UP_TOOL, {
+          recap: 'Publiquei a 2.96.0.',
+          ask: 'Ligo a fase pela tela?',
+          actions: [{ label: 'Liga você', message: 'Pode ligar a fase.' }, { label: 'Eu faço' }],
+          blocked: true,
+        }),
+      ]),
+      L.assistant([L.text('Está no ar.')], { stop: 'end_turn' }),
+    ]);
+    expect(s.reply).toMatchObject({ id: 'w1', ask: 'Ligo a fase pela tela?', recap: 'Publiquei a 2.96.0.', blocked: true });
+    expect(s.reply?.options).toEqual([{ label: 'Liga você', message: 'Pode ligar a fase.' }, { label: 'Eu faço', message: 'Eu faço' }]);
+
+    // Pergunta nova substitui a anterior; uma chamada sem pergunta apaga.
+    feed(s, [L.assistant([L.tool('w2', APP_WRAP_UP_TOOL, { ask: 'Commito?', actions: [{ label: 'Commita' }] })])]);
+    expect(s.reply?.id).toBe('w2');
+    feed(s, [L.assistant([L.tool('w3', APP_WRAP_UP_TOOL, { recap: 'Só isso.' })])]);
+    expect(s.reply).toBeUndefined();
+
+    // Respondida (aqui ou no Claude Code): o prompt novo tira a pergunta do escritório.
+    feed(s, [L.assistant([L.tool('w4', APP_WRAP_UP_TOOL, { ask: 'Sigo?', actions: [{ label: 'Segue' }] })])]);
+    expect(s.reply?.id).toBe('w4');
+    feed(s, [L.prompt('Segue')]);
+    expect(s.reply).toBeUndefined();
   });
 });

@@ -5,7 +5,7 @@
 <h1 align="center">Habblaud</h1>
 
 <p align="center">
-  <b>O escritório virtual dos seus agentes do Claude Code (e do Codex).</b><br />
+  <b>O escritório virtual dos seus agentes do Claude Code, do Codex e do Grok Build.</b><br />
   Cada projeto vira uma sala, cada agente vira um personagem em pixel art que mostra, em tempo real, o que está fazendo.
 </p>
 
@@ -125,7 +125,8 @@ ela, e o endereço antigo apaga e é desmontado. Assim o prédio não fica com b
 
 ### Requisitos
 
-- **macOS** (testado) ou Linux.
+- **macOS**, **Linux** ou **Windows 10/11** (Windows Terminal ou PowerShell; o Git for Windows é usado pelo tap de
+  statusline e, se instalado, pelo `openssl` do acesso remoto).
 - **[Claude Code](https://code.claude.com)** instalado, com uma ou mais contas (2.1.287 ou mais novo para o mod).
 - **Node.js 22.12+** e **npm** (desenvolvido com o Node 24; o Docker já usa o Node 24).
 - **Docker Desktop** (ou Docker Engine com Compose v2), se for rodar em container.
@@ -189,6 +190,9 @@ carregam o mod com `/reload-plugins` (ou ao reabrir). Se a conta tinha o jeito a
 tap e o hook do `settings.json` (com backup), porque o mod faz o mesmo. Confira com `npm run mod:status`; para
 desfazer: `npm run mod:uninstall`.
 
+Com o Docker, dá para pular este passo: o `npm run docker:up` instala o mod nas contas que ainda não o têm
+(`npm run docker:up -- --no-mod` pula).
+
 > O mod é lido desta pasta. Se mover a pasta, rode `npm run mod:install` de novo.
 
 <details>
@@ -226,6 +230,23 @@ Depois, **abra o Codex e aprove os hooks do Habblaud em `/hooks`**: o Codex só 
 aprova (o Habblaud nunca grava essa aprovação). Com o Habblaud no Docker, para mandar mensagens às sessões do Codex
 deixe também `npm run codex:bridge` rodando no Mac (veja [Codex](#codex)).
 
+
+### 5. Grok Build no escritório (opcional)
+
+Se você usa o terminal do **Grok Build** (`grok`), as sessões abertas entram no mesmo escritório: cada projeto é uma
+sala — a mesma do Claude Code ou do Codex, quando estão abertos na mesma pasta — e cada sessão, um personagem com o
+selo **GROK**. O Habblaud acha sozinho a pasta (`~/.grok`, `GROK_HOME` ou `~/.grok*`) e lê os arquivos que a CLI já
+grava. Não há o que instalar e nenhuma chamada à xAI ou ao Cursor. `HABBLAUD_GROK=0` desliga. A janela de agentes do
+editor, a CLI antiga `cursor-agent` e os cloud agents não são lidos (veja [Grok Build](#grok-build)). No Docker a pasta
+`~/.grok` não é montada: use o modo Node.
+
+### 6. OpenCode no escritório (opcional)
+
+Se você usa o [OpenCode](https://opencode.ai) como servidor (`opencode serve`), as sessões dele entram no escritório como agentes principais (na sala da pasta do projeto), e os subagentes, como subagentes do principal. Para ligar, defina `HABBLAUD_OPENCODE_URL` (por exemplo `http://127.0.0.1:4096`) e, se o servidor tiver senha, `HABBLAUD_OPENCODE_PASSWORD_FILE` (ou `HABBLAUD_OPENCODE_PASSWORD`); veja [Configuração](#configuração). Por enquanto o Habblaud só lê do servidor. Quando ele some, os agentes saem do escritório e voltam quando ele volta. Ainda não está no Docker: use o modo Node.
+
+O `codex` no terminal, que roda as sessões num servidor em segundo plano (o daemon do app-server), também pode ser
+aprovado pelo escritório **sem os hooks**, pelo canal paralelo, com o Habblaud no modo Node (veja [Codex](#codex)).
+
 ### Abrir no celular (opcional)
 
 Por padrão o Habblaud só aceita conexões do próprio computador. Para abrir no celular (no mesmo Wi-Fi), com Docker:
@@ -261,6 +282,9 @@ aviso, toque em **Instale o certificado do Habblaud** e confie nele (iPhone: Aju
 depois Ajustes › Geral › Sobre › Ajustes de Confiança de Certificados; Android: Segurança › Criptografia e
 credenciais › Instalar certificado › Certificado de CA), conferindo a impressão digital que o setup mostrou.
 
+No Windows não há serviço automático de anúncio `.local`: use o IP do computador ou um nome no DNS do roteador, e o
+`openssl` precisa estar no PATH (o do Git for Windows serve: `C:\Program Files\Git\usr\bin`).
+
 - **CA restrita:** ela só assina `localhost`, nomes `.local`, o endereço próprio e IPs de rede privada. Mesmo que a
   chave vaze, um certificado para qualquer outro site é recusado pelo celular que confia nela. Trocar o endereço
   próprio cria uma CA nova (instale o certificado de novo no celular). A chave da CA nunca vai para o container.
@@ -287,7 +311,7 @@ credenciais › Instalar certificado › Certificado de CA), conferindo a impres
   em `https://<computador>.<tailnet>.ts.net`; ponha esse nome em `HABBLAUD_ALLOWED_HOSTS`. Aponte sempre para a porta
   remota, nunca para a 4747 (que não pede login).
 - **Sessão:** 30 dias; trocar a senha (rodar o setup de novo) derruba todas, e **Configurações › Acesso pelo celular ›
-  Sair** encerra a daquele aparelho. Depois de 5 senhas erradas seguidas, cada nova tentativa espera de 1 s até 5 min.
+  Sair** encerra a daquele aparelho. Depois de 5 senhas erradas seguidas do mesmo endereço, cada nova tentativa desse endereço espera de 1 s até 5 min; as senhas erradas de um endereço nunca atrasam outro, e cerca de 60 senhas erradas em 5 min somando todos os endereços pausam todo login até a janela acabar.
 - **IP mudou?** O `docker:up` refaz o certificado do servidor quando falta o IP novo ou quando faltam 30 dias para
   vencer, com a mesma CA (o celular segue confiando); o servidor troca o certificado sem reiniciar.
 - **Desligar:** `npm run remote:setup -- --off` e `npm run docker:up`.
@@ -295,6 +319,38 @@ credenciais › Instalar certificado › Certificado de CA), conferindo a impres
 Sem HTTPS a porta remota não sobe; `HABBLAUD_REMOTE_INSECURE_HTTP=1` força HTTP puro (senha e cookie à vista na
 rede). No modo Node: `HABBLAUD_REMOTE_PORT` e `HABBLAUD_REMOTE_HOST` (padrão `0.0.0.0:4748`) e
 `HABBLAUD_REMOTE_TLS_DIR` (padrão `~/.habblaud/remote-tls/server`).
+
+Atrás de um proxy reverso (ex.: Traefik terminando o HTTPS), `HABBLAUD_REMOTE_TRUST_PROXY=<ip>[,<ip>...]` (os IPs exatos do proxy **como o Habblaud os vê**; sem máscara) faz o freio do login usar o endereço real do cliente (`X-Forwarded-For`) e o cookie ganhar `Secure` quando o proxy fala HTTPS (`X-Forwarded-Proto: https`). Sem a variável, os dois cabeçalhos são ignorados, porque qualquer cliente os escreve, e todos os clientes atrás do proxy dividem o mesmo freio.
+
+### Rodar como serviço (Linux e WSL)
+
+No Linux, ou no WSL com systemd ligado, o Habblaud pode rodar como serviço de usuário: o escritório sobe com a sessão, sem terminal aberto. Antes, rode `npm run build` (o serviço usa o `dist/`, igual ao `npm start`).
+
+```bash
+npm run build
+npm run service:install     # grava ~/.config/systemd/user/habblaud.service e liga o serviço
+npm run service:status      # se está ligado no boot, rodando e o linger
+npm run service:uninstall   # desliga o serviço e apaga a unidade
+```
+
+As opções vão depois de `--`, por exemplo `npm run service:install -- --port 5000`; sem o `--`, o npm consome `--force` e `--dry-run`.
+
+Opções: `--port <n>` (outra porta que não a 4747), `--dry-run` (mostra o que mudaria sem gravar nada, no install e no uninstall) e `--force` (troca ou apaga um `habblaud.service` feito à mão). A unidade usa o `node` que rodou a instalação, esta pasta e o seu `PATH` (assim o servidor acha `claude` e `codex`). Como o `npm start`, o serviço não lê o `.env`, e também não herda variáveis exportadas no shell (como `HABBLAUD_LANG` ou `HABBLAUD_CLAUDE_DIRS` no `~/.bashrc`). Para a porta, use `--port`.
+
+Se o serviço não subir (por exemplo, a porta já ocupada por um `npm start` aberto), veja `npm run service:status` e `journalctl --user -u habblaud`.
+
+No WSL, o systemd precisa estar ligado em `/etc/wsl.conf`:
+
+```ini
+[boot]
+systemd=true
+```
+
+Depois, rode `wsl --shutdown` no Windows.
+
+> **Linger:** um serviço de usuário para quando a última sessão fecha. Para ele subir no boot e seguir ligado sem login, rode você mesmo `loginctl enable-linger $USER` (o instalador só mostra a dica).
+
+**Depois de um `git pull`:** o serviço continua com o `dist/` antigo. Rode `npm install`, `npm run build` e `systemctl --user restart habblaud`.
 
 ### Atualizar
 
@@ -314,7 +370,7 @@ npm run docker:up        # ou: npm run build && npm start (e depois npm run mod:
 > package-lock.json", rode `git checkout -- package-lock.json` e repita: até a 0.4.0, o `npm install` alterava esse
 > arquivo.
 
-O `docker:up` também atualiza o mod nas contas em que ele já está instalado (nunca instala sozinho) e avisa:
+O `docker:up` também atualiza o mod nas contas em que ele já está instalado, instala nas que ainda não o têm (para pular: `--no-mod`) e avisa:
 "Mod atualizado para 0.3.0 na Conta D; sessões abertas: /reload-plugins". No modo Node, rode `npm run mod:install`
 depois de atualizar. Para não consultar o GitHub, use `HABBLAUD_UPDATE_CHECK=0` (no `.env`, para o Docker).
 
@@ -472,6 +528,8 @@ interativa: o botão **Abrir terminal** da gaveta, o atalho ao lado de cada agen
 abrem a mesma janela, com abas para os outros agentes do mesmo projeto.
 
 - Sessão aberta aqui: é o Claude Code de verdade (digitar, responder; Esc interrompe o agente, como no terminal).
+- `F6` alterna o foco entre o terminal e a barra da janela (dentro do terminal, Tab e Esc são do Claude Code). Com o
+  foco fora do terminal, `Esc` fecha a janela, e o foco volta para quem a abriu.
 - Sessão aberta noutro terminal: **Assumir daqui** (no topo da janela) encerra a sessão lá e continua a **mesma
   conversa** aqui (`claude --resume <sessão>`, na mesma pasta e conta). O personagem mantém o nome. No Windows, o
   terminal de onde a sessão saiu volta ao normal (o Habblaud desliga os modos de mouse/teclado que o Claude ligou).
@@ -508,8 +566,8 @@ chega à mesa; pular para outro ponto mostra todos já no lugar.
 Com o plugin de permissões instalado (`npm run mod:install`, que o instala junto com o mod; no Claude Code anterior
 ao 2.1.287, `npm run hooks:install`), quando um agente pede permissão — rodar um comando, editar um arquivo, abrir
 uma página — o pedido aparece no escritório: o personagem levanta a mão, um aviso com **Responder**
-surge na tela e, nos detalhes do agente, o cartão **Pede permissão** mostra o comando (ou o diff da edição) com os
-botões:
+surge na tela e, nos detalhes do agente, o cartão **Pede permissão** explica em linguagem simples o que o agente quer
+fazer e onde, com um selo de risco, e mostra os botões:
 
 - **Aprovar** — e, quando o Claude Code sugere, **Aprovar e não perguntar de novo** (a mesma regra que o terminal
   ofereceria, por exemplo `Bash(npm test:*)` neste projeto);
@@ -518,6 +576,32 @@ botões:
 
 O diálogo continua aparecendo no terminal ao mesmo tempo, e vale o que você responder primeiro: respondeu no
 terminal, o pedido some do escritório sozinho. O contador **precisam de você** (e a tecla `P`) leva até cada pedido.
+
+**Entender o que se aprova.** Quem usa o escritório nem sempre é programador, então o cartão traduz o pedido para
+palavras do dia a dia, sem modelo de IA (só regras, em `shared/explain.ts`): “O agente quer gravar o arquivo
+estado.json no caderno interno do Claude Code (~/.claude).”, “O agente quer copiar o arquivo consultas.sql para a
+pasta docs do projeto salesshark.”, “O agente quer apagar a pasta dist e tudo que há dentro, na pasta do projeto
+loja.”. Caminhos viram lugares (“na pasta do projeto X”, “na sua Área de Trabalho”, “nas suas chaves e senhas”), e
+um selo colorido diz o risco de aprovar:
+
+- **Risco baixo** (verde): ler; gravar ou editar dentro do projeto da sessão ou nas pastas internas do Claude Code,
+  do Codex e do Habblaud; rodar testes, build, lint e scripts do projeto.
+- **Risco médio** (amarelo): comando que cria ou altera fora do projeto, instalar pacote, `git commit`/`push`/`pull`,
+  acesso à internet, nuvem, encerrar programas, ferramentas MCP que mudam algo.
+- **Risco alto** (vermelho): apagar (`rm`, `git reset --hard`, `git clean`, force push, `DROP`/`DELETE`), `sudo`,
+  mandar mensagem ou e-mail, dinheiro, mexer em chaves e senhas (`~/.ssh`, `.env`, credenciais), baixar e executar
+  da internet.
+
+Num comando com várias partes vale o pior risco. A `description` que o agente manda junto com o comando aparece
+também (“O agente descreve: …”, com o verbo traduzido quando vem em inglês). O nome técnico da ferramenta, o caminho
+e o comando ou diff continuam no cartão, recolhidos em **Detalhes técnicos** (um clique abre). Nas perguntas do
+`AskUserQuestion` nada muda.
+
+Opcional: com `HABBLAUD_EXPLICAR=claude` no ambiente do servidor, o Habblaud pede ao Claude Code deste computador
+(`claude -p --model haiku`, sem hooks, plugins nem sessão gravada) uma frase melhor para cada pedido, por cima da
+explicação automática. Isso **usa o seu plano** (uma chamada curta por pedido, com cache), leva alguns segundos e o
+risco nunca muda: o modelo só reescreve o texto; sem resposta em 8 s fica a explicação automática. Desligado por
+padrão.
 
 **Perguntas do agente** (`AskUserQuestion`) também: o cartão de perguntas mostra cada pergunta com as
 opções e as descrições, como o terminal mostraria. Escolha uma opção (ou várias, quando a pergunta deixa) ou escreva
@@ -548,6 +632,25 @@ Com o plugin de mensagens instalado (`npm run mod:install`, que o instala junto 
 entra na sessão **como se você tivesse digitado no terminal dela**. Dá para responder quando o agente termina o turno
 e espera o próximo pedido, dar uma instrução nova ou corrigir o rumo, sem procurar a janela certa.
 
+- **Comandos de barra** também valem: uma mensagem que começa com `/` (`/compact`, `/model opus`) roda o comando na
+  sessão, como se você o tivesse digitado. Com o agente ocupado, o comando espera o turno terminar. Um comando que
+  a sessão não conhece volta como **não entregue**. Os que abrem um painel no terminal (`/usage`, `/config`, `/model` sem
+  argumento) não são mandados: a caixa avisa e o texto fica nela. A saída dos comandos de texto aparece no terminal
+  do escritório. Só no Claude Code: no Codex, o texto vai como mensagem comum.
+- **Menu de comandos:** digite `/` no começo da caixa e ela lista os comandos que a sessão tem (os do Claude Code, os
+  de plugins, os seus e os de servidores MCP), com a descrição de cada um. Continue digitando para filtrar; as setas
+  andam, `Enter` ou `Tab` completam e `Esc` fecha. Os marcados com "só no terminal" abrem um painel e não vão pela
+  caixa.
+- **Citar arquivos com `@`:** digite `@` e o começo do nome e a caixa lista os arquivos do projeto do agente que
+  casam (a busca é aproximada e vale para o caminho todo). `Enter` ou `Tab` põem `@caminho` na mensagem; ele vai como
+  texto (o Claude Code não anexa o arquivo citado numa mensagem vinda de um plugin) e o agente o abre pelo caminho. A lista segue
+  o `.gitignore` e nunca mostra arquivos de ambiente, chaves ou pastas de credenciais; só os nomes saem do computador
+  para a página. No Docker, quem lista é o auxiliar do host: deixe o `npm run codex:bridge` rodando.
+- **Anexos:** cole (`Ctrl`/`⌘`+`V`) ou arraste imagens e arquivos para a caixa. Eles aparecem em cima dela, com
+  miniatura, e vão com a mensagem: até 5 por mensagem, 15 MB cada, e dá para mandar só os anexos, sem texto. Os
+  arquivos são gravados no computador, em `~/.habblaud/attachments/`, e a mensagem leva os caminhos para o agente ler.
+  As pastas de anexos com mais de uma semana são apagadas quando chegam anexos novos. No Docker, quem grava é o
+  auxiliar do host (`npm run codex:bridge`).
 - A caixa mostra a situação: **na fila** (a sessão busca as mensagens a cada 2 segundos), **entregue** ou **não
   entregue**, com o motivo. Com o agente ocupado, a mensagem espera e entra quando ele terminar o turno, como um
   prompt digitado com o agente trabalhando.
@@ -579,32 +682,133 @@ terminal: o lápis só aparece com o terminal ligado (sem `HABBLAUD_TERMINAL=0`)
 ### Codex
 
 As sessões do Codex (CLI ou app) aparecem como as do Claude Code: personagem, sala do projeto, atividade, tarefas,
-subagentes, terminal e histórico, uso de 5 horas e semanal e o **Meu dia** (só tokens: o Codex não informa custo). O
+subagentes, terminal e histórico, uso das janelas do plano e o **Meu dia** (só tokens: o Codex não informa custo). O
 chip da conta do Codex é vazado e leva o selo **CODEX**.
 
-- **Sem instalar nada**, o Habblaud lê os arquivos que o próprio Codex grava (as conversas em `~/.codex/sessions` e as
-  travas das sessões abertas em `~/.codex/thread-writer-locks`). Só que o Codex grava cada passo **depois** que ele
-  termina e nunca grava "esperando você": sem os hooks, o escritório mostra o Codex com atraso e não avisa quando ele
-  precisa de você.
+- **Sem instalar nada**, o Habblaud lê os arquivos que o próprio Codex grava (as conversas em `~/.codex/sessions`, as
+  travas das sessões abertas em `~/.codex/thread-writer-locks` e os nomes das conversas em
+  `~/.codex/session_index.jsonl`). Só que o Codex grava cada passo **depois** que ele termina e nunca grava "esperando
+  você" numa aprovação: sem os hooks, o escritório mostra o Codex com atraso.
 - **Com os hooks** (`npm run codex:install` e aprovar em `/hooks`), o Codex avisa o Habblaud a cada passo: a sessão
   aparece na hora, a atividade é a de agora e um pedido de aprovação levanta a mão do personagem.
-- **Aprovar pelo escritório:** com alguma página do Habblaud aberta, o pedido de aprovação do Codex espera a sua
-  resposta no cartão **Pede permissão** por até **25 segundos** (`npm run codex:install -- --espera <s>`, de 5 a 120):
-  **Aprovar** ou **Recusar** (com o motivo). Diferente do Claude Code, o Codex só mostra a aprovação no terminal
-  **depois** que o escritório responde ou o prazo acaba — nesse meio-tempo o terminal mostra "Aguardando resposta no
-  Habblaud…". Não há "sempre permitir" nem "interromper", e o Codex não deixa responder as perguntas dele por fora.
+- **Aprovar pelo escritório**, de um de dois jeitos, conforme o Codex que pediu:
+  - **`codex` no terminal, ligado ao daemon** (o servidor em segundo plano em que a CLI roda as sessões): o pedido
+    aparece no cartão **Pede permissão** e no terminal **ao mesmo tempo**, sem prazo, e vale o que você responder
+    primeiro. Os botões são **Aprovar**, **Aprovar nesta sessão** (quando o Codex oferece; ele não pergunta de novo
+    por pedidos iguais nesta sessão) e **Recusar** (sem motivo: esse canal não leva texto). Respondeu no terminal, o
+    cartão fecha sozinho. O cartão mostra o comando de dentro (sem o `pwsh.exe -Command` em volta), e um pedido sem
+    nenhuma resposta que o escritório saiba dar fica só no terminal. Funciona sem os hooks, só com o Habblaud no modo
+    Node (no Docker, o container não alcança o daemon) e com o terminal do Habblaud ligado (mesma trava). O Habblaud só
+    se junta a um daemon que já está rodando: nunca o inicia nem muda a configuração dele. Também só se junta às
+    conversas que o daemon já tem carregadas (nunca carrega uma), solta cada uma 60 segundos depois de o turno fechar e a
+    assina de novo quando um turno abre, para não segurar a sessão de um terminal que você fechou. Com o turno aberto,
+    ele também solta a conversa depois de 30 minutos sem nenhum evento dela, porque daqui não dá para saber se o
+    terminal fechou (por exemplo, esperando uma aprovação). Com o terminal aberto, isso também acontece: um cartão sem
+    resposta por 30 minutos fecha e a aprovação fica só no terminal, e um comando que passa disso sem eventos perde o
+    canal. Nos dois casos, o resto do turno vai pelo hook, e a conversa volta ao canal no turno seguinte.
+    A cada 15 segundos ele confere se o daemon responde; sem resposta em 10 segundos (um daemon travado por mais que
+    isso conta como morto), a ligação cai, os cartões abertos fecham, os pedidos novos vão pelo hook e ele tenta se
+    ligar de novo logo depois. No Windows, o canal paralelo e as mensagens usam o `codex.exe` do PATH; com o Codex
+    instalado só pelo npm (que põe no PATH só os atalhos `codex.cmd`/`codex.ps1`, sem o `codex.exe`), aponte
+    `HABBLAUD_CODEX_BIN` para o executável nativo. `HABBLAUD_CODEX_APPSERVER=0` desliga.
+  - **Nos demais** (o app do Codex, a extensão do VS Code e a CLI fora do daemon): pelo hook. Com alguma página do
+    Habblaud aberta, o pedido espera a sua resposta por até **25 segundos** (`npm run codex:install -- --espera <s>`,
+    de 5 a 120): **Aprovar** ou **Recusar** (com o motivo). Diferente do Claude Code, o Codex só mostra a aprovação no
+    terminal **depois** que o escritório responde ou o prazo acaba — nesse meio-tempo o terminal mostra "Aguardando
+    resposta no Habblaud…". Passado o prazo, os botões do cartão desligam: a decisão já não chegaria ao Codex.
+
+  Não há "sempre permitir" nem "interromper", e o Codex não deixa responder as perguntas dele por fora. O hook só
+  aceita a decisão de um Habblaud que prove ser o desta máquina, com a chave local `~/.habblaud/codex-hook.key` (o
+  Habblaud cria ao subir; no Docker, o `docker:up` cria no computador e a monta): sem ela, o pedido segue no terminal.
+  Depois de atualizar o Habblaud, reinicie-o, senão o hook novo não decide.
 - **Mandar mensagens:** a caixa **Mandar mensagem** funciona para o Codex também, pelo `codex queue`: a mensagem entra
   na fila da sessão e o Codex a pega quando termina o que está fazendo (até uns 10 segundos depois). No modo Node o
   próprio Habblaud roda o comando; **no Docker**, deixe `npm run codex:bridge` rodando no Mac (o container não
   enxerga o seu Codex).
-- **Uso de 5 horas e semanal:** vem dos próprios arquivos do Codex e só se renova enquanto alguma sessão roda; o cartão
-  mostra a idade dos números e "sem cota" quando o workspace ficou sem créditos.
+- **Uso do plano:** vem dos próprios arquivos do Codex e só se renova enquanto alguma sessão roda (sem sessão aberta, o
+  Habblaud relê a cada minuto, para pegar uma sessão curta que já fechou); o cartão mostra só os medidores que o plano
+  tem (num plano só semanal, só a semana), a idade dos números e "sem cota" quando o workspace ficou sem créditos.
 - **Quando a sessão entra:** com a primeira mensagem (é quando o Codex grava a pasta do projeto); uma CLI aberta e
   ainda sem conversa não aparece.
-- **Quando a sessão sai do escritório:** a CLI do Codex roda as sessões num servidor em segundo plano, que as mantém
-  carregadas até um minuto depois de ficarem ociosas e sem ninguém olhando; por isso o personagem pode demorar um
-  pouco para ir embora depois que você fecha o terminal.
+- **Enquanto está aberta:** o Habblaud confere se o Codex ainda segura a trava da sessão (sem nunca travá-la). No
+  Windows e no Linux, a sessão fica no escritório pelo tempo que estiver aberta, mesmo parada há horas, e um turno
+  longo continua "trabalhando"; no macOS, no Docker e com a pasta do Codex noutro kernel ou na rede (o `/mnt/c` do
+  WSL2, NFS, uma pasta compartilhada de VM), onde isso não dá para conferir, a sessão sem nenhuma linha nova há 12
+  horas sai, e um turno sem nenhuma escrita há 30 minutos fica ocioso (e volta a trabalhar quando o arquivo volta a
+  crescer). Reiniciado no meio de um turno, o Habblaud lê a conversa de trás para frente até o começo dele.
+- **Quando a sessão sai do escritório:** a CLI do Codex roda as sessões num servidor em segundo plano, que só
+  descarrega a conversa depois de ela ficar ociosa e sem ninguém inscrito, num prazo do próprio Codex (no teste com o
+  0.160.1, cerca de 1 a 2 minutos; o código do Codex prevê até 30 minutos, `thread_unload_delay_secs`); até lá a trava
+  continua presa, e o personagem pode continuar no escritório mesmo com o terminal fechado. O Habblaud segura a
+  conversa só 60 segundos depois de o turno fechar (e de novo por uns 60 segundos quando é reiniciado ou quando outro
+  cliente do Codex volta a carregar a conversa, o que recomeça a contagem do Codex), então um terminal fechado sai no
+  tempo do Codex: no pior caso, esses 60 segundos mais o prazo do Codex.
+  No Windows e no Linux (fora do Docker), a sessão sai segundos depois de o processo que segura a trava dela fechar (o
+  app, a CLI fora do daemon ou o próprio daemon, ao descarregar a conversa), mesmo que ele tenha caído sem avisar (até
+  cerca de 1 minuto, se ele tinha acabado de escrever na conversa). O subagente que ainda não concluiu espera 2
+  minutos antes de sair, porque volta com o mesmo id quando o pai manda um novo pedido a ele (`followup_task`).
+- **O que aparece:** comandos rodados pelo PowerShell ou pelo cmd aparecem pelo comando de dentro (`npm test`, não
+  `pwsh.exe -Command …`), e com eles push e PR do GitHub; uma pergunta do Codex deixa o personagem esperando você, com
+  as perguntas; o plano do code mode atualiza as tarefas; subagentes contam e chegam com a tarefa como título; busca
+  na web, espera e geração de imagem viram atividades; comando que continua rodando depois do turno deixa o
+  personagem "esperando um shell". O terminal mostra também o comando em andamento, o plano, as perguntas e os
+  subagentes disparados. O histórico traz as sessões principais dos últimos 7 dias (os subagentes não tomam as vagas),
+  pela data das conversas, com o nome que a conversa tem no Codex.
 - Conversas da nuvem do ChatGPT (sem arquivo no computador) não aparecem. `HABBLAUD_CODEX=0` desliga o Codex.
+
+### Grok Build
+
+A CLI `grok` (Grok Build, o agente de código da xAI) aparece ao lado do Claude Code e do Codex: um personagem na sala
+do projeto, com o selo **GROK**, o que está fazendo agora e os tokens e o custo da sessão.
+
+- O Habblaud só lê os arquivos que a CLI já grava em `~/.grok` (ou `GROK_HOME`, ou qualquer `~/.grok*`): `active_sessions.json`
+  (sessões abertas e o processo delas), `sessions/<projeto>/<id>/summary.json` (título, modelo, branch, se é subagente),
+  `updates.jsonl` (o turno, acompanhado pelo fim), `usage.json` (tokens e custo) e `signals.json` (contagens). Nunca abre
+  `config.toml`, arquivo de auth ou chave, e nunca escreve nessa pasta. Não há chamada de rede.
+- A sessão fica no escritório enquanto o processo dela ainda existe, e sai alguns segundos depois que o processo encerra.
+  O status sai do fim de `updates.jsonl`: ferramenta, mensagem ou pensamento em andamento é trabalhando; o fim do turno é
+  ocioso. A CLI não grava o pedido de permissão, então a mão levantada não aparece.
+- Os tokens de entrada somam o cache lido e o cache criado; a saída é só os tokens de saída. O custo é `costUsdTicks`
+  (10^10 ticks por dólar) e só quando o arquivo diz que o custo está completo.
+- Subagentes (`session_kind` `subagent` ou `subagent_fork`) ficam com a sessão principal quando ela também está aberta.
+  Um fork ou um worktree continua um agente principal na pasta dele.
+- A janela de agentes do editor, a CLI antiga `cursor-agent` e os cloud agents não são lidos. O editor guarda o chat no
+  mesmo banco das credenciais. O `cursor-agent` guarda um banco opaco por conversa. Cloud agents rodam em outra máquina:
+  um hook de lá não alcança o Habblaud da sua. As outras ferramentas continuam podendo mandar eventos para
+  `POST /api/external/events`.
+- Não há caixa de mensagem nem cartão de janela de plano (a CLI não grava as janelas de 5 horas e semanal). Tokens e
+  custo ficam no agente. `HABBLAUD_GROK=0` desliga a fonte. `HABBLAUD_GROK_DIRS` lista as pastas no lugar da detecção.
+- O Docker não monta `~/.grok`. Rode o Habblaud no modo Node para ver essas sessões.
+
+### Outras ferramentas (agentes externos)
+
+Ferramentas sem suporte próprio no Habblaud entram no escritório mandando eventos para `POST /api/external/events`, de um
+script, de um hook ou de um wrapper. O terminal do Grok Build já tem fonte própria (veja [Grok Build](#grok-build));
+este caminho é para as outras ferramentas. Cada ferramenta vira uma conta e cada sessão, um personagem na sala do projeto,
+com o nome da ferramenta no selo (como o **CODEX**). O `scripts/agent-event.mjs` manda os eventos pela linha de
+comando:
+
+```bash
+node scripts/agent-event.mjs start    --tool script --title "Refatorar o login"
+node scripts/agent-event.mjs prompt   --tool script --text "Corrija o teste do login"
+node scripts/agent-event.mjs activity --tool script --kind run --text "Rodando os testes" --detail "npm test"
+node scripts/agent-event.mjs activity --tool script --tool-name Read --input '{"file_path":"src/login.ts"}'
+node scripts/agent-event.mjs waiting  --tool script --text "aprovar um comando"
+node scripts/agent-event.mjs idle     --tool script
+node scripts/agent-event.mjs end      --tool script
+```
+
+- **Eventos:** `start` (chega ocioso), `prompt` (nova instrução: trabalhando), `activity` (o que está fazendo: `kind`
+  + `text`, ou `toolName` + `input` no formato do Claude Code), `waiting` (levanta a mão), `idle` (terminou o turno) e
+  `end` (vai embora). O primeiro evento da sessão precisa do `cwd` (a pasta do projeto, que define a sala); o script
+  usa a pasta atual.
+- **Sessão:** sem `--session`, uma por ferramenta e pasta. Uma sessão sem eventos por `HABBLAUD_EXTERNAL_TTL` minutos
+  (padrão 30) sai sozinha.
+- **O corpo do POST** (JSON): `{tool, toolLabel?, session, event, cwd?, title?, model?, text?, kind?, detail?,
+  toolName?, input?}`; `tool` é um nome curto em minúsculas (`script`), que vira o id da conta.
+- **Limites:** só vale pelo próprio computador (como os eventos do Codex); não há terminal, histórico, tokens,
+  responder nem mandar mensagens (o Habblaud não tem como falar com a ferramenta); e os agentes externos **nunca
+  sobem ao Habblaud World**. `HABBLAUD_EXTERNAL=0` desliga.
 
 ### GitHub no escritório
 
@@ -680,6 +884,11 @@ da semana (e quando reiniciam) em `~/.habblaud/usage/<conta>.json`. Os números 
 cada conta. Confira com `npm run mod:status`. Em versões anteriores do Claude Code, o tap de statusline
 (`npm run usage:install`) faz o mesmo pelo comando de statusline, no mesmo arquivo.
 
+**Avisos de limite de uso.** Quando uma janela (a sessão de 5 horas ou a semana) de uma conta chega a 80% e depois a
+95%, o Habblaud mostra um aviso (toast), uma vez por conta e janela até reiniciar. Só avisa com números atuais (não com
+leituras antigas, contas de demonstração nem no timelapse) e é silencioso: sem som e sem notificação do navegador.
+Desligue em **Configurações › Avisos › Avisos de limite de uso**.
+
 <details>
 <summary><b>Detalhes do tap e do cache do /usage</b></summary>
 
@@ -713,25 +922,36 @@ Tudo funciona sem configurar nada. Se precisar ajustar, use variáveis de ambien
 | `HABBLAUD_PORT` | `4747` | Porta HTTP (no Docker, a porta publicada no host). |
 | `HABBLAUD_HOST` | `127.0.0.1` | Interface do servidor no modo Node. Fora de `127.0.0.1`/`localhost`, o terminal (e responder e mandar mensagens pelo escritório) fica desligado. |
 | `HABBLAUD_BIND` | `127.0.0.1` | Só Docker (no `.env`): onde a porta é publicada. `0.0.0.0` libera a rede local (e desliga o terminal e o que age sobre as sessões). |
-| `HABBLAUD_CLAUDE_DIRS` | detecção automática | Pastas das contas, separadas por vírgula (ex.: `/caminho/conta1,/caminho/conta2`). |
+| `HABBLAUD_CLAUDE_DIRS` | detecção automática | Pastas das contas, separadas por vírgula (ex.: `/caminho/conta1,/caminho/conta2`). No WSL, a detecção automática também observa (só para acompanhar) as pastas do Claude Code do Windows em `/mnt/<unidade>/Users/<você>/.claude*`. |
 | `HABBLAUD_DATA_DIR` | `~/.habblaud` | Onde o Habblaud guarda os próprios dados (nomes dos personagens e das salas, linha do tempo do timelapse e estatísticas do Meu dia). |
 | `HABBLAUD_TIMELINE` | ligado | `0` desliga a gravação da linha do tempo (os dias já gravados continuam no timelapse). No Docker fica sempre ligado. |
 | `HABBLAUD_USAGE_DIR` | `~/.habblaud/usage` | Onde o mod (ou o tap de statusline) grava o uso. |
 | `HABBLAUD_DEMO` | desligado | `1` liga o modo demonstração ao iniciar. |
+| `HABBLAUD_ROOM_TITLES` | desligado | `1` dá a cada sala o título da sessão (a do agente principal) em vez do nome da pasta. O nome que você der em Renomear continua valendo. |
 | `HABBLAUD_ALLOWED_HOSTS` | — | Nomes extras aceitos no endereço (ex.: `meu-mac.local`), além de `localhost` e IPs. |
 | `HABBLAUD_TERMINAL` | ligado (só com acesso local) | `0` desliga o terminal, responder e mandar mensagens pelo escritório e o editor de personagem. Com a porta exposta eles já ficam desligados, sem opção de ligar. |
 | `HABBLAUD_PTY` | desligado | `1` liga o terminal interativo (abrir, assumir e encerrar sessões do Claude Code pelo escritório; só com acesso local e fora do Docker) e o **Novo agente** (também no Docker, pelo `npm run codex:bridge`). Leia o aviso em [Privacidade e segurança](#privacidade-e-segurança). |
 | `HABBLAUD_CLAUDE_BIN` | `claude` do PATH | O executável do Claude Code que o terminal interativo e o Novo agente rodam. |
 | `HABBLAUD_REMOTE_ALLOW` | `permissions` | O que o [celular com login](#celular-com-login-e-https-aprovando-pedidos) pode fazer: `permissions`, `messages`, `terminal`, `spawn` (separados por vírgula) ou `none`. Os outros `HABBLAUD_REMOTE_*` são escritos pelo `npm run remote:setup`. |
+| `HABBLAUD_REMOTE_TRUST_PROXY` | — | IPs (separados por vírgula) do proxy reverso na frente da porta remota, para o freio do login usar o `X-Forwarded-For` e o cookie levar `Secure` com `X-Forwarded-Proto: https`. Sem ela os dois cabeçalhos são ignorados. |
 | `HABBLAUD_MENSAGENS` | ligado (com o terminal) | `0` desliga só as mensagens pelo escritório (a caixa no terminal e nos detalhes do agente). |
 | `HABBLAUD_CODEX` | ligado | `0` desliga o Codex no escritório. |
 | `HABBLAUD_CODEX_DIRS` | detecção automática | Pastas do Codex, separadas por vírgula (no lugar de `~/.codex*` e `CODEX_HOME`). |
-| `HABBLAUD_CODEX_BIN` | `codex` do PATH (no Windows, `codex.exe`) | O binário do Codex que entrega as mensagens (`codex queue`), no modo Node ou no `npm run codex:bridge`. |
+| `HABBLAUD_GROK` | ligado | `0` desliga o Grok Build no escritório. |
+| `HABBLAUD_GROK_DIRS` | detecção automática | Pastas do Grok Build, separadas por vírgula (no lugar de `~/.grok*` e `GROK_HOME`). |
+| `HABBLAUD_CODEX_BIN` | `codex` do PATH (no Windows, `codex.exe`) | O binário do Codex que entrega as mensagens (`codex queue`), no modo Node ou no `npm run codex:bridge`, e que o canal paralelo usa para se juntar ao daemon. |
+| `HABBLAUD_OPENCODE_URL` | desligado | Endereço do servidor `opencode serve` (por exemplo `http://127.0.0.1:4096`), no modo Node. Só a origem: sem usuário, caminho nem parâmetros. Sem ela, o OpenCode fica desligado. |
+| `HABBLAUD_OPENCODE_PASSWORD_FILE` | — | Arquivo com a senha do servidor (basic auth, usuário `opencode`). Lido ao iniciar o Habblaud; vence `HABBLAUD_OPENCODE_PASSWORD`. |
+| `HABBLAUD_OPENCODE_PASSWORD` | — | A senha do servidor, quando não há arquivo.|
+| `HABBLAUD_EXTERNAL` | ligado | `0` desliga os agentes externos (`POST /api/external/events`, ver [Outras ferramentas](#outras-ferramentas-agentes-externos)). |
+| `HABBLAUD_EXTERNAL_TTL` | `30` | Minutos sem eventos até um agente externo sair sozinho (1 a 1440).|
+| `HABBLAUD_CODEX_APPSERVER` | ligado (só no modo Node, com o terminal) | `0` desliga o canal paralelo: aprovar pelo escritório os pedidos do `codex` no terminal ligado ao daemon (veja [Codex](#codex)). |
 | `HABBLAUD_UPDATE_CHECK` | ligado | `0` desliga a verificação de versão nova (uma consulta às releases do repositório no GitHub a cada 6 h). |
+| `HABBLAUD_EXPLICAR` | desligado | `claude` refina a explicação em linguagem simples dos pedidos de permissão com o Claude Code deste computador (`claude -p --model haiku`; usa o seu plano). Ver [Responder pelo escritório](#responder-pelo-escritório). |
 | `HABBLAUD_LANG` | idioma do sistema (menos inglês), senão `pt-BR` | Idioma dos textos montados pelo servidor (atividades, avisos, logs): `pt-BR`, `en`, `es` ou `fr`. A interface segue o navegador ou a escolha em Configurações › Idioma. Ver [Idiomas](#idiomas). |
 | `HABBLAUD_ACCOUNTS` | — | JSON para personalizar nome, letra ou cor, casado pelo nome da pasta da conta. Ex.: `[{"id":".claude-conta2","name":"Trabalho","short":"T","color":"#5cc97b"}]`. |
 
-**No Docker**, valem `HABBLAUD_PORT`, `HABBLAUD_BIND`, `HABBLAUD_ALLOWED_HOSTS`, `HABBLAUD_DEMO`, `HABBLAUD_TERMINAL`,
+**No Docker**, valem `HABBLAUD_PORT`, `HABBLAUD_BIND`, `HABBLAUD_ALLOWED_HOSTS`, `HABBLAUD_DEMO`, `HABBLAUD_ROOM_TITLES`, `HABBLAUD_TERMINAL`,
 `HABBLAUD_MENSAGENS`, `HABBLAUD_CODEX`, `HABBLAUD_UPDATE_CHECK`, `HABBLAUD_LANG`, `HABBLAUD_PTY`, os `HABBLAUD_WORLD*` e os
 `HABBLAUD_REMOTE_*` (no `.env` ou no ambiente) e `HABBLAUD_CLAUDE_DIRS`, `HABBLAUD_CODEX_DIRS`, `HABBLAUD_USAGE_DIR` e
 `HABBLAUD_ACCOUNTS` (lidas pelo `docker:up` no host); as demais ficam fixas dentro do container. Opções: `npm run docker:up -- --no-build` (sobe sem reconstruir),
@@ -839,6 +1059,28 @@ Como a seção fica, no modo demonstração (`?mock=1&world=logged_out`, `waitin
 [personagem](docs/screenshots/world-personagem.png), [Seu prédio](docs/screenshots/world-predio.png) e
 [o que foi enviado](docs/screenshots/world-enviado.png).
 
+### Logo da sua empresa
+
+Coloque um PNG na pasta `brand/` dentro da pasta de dados (`~/.habblaud/brand/`, ou a de `HABBLAUD_DATA_DIR`):
+
+| Arquivo | Onde aparece |
+| --- | --- |
+| `logo.png` | Ícone da barra superior e da tela de abertura, favicon e ícones do app. Use uma imagem quadrada de 256×256 ou maior, de preferência com fundo transparente. |
+| `signage.png` (opcional) | Placa na parede da recepção. Formato largo (ex.: 64×16 em pixel art ou 256×64). Sem ele, a placa mostra o `logo.png`. |
+
+Basta recarregar a página, sem reiniciar. Para voltar à marca do Habblaud, apague os arquivos. O navegador guarda o
+favicon por conta própria: se a aba continuar com o ícone antigo, abra o endereço numa aba anônima para conferir.
+
+**No Docker**, a pasta de dados é o volume `/data`:
+
+```bash
+docker compose exec habblaud mkdir -p /data/brand
+docker compose cp ./logo.png habblaud:/data/brand/logo.png
+```
+
+O nome "Habblaud" ao lado do ícone e a imagem de prévia ao compartilhar o link continuam os do projeto.
+
+
 ## Como funciona
 
 ```
@@ -860,6 +1102,7 @@ Como a seção fica, no modo demonstração (`?mock=1&world=logged_out`, `waitin
   estatísticas.
 - **Subagentes:** os transcripts em `<sessão>/subagents/` (inclusive os de workflows) viram personagens ligados ao
   agente que os chamou.
+- **Grok Build:** as sessões abertas do `grok` saem de `~/.grok` (`active_sessions.json` e o fim de `updates.jsonl`), do mesmo jeito, sem chamada de rede. O editor, o `cursor-agent` e os cloud agents não são lidos.
 - **GitHub:** PRs, pushes, CI e releases saem das mesmas linhas do transcript (o comando e a saída dele, ou o
   `gitOperation` que o próprio Claude Code grava); nada é consultado no GitHub.
 - **O desenho:** o navegador recebe o estado por SSE e desenha tudo num canvas — personagens, móveis, pisos e paredes
@@ -894,9 +1137,9 @@ mod/      o mod do Habblaud e os plugins de permissões e de mensagens (plugins 
 | `POST /api/demo` | `{"enabled": true \| false}` liga ou desliga os agentes simulados. |
 | `POST /api/rooms/rename` | `{"id": sala, "name": nome}` renomeia a sala (vazio volta ao nome da pasta); o nome fica em `rooms.json`, na pasta de dados. Só com acesso local. |
 | `GET /api/mod/summary` | Para o mod do Claude Code: versão, quantos agentes, quantos trabalham e quem precisa de você (sem o demo e, com `?account=&session=`, sem a própria sessão). |
-| `/api/permissions…` | Responder pelo escritório: o hook de permissão registra o pedido (permissão ou pergunta) e espera; a página busca o detalhe e decide ou responde. Só com acesso local. |
+| `/api/permissions…` | Responder pelo escritório: o hook de permissão registra o pedido (permissão ou pergunta) e espera; a página busca o detalhe e decide ou responde. Só com acesso local; as chamadas do hook do Codex vindas de fora do loopback (Docker) só valem com a prova da chave do hook. |
 | `/api/messages…` e `/api/mod/inbox…` | Mandar mensagens: a página deixa a mensagem na fila e acompanha a entrega; o plugin `habblaud-mensagens` a busca, entrega à sessão e confirma. Só com acesso local. |
-| `POST /api/codex/events` | Eventos dos hooks do Codex (sessão aberta, ferramenta, aprovação, fim do turno). Só com acesso local. |
+| `POST /api/codex/events` | Eventos dos hooks do Codex (sessão aberta, ferramenta, aprovação, fim do turno). Só com acesso local: pelo loopback ou, no Docker, com a prova da chave do hook (`~/.habblaud/codex-hook.key`). |
 | `/api/codex/bridge/poll` e `/ack` | O `npm run codex:bridge` busca as mensagens para o Codex e confirma a entrega. Só com acesso local. |
 
 Mais detalhes do servidor em [`server/README.md`](server/README.md).
@@ -911,12 +1154,16 @@ Mais detalhes do servidor em [`server/README.md`](server/README.md).
 | `<conta>/sessions/` | `/claude/<conta>/sessions` (somente leitura) | Sessões abertas e seus status. |
 | `<conta>/projects/` | `/claude/<conta>/projects` (somente leitura) | Transcripts das sessões e dos subagentes. |
 | `~/.habblaud/usage/` | `/usage` (somente leitura) | Uso capturado pelo mod (ou pelo tap de statusline). |
+| `<pasta do Codex>/sessions/`, `archived_sessions/`, `thread-writer-locks/` e `session_index.jsonl` | `/codex/<conta>/...` (somente leitura) | Conversas do Codex, travas das sessões abertas e nomes das conversas. A pasta do Codex sem `sessions/` fica de fora. |
+| `~/.habblaud/codex-hook.key` | `/keys/codex-hook.key` (somente leitura) | Chave do hook do Codex (o `docker:up` cria se faltar): no container, os eventos e pedidos do hook chegam pela rede do Docker e só valem com a prova dela. No Linux com o Docker Engine e o seu uid diferente de 1000 (o do usuário do container), a chave fica com modo 0640 e o container ganha o grupo dela (`group_add`), para conseguir lê-la, desde que esse grupo seja só seu (senão o `docker:up` avisa e a chave continua 0600). |
 | volume `habblaud-data` | `/data` | Dados do próprio Habblaud (nomes dos personagens, linha do tempo do timelapse e estatísticas do Meu dia). |
 | `~/.habblaud/remote-tls/server/` | `/remote-tls` (somente leitura) | Só depois do `npm run remote:setup`: o certificado e a chave do servidor do [celular com login](#celular-com-login-e-https-aprovando-pedidos) (nunca a chave da CA). |
 
-A pasta da conta **nunca** é montada inteira (lá ficam credenciais e configurações). O container roda como usuário sem
-privilégios, com sistema de arquivos somente leitura, sem capabilities extras e com `no-new-privileges`. Os metadados
-das contas (letra, e-mail, organização) são lidos no host pelo `docker:up` e passados ao container.
+Com `HABBLAUD_CODEX=0` (no `.env` ou no ambiente), nada do Codex é montado. A pasta do Grok Build (`~/.grok`) também
+não é montada: essas sessões só aparecem no modo Node. A pasta da conta **nunca** é montada inteira
+(lá ficam credenciais e configurações). O container roda como usuário sem privilégios, com sistema de arquivos
+somente leitura, sem capabilities extras e com `no-new-privileges`. Os metadados das contas (letra, e-mail,
+organização) são lidos no host pelo `docker:up` e passados ao container.
 
 </details>
 
@@ -942,10 +1189,11 @@ das contas (letra, e-mail, organização) são lidos no host pelo `docker:up` e 
   O [Habblaud World](#habblaud-world) (ligado por padrão) só manda algo ao servidor do mundo depois de você criar a
   conta e entrar, e só o que está em [o que sai](docs/world/privacidade.md); `HABBLAUD_WORLD=0` desliga tudo.
   O [celular com login](#celular-com-login-e-https-aprovando-pedidos) também, e ele só existe depois do `npm run remote:setup`.
-- **Sem credenciais:** o Habblaud não lê senhas nem tokens de acesso. Do `.claude.json` de cada conta aproveita só o
+- **Sem credenciais:** o Habblaud não lê senhas nem tokens de acesso. A fonte do Grok Build nunca abre `config.toml`, arquivo de auth ou chave em `~/.grok`. Do `.claude.json` de cada conta aproveita só o
   e-mail, a organização e o cache do `/usage`; o uso ao vivo vem do mod (ou do tap de statusline).
 - **Segredos mascarados:** tokens e senhas com formato conhecido (`Bearer`, `-u usuário:senha`, `TOKEN=`, chaves
-  `sk-…`, `ghp_…`, `AKIA…`, JWTs, senhas em URLs) viram `***` antes de chegar ao navegador.
+  `sk-…`, `ghp_…`, `AKIA…`, JWTs, senhas em URLs) viram `***` antes de chegar ao navegador, sempre antes de qualquer
+  corte do texto (um token cortado ao meio escaparia da máscara), inclusive em títulos de tarefas e erros.
 - **Protegido contra sites maliciosos:** o servidor recusa endereços que não sejam `localhost`/IP (DNS rebinding) e
   `POST` vindos de outras origens (CSRF), e não deixa a página ser embutida em outros sites.
 - **Terminal só local:** a conversa completa das sessões (e o histórico das sessões encerradas, com os
@@ -1001,16 +1249,26 @@ das contas (letra, e-mail, organização) são lidos no host pelo `docker:up` e 
   e o servidor responde `403`. As mudanças exigem JSON e origem local. `HABBLAUD_TERMINAL=0` desliga junto.
 - **Estatísticas do Meu dia:** só números agregados (tempo por status, contagens, tokens, custo) com nomes de projeto,
   conta e agente, guardados em `HABBLAUD_DATA_DIR/stats/` por 30 dias — nada da conversa.
-- **Codex:** o Habblaud lê só as conversas (`sessions/`, `archived_sessions/`) e as travas das sessões abertas
-  (`thread-writer-locks/`); no Docker, só essas três pastas são montadas, somente leitura. Nunca lê o `auth.json`, o
-  `config.toml`, o ambiente do shell (`shell_snapshots/`), o histórico de prompts, os logs nem os bancos do Codex, e não
-  mostra os ids da conta ChatGPT. O `npm run codex:install` só acrescenta grupos no `hooks.json` (com backup; os de
-  outros apps ficam no mesmo lugar) e grava `~/.habblaud/codex-hook.json`; a aprovação dos hooks é sempre sua, em
-  `/hooks`. Os hooks só falam com `127.0.0.1`. As mensagens ao Codex têm o mesmo aviso das do Claude Code: qualquer
-  programa desta máquina que fale com o Habblaud consegue deixar uma mensagem na fila de uma sessão.
+- **Codex:** o Habblaud lê só as conversas (`sessions/`, `archived_sessions/`), os nomes delas
+  (`session_index.jsonl`) e as travas das sessões abertas (`thread-writer-locks/`), que ele só sonda, sem nunca
+  travar; no Docker, só esses itens são montados, somente leitura. Nunca lê o `auth.json`, o `config.toml`, o ambiente
+  do shell (`shell_snapshots/`), o histórico de prompts, os logs nem os bancos do Codex, e não mostra os ids da conta
+  ChatGPT. O `npm run codex:install` só acrescenta grupos no `hooks.json` (com backup; os de outros apps ficam no mesmo
+  lugar) e grava `~/.habblaud/codex-hook.json`; a aprovação dos hooks é sempre sua, em `/hooks`. Os hooks só falam com
+  `127.0.0.1` e só aceitam uma decisão que traga a prova da chave local `~/.habblaud/codex-hook.key` (fora da pasta do
+  Codex): quem ocupar a porta com o Habblaud parado não aprova nada. Para o canal paralelo, o Habblaud roda
+  `codex app-server daemon version` e `codex app-server proxy` com a pasta da conta: só se junta a um daemon que já
+  está rodando e a conversas que ele já tem carregadas, nunca inicia nem configura o daemon nem carrega uma conversa, e
+  o canal não grava nada na pasta do Codex. Fora o `codex:install`, a
+  única escrita lá é a do próprio Codex: o `codex queue` que entrega uma mensagem guarda a fila no estado dele (só
+  quando você manda uma). As mensagens ao Codex têm o mesmo aviso das do Claude Code: qualquer programa desta máquina
+  que fale com o Habblaud consegue deixar uma mensagem na fila de uma sessão.
 - **O que aparece na tela:** resumos das atividades (ferramenta, arquivo, comando ou consulta), títulos das sessões,
   tarefas e estatísticas (e, no terminal, a conversa). Não exponha a porta em redes em que você não
   confia.
+
+Para relatar uma vulnerabilidade, use o relato privado do GitHub e veja o [SECURITY.md](SECURITY.md); não abra issue
+pública.
 
 ## Desenvolvimento
 
@@ -1146,8 +1404,28 @@ pasta com `HABBLAUD_CODEX_DIRS` (e rode `npm run docker:up` de novo: no Docker, 
 `docker:up` são montadas). Sem os hooks, o Codex aparece pelos arquivos dele, que só são gravados depois de cada passo:
 rode `npm run codex:install`, **aprove os hooks em `/hooks` no Codex** e confira com `npm run codex:status`. O Codex roda
 os hooks pelo shell de login, que pode ter um Node antigo; o `codex:install` escolhe um Node 22+ e diz qual (ou use
-`--node <caminho>`). Uma sessão da CLI recém-aberta só aparece com a **primeira mensagem**: antes disso o Codex não
-diz em que pasta ela está (só cria a trava da sessão), e sem a pasta não há sala.
+`--node <caminho>`). No Windows, ele os roda pelo PowerShell, e o install grava `node "<hook>"` (ponha um Node 22+ no PATH; um caminho de Node entre aspas não é gravado, porque o PowerShell não o rodaria). Uma sessão da CLI recém-aberta só aparece com a **primeira mensagem**: antes disso o
+Codex não diz em que pasta ela está (só cria a trava da sessão), e sem a pasta não há sala.
+
+</details>
+
+<details>
+<summary><b>O pedido de aprovação do Codex não aparece no escritório</b></summary>
+
+No `codex` do terminal ligado ao daemon, o log de inicialização tem a linha "Aprovação do codex no terminal pelo
+escritório": ela diz se o canal paralelo está ligado e, se não estiver, por quê (Docker, `HABBLAUD_CODEX_APPSERVER=0`,
+terminal desligado). Sem o binário do Codex, o log avisa; no Windows, ele precisa ser o `codex.exe` (os atalhos
+`codex.cmd`/`codex.ps1` do npm não servem): aponte `HABBLAUD_CODEX_BIN` para o executável nativo. "O app-server não
+ficou pronto" no log quer dizer que a ligação ao daemon não ficou pronta em 15 segundos ou foi recusada; "a conexão
+com o app-server caiu (o daemon não responde)", que o daemon passou mais de 10 segundos sem responder. Nos dois casos
+os pedidos vão pelo hook e o Habblaud tenta de novo; um `thread/resume` que falha também deixa uma linha, uma por
+conversa. Um pedido em que o Codex não oferece nenhuma resposta que o escritório saiba dar (aprovar, aprovar na
+sessão, recusar; por exemplo, só `cancel`) fica só no terminal, e o log diz isso. Nos demais clientes do Codex, o
+pedido passa pelo hook: confira com `npm run codex:status`, aprove os hooks em `/hooks` (no Windows, de novo depois de
+um `codex:install` que trocou o comando) e deixe uma página do Habblaud aberta por `http://localhost`; passado o prazo
+do hook, o cartão desliga os botões. Depois de atualizar o Habblaud, reinicie-o: o hook novo só decide com a prova da
+chave `~/.habblaud/codex-hook.key`, que um servidor antigo não manda. No Docker, rode `npm run docker:up` de novo (ele
+cria a chave e a monta no container); com `HABBLAUD_HOOK_DEBUG=1`, o hook conta no stderr o que fez.
 
 </details>
 
@@ -1197,6 +1475,10 @@ O Habblaud é um projeto independente, **não afiliado, patrocinado nem endossad
 Para mostrar os agentes, o Habblaud lê apenas arquivos locais que o próprio Claude Code grava na sua máquina
 (registros das sessões abertas, transcripts e configurações das contas). Esse formato não é documentado e pode mudar entre versões do Claude Code:
 depois de uma atualização, o Habblaud pode deixar de funcionar, total ou parcialmente, até ser ajustado.
+
+O Habblaud também não tem vínculo com a OpenAI; "Codex" é marca da OpenAI. Do Codex, ele lê os arquivos que o próprio
+Codex grava e conversa com o servidor em segundo plano dele (o app-server), dois formatos sem documentação oficial
+estável: o mesmo aviso vale para as atualizações do Codex.
 
 ## Licença
 
