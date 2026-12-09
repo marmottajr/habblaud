@@ -17,6 +17,7 @@ do meio (0.**3**.0).
 ### Alterado
 
 - **Nomes dos layouts:** o seletor **Layout do escritório** agora oferece as opções **Completo**, **Compacto** e **Individual**, com nomes padronizados também em inglês, espanhol e francês. Contribuição de @edu-lara (#295).
+- A caixa de escritório vazio agora pode ser fechada pelo botão X; ela volta quando o escritório deixa de estar vazio e fica vazio novamente. Contribuição de @edu-lara (#279).
 
 ## [1.0.7] - 2026-12-07
 
