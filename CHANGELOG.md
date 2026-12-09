@@ -21,6 +21,10 @@ do meio (0.**3**.0).
   @Rodrigolmti (#280).
 - Sons da rua: passagem de carro e porta do carro batendo, em nova categoria "Rua" (desligada por padrão).
 
+### Alterado
+
+- A caixa de escritório vazio agora pode ser fechada pelo botão X; ela volta quando o escritório deixa de estar vazio e fica vazio novamente. Contribuição de @edu-lara (#279).
+
 ## [1.0.7] - 2026-12-07
 
 ### Corrigido

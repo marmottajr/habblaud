@@ -488,6 +488,7 @@ export const ES: Readonly<Record<string, string>> = {
   "Não foi possível conectar ao servidor do Habblaud. Tentando de novo…": "No se pudo conectar con el servidor de Habblaud. Reintentando…",
   "Ver demonstração": "Ver demostración",
   "O escritório está vazio": "La oficina está vacía",
+  "Fechar aviso de escritório vazio": "Cerrar aviso de oficina vacía",
   "Não foi possível ligar a demonstração.": "No se pudo activar la demostración.",
   "Tentar agora": "Intentar ahora",
   "Sem conexão com o servidor do Habblaud há algum tempo. O escritório mostra o último estado conhecido.": "Sin conexión con el servidor de Habblaud desde hace un rato. La oficina muestra el último estado conocido.",
