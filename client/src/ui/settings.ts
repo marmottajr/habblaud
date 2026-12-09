@@ -15,6 +15,13 @@ import { LOCALE_STORAGE_KEY, LOCALES, normalizeLocale, tr, type Locale } from '.
 
 type LanguageChoice = 'auto' | Locale;
 
+function richHint(text: string, labels: string[]): (Node | string)[] {
+  return text.split(/(\{\d+\})/).map((part) => {
+    const match = /^\{(\d+)\}$/.exec(part);
+    return match ? h('strong', { text: labels[Number(match[1])] ?? part }) : part;
+  });
+}
+
 /** Idioma escolhido nas Configurações ("auto" = o do navegador). */
 function savedLanguage(): LanguageChoice {
   try {
@@ -169,7 +176,7 @@ export class SettingsPopover implements UiComponent {
       },
     );
     this.coreLayout.row.append(
-      h('span', { class: 'ui-set__hint', text: tr('Completo: mantém todas as áreas comuns. Compacto: recepção e lounge com copa. Individual: Sala de projetos com três cubículos.') }),
+      h('span', { class: 'ui-set__hint ui-set__hint--multiline' }, ...richHint(tr('{0}: mantém todas as áreas comuns. {1}: recepção e lounge com copa. {2}: sala de projetos com três cubículos.\nAo mudar o layout, a página será recarregada.'), [tr('Completo'), tr('Compacto'), tr('Individual')])),
     );
     this.soundGroup = new SoundSettingsGroup(ctx, sound);
     // Notificações com o Habblaud fechado (Web Push): a seção se esconde sozinha sem PushManager ou sem /api/push.

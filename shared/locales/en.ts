@@ -3660,7 +3660,7 @@ export const EN: Readonly<Record<string, string>> = {
   "Completo": "Full",
   "Compacto": "Compact",
   "Individual": "Individual",
-  "Completo: mantém todas as áreas comuns. Compacto: recepção e lounge com copa. Individual: Sala de projetos com três cubículos.": "Full: keeps all common areas. Compact: reception and lounge with kitchenette. Individual: project room with three cubicles.",
+  "{0}: mantém todas as áreas comuns. {1}: recepção e lounge com copa. {2}: sala de projetos com três cubículos.\nAo mudar o layout, a página será recarregada.": "{0}: keeps all common areas. {1}: reception and lounge with kitchenette. {2}: project room with three cubicles.\nChanging the layout reloads the page.",
   " com {0}": " with {0}",
   // traduções recuperadas dos PRs integrados
   "{0} e {1}": "{0} and {1}",
