@@ -451,7 +451,7 @@ export class Renderer {
     }
     const hour = this.lighting.update(now, daylightModeOf(opts), this.hourOverride, this.date);
     this.sim.street.hour = hour;
-    if (this.sim.street.busy) this.motion = true;
+    if (this.sim.street.busyIn(vx0, vy0, vx1, vy1)) this.motion = true;
     const t = now;
 
     // janelas da fachada nos slots vazios

@@ -7,7 +7,7 @@ import { streetGeometry, type StreetGeometry } from '../layout/exterior';
 import { columnsFor } from '../layout/geometry';
 import { FIXED_DAY_HOUR } from '../render/daylight';
 import { CAR_COLOR_COUNT } from '../render/props';
-import { canSpawn, CAR_HALF, cruiseFor, pickKind, pullOffset, stepTraffic, trafficInterval, type CarKind, type TrafficCar } from '../render/traffic';
+import { canSpawn, CAR_DIMS, CAR_HALF, cruiseFor, pickKind, pullOffset, stepTraffic, trafficInterval, type CarKind, type TrafficCar } from '../render/traffic';
 
 export type ArrivalPhase = 'drive' | 'signal' | 'stopped' | 'closing' | 'merge';
 
@@ -76,8 +76,13 @@ export class Street {
     private readonly ambient = true,
   ) {}
 
-  get busy(): boolean {
-    return this.cars.some((c) => c.arrival !== null);
+  /** Algum carro de chegada dentro da caixa (px do mundo): só esse pede quadros a mais. */
+  busyIn(x0: number, y0: number, x1: number, y1: number): boolean {
+    return this.cars.some((c) => {
+      if (c.arrival === null) return false;
+      const d = CAR_DIMS[c.kind];
+      return c.x + d.w / 2 > x0 && c.x - d.w / 2 < x1 && c.y + c.dy > y0 && c.y + c.dy - d.h < y1;
+    });
   }
 
   arrival(id: string): StreetCar | undefined {

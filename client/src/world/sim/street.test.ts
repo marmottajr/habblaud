@@ -246,3 +246,15 @@ describe('entrancePath', () => {
     for (const p of pts) expect(onSidewalk(p.x, p.y) || onEntranceTiles(p.x, p.y)).toBe(true);
   });
 });
+
+describe('busyIn', () => {
+  it('só conta carro de chegada dentro da caixa', () => {
+    const s = new Street(() => 0.5, false);
+    s.spawn('sedan', 1, { x: 100, stopped: true });
+    const c = s.cars[0];
+    expect(s.busyIn(0, -1e4, 200, 1e4)).toBe(false);
+    c.arrival = 'ana';
+    expect(s.busyIn(0, -1e4, 200, 1e4)).toBe(true);
+    expect(s.busyIn(500, -1e4, 900, 1e4)).toBe(false);
+  });
+});
