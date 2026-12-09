@@ -18,7 +18,7 @@ do meio (0.**3**.0).
   caminho pai, preferindo a grafia com maiúsculas e levando a pasta real de cada agente (`cwd`) para o `@` de arquivos,
   os favoritos da gaveta e o comando de retomar sessão. **Atenção:** a junção compara somente o nome final da pasta
   (`/empresa/app` e `/pessoal/app` viram a mesma sala, salvo se renomeadas com apelidos diferentes). Desligado por
-  padrão.
+  padrão. Contribuição de @gillessouza (#289).
 
 ## [1.0.7] - 2026-12-07
 
