@@ -59,57 +59,112 @@ function readSessionId(path: string, kind: GeminiSessionFile['kind']): string | 
   finally { closeSync(fd); }
 }
 
+interface CachedSessionId {
+  ino: number;
+  birthtimeMs: number;
+  minSize: number;
+  sessionId: string;
+}
+
 export class GeminiIndex {
   private files = new Map<string, GeminiSessionFile>();
-  private lastScan = -Infinity;
+  private readonly idCache = new Map<string, CachedSessionId>();
+  private lastFullScan = -Infinity;
   constructor(readonly home: string, private readonly now: () => number = Date.now) {}
-  scanAll(): GeminiSessionFile[] {
-    const next = new Map<string, GeminiSessionFile>();
+
+  private scan(minMtimeMs?: number): GeminiSessionFile[] {
+    const found = new Map<string, GeminiSessionFile>();
     let rootReal: string;
-    try { rootReal = realpathSync(this.home); } catch { this.files = next; this.lastScan = this.now(); return []; }
+    try {
+      rootReal = realpathSync(this.home);
+    } catch {
+      if (minMtimeMs === undefined) {
+        this.files = found;
+        this.lastFullScan = this.now();
+      }
+      return [];
+    }
     for (const hash of listDir(join(this.home, 'tmp'))) {
       for (const name of listDir(join(this.home, 'tmp', hash, 'chats'))) {
         const parsed = parseGeminiChatName(name);
         if (!parsed) continue;
         const path = join(this.home, 'tmp', hash, 'chats', name);
         try {
+          // Olha mtime e tamanho pelo stat ANTES de resolver realpath ou abrir o arquivo para ler o sessionId.
+          const st = statSync(path);
+          if (!st.isFile()) continue;
+          if (minMtimeMs !== undefined && st.mtimeMs < minMtimeMs) continue;
+          if (!parsed.jsonl && st.size > MAX_JSON_SESSION_BYTES) continue;
           const real = realpathSync(path);
           if (!real.startsWith(rootReal + sep)) continue;
-          const st = statSync(real);
-          if (!st.isFile()) continue;
           const kind = parsed.jsonl ? 'gemini-cli-jsonl' : 'gemini-cli-json';
-          const sessionId = readSessionId(real, kind) ?? parsed.fileStem;
+          const cached = this.idCache.get(real);
+          let sessionId: string;
+          if (cached && cached.ino === st.ino && cached.birthtimeMs === st.birthtimeMs && st.size >= cached.minSize) {
+            sessionId = cached.sessionId;
+          } else {
+            sessionId = readSessionId(real, kind) ?? parsed.fileStem;
+            if (st.size > 0) this.idCache.set(real, { ino: st.ino, birthtimeMs: st.birthtimeMs, minSize: Math.min(st.size, 4096), sessionId });
+          }
           if (!isGeminiSessionId(sessionId)) continue;
-          const prev = next.get(sessionId);
-          if (!prev || (prev.kind === 'gemini-cli-json' && kind === 'gemini-cli-jsonl') || st.mtimeMs > prev.mtimeMs)
-            next.set(sessionId, { sessionId, path, kind, variant: 'gemini-cli', projectHash: hash, mtimeMs: st.mtimeMs, size: st.size });
+          const entry: GeminiSessionFile = { sessionId, path, kind, variant: 'gemini-cli', projectHash: hash, mtimeMs: st.mtimeMs, size: st.size };
+          const prev = found.get(sessionId);
+          if (!prev || (prev.kind === 'gemini-cli-json' && kind === 'gemini-cli-jsonl') || st.mtimeMs > prev.mtimeMs) {
+            found.set(sessionId, entry);
+          }
         } catch { /* disappeared */ }
       }
     }
-    this.files = next;
-    this.lastScan = this.now();
-    return [...next.values()];
+    if (minMtimeMs === undefined) {
+      this.files = found;
+      this.lastFullScan = this.now();
+    } else {
+      for (const [id, f] of found) this.files.set(id, f);
+    }
+    return [...found.values()];
   }
-  scanRecent(): GeminiSessionFile[] { return this.scanAll(); }
+
+  scanAll(): GeminiSessionFile[] {
+    return this.scan();
+  }
+  scanRecent(maxAgeMs = 2 * 3600_000): GeminiSessionFile[] {
+    return this.scan(this.now() - maxAgeMs);
+  }
   find(id: string): GeminiSessionFile | undefined {
-    if (this.now() - this.lastScan > 2_000) this.scanAll();
+    const known = this.files.get(id);
+    if (known) return known;
+    if (this.now() - this.lastFullScan > 2_000) this.scanAll();
     return this.files.get(id);
   }
   recentlyModified(maxAgeMs: number): GeminiSessionFile[] {
-    return this.scanAll().filter((f) => this.now() - f.mtimeMs <= maxAgeMs);
+    return this.scan(this.now() - maxAgeMs);
   }
 }
 
+export const HEAD_SCAN_BYTES = 256 * 1024;
 export const MAX_JSON_SESSION_BYTES = 16 * 1024 * 1024;
 export interface GeminiHead { meta?: GeminiMeta; title?: string; cwd?: string; model?: string; firstAt?: number }
 export function readGeminiHead(file: GeminiSessionFile): GeminiHead {
+  if (file.kind === 'gemini-cli-json') {
+    try {
+      const st = statSync(file.path);
+      if (st.size > MAX_JSON_SESSION_BYTES) return {};
+      const raw = readFileSync(file.path, 'utf8');
+      const state = createGeminiState();
+      parseGeminiJsonSession(state, raw, { idPrefix: '', now: 0, activities: false });
+      return { meta: state.meta, title: state.title, cwd: (state.cwd ? normalizeGeminiWorkspace(state.cwd) : undefined) ?? inferWorkspacePath(state.seenPaths), model: state.model, firstAt: state.firstAt };
+    } catch { return {}; }
+  }
+  let fd: number;
+  try { fd = openSync(file.path, 'r'); } catch { return {}; }
   try {
-    const st = statSync(file.path);
-    if (file.kind === 'gemini-cli-json' && st.size > MAX_JSON_SESSION_BYTES) return {};
-    const raw = readFileSync(file.path, 'utf8').slice(0, file.kind === 'gemini-cli-json' ? MAX_JSON_SESSION_BYTES : 256 * 1024);
+    const buf = Buffer.allocUnsafe(HEAD_SCAN_BYTES);
+    const n = readSync(fd, buf, 0, buf.length, 0);
+    const lines = buf.subarray(0, n).toString('utf8').split('\n');
+    if (n === HEAD_SCAN_BYTES && lines.length > 1) lines.pop();
     const state = createGeminiState();
-    if (file.kind === 'gemini-cli-json') parseGeminiJsonSession(state, raw, { idPrefix: '', now: 0, activities: false });
-    else for (const line of raw.split('\n')) parseGeminiLine(state, line, { idPrefix: '', now: 0, activities: false });
+    for (const line of lines) if (line.trim()) parseGeminiLine(state, line, { idPrefix: '', now: 0, activities: false });
     return { meta: state.meta, title: state.title, cwd: (state.cwd ? normalizeGeminiWorkspace(state.cwd) : undefined) ?? inferWorkspacePath(state.seenPaths), model: state.model, firstAt: state.firstAt };
   } catch { return {}; }
+  finally { closeSync(fd); }
 }

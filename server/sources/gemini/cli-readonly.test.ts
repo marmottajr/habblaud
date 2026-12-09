@@ -8,7 +8,7 @@ import { Office } from '../../model/office';
 import { symlinkOrSkip } from '../../test/fixtures';
 import { discoverGeminiDirs } from './accounts';
 import { GeminiHistory } from './history';
-import { GeminiIndex, MAX_JSON_SESSION_BYTES, readGeminiHead } from './files';
+import { GeminiIndex, HEAD_SCAN_BYTES, MAX_JSON_SESSION_BYTES, readGeminiHead } from './files';
 import { createGeminiState, inferWorkspacePath, normalizeGeminiWorkspace, parseGeminiJsonSession, parseGeminiLine } from './session';
 import { GeminiSource } from './source';
 import { createGeminiTerminalParser } from './terminal';
@@ -117,6 +117,31 @@ describe('Gemini CLI parser (session.ts)', () => {
     expect(state.tasks.map((t) => [t.title, t.status])).toEqual([['Ler código', 'completed'], ['Rodar testes', 'in_progress']]);
     expect(awaiting.signals).toEqual([{ type: 'waiting', reason: 'aprovar uma ferramenta' }]);
 
+    // Mesma mensagem `g1` regravada com status `executing` e depois com tokens finais atualizados: não duplica tokens nem toolCalls.
+    parseGeminiLine(state, JSON.stringify({
+      type: 'gemini',
+      id: 'g1',
+      timestamp: t0 + 2500,
+      model: 'gemini-2.5-pro',
+      tokens: { input: 120, output: 30, thoughts: 50 },
+      toolCalls: [
+        { id: 'tc-todo', name: 'write_todos', status: 'completed', args: {} },
+        { id: 'tc-shell', name: 'run_shell_command', status: 'executing', args: { command: 'npm test', dir_path: '/proj/app' } },
+      ],
+    }), { idPrefix: 'g', now: t0 + 2500 });
+    expect(state.stats).toMatchObject({ tokensIn: 120, tokensOut: 80, toolCalls: 2 });
+
+    parseGeminiLine(state, JSON.stringify({
+      type: 'gemini',
+      id: 'g1',
+      timestamp: t0 + 2800,
+      tokens: { input: 120, output: 45, thoughts: 50 },
+      toolCalls: [
+        { id: 'tc-shell', name: 'run_shell_command', status: 'completed', args: { command: 'npm test', dir_path: '/proj/app' } },
+      ],
+    }), { idPrefix: 'g', now: t0 + 2800 });
+    expect(state.stats).toMatchObject({ tokensIn: 120, tokensOut: 95, toolCalls: 2 });
+
     const thinking = parseGeminiLine(state, JSON.stringify({
       type: 'gemini',
       id: 'g2',
@@ -151,6 +176,35 @@ describe('Gemini CLI parser (session.ts)', () => {
     expect(normalizeGeminiWorkspace('/Users/ana/.gemini/tmp/abc/session.jsonl')).toBeUndefined();
     expect(inferWorkspacePath(['/home/ana/loja/src/a.ts', '/home/ana/loja/test/b.ts'])).toBe('/home/ana/loja');
     expect(inferWorkspacePath(['/Users/ana/p1/a.ts', '/Users/ana/p2/b.ts'])).toBe('/Users/ana/p1');
+  });
+
+  it('readGeminiHead lê só os primeiros 256 KB de arquivos .jsonl e recentlyModified filtra mtime antes de abrir', () => {
+    const home = mkdtempSync(join(tmpdir(), 'habblaud-gemini-head-'));
+    temps.push(home);
+    const chats = join(home, 'tmp', 'proj', 'chats');
+    mkdirSync(chats, { recursive: true });
+    const now = Date.now();
+
+    const oldFile = join(chats, 'session-old.jsonl');
+    writeFileSync(oldFile, JSON.stringify({ sessionId: 'sess-old', startTime: new Date(now - 86_400_000).toISOString() }) + '\n');
+    const oldDate = new Date(now - 86_400_000);
+    utimesSync(oldFile, oldDate, oldDate);
+
+    const recentFile = join(chats, 'session-recent.jsonl');
+    writeFileSync(recentFile, [
+      JSON.stringify({ sessionId: 'sess-recent', projectHash: 'proj', startTime: new Date(now - 5_000).toISOString() }),
+      JSON.stringify({ type: 'user', id: 'u1', content: 'Título no começo' }),
+      JSON.stringify({ type: 'info', id: 'pad', content: 'p'.repeat(HEAD_SCAN_BYTES + 16_384) }),
+      JSON.stringify({ type: 'gemini', id: 'g-after-head', model: 'modelo-apos-256kb', content: 'No fim' }),
+    ].join('\n') + '\n');
+    utimesSync(recentFile, new Date(now), new Date(now));
+
+    const index = new GeminiIndex(home, () => now);
+    const recent = index.recentlyModified(30 * 60_000);
+    expect(recent.map((f) => f.sessionId)).toEqual(['sess-recent']);
+    const head = readGeminiHead(recent[0]);
+    expect(head.title).toBe('Título no começo');
+    expect(head.model).toBeUndefined();
   });
 });
 

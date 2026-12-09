@@ -17,6 +17,7 @@ type Rec = Record<string, unknown>;
 
 const TITLE_MAX = 100;
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$/;
+const SEEN_STATS_MAX = 20_000;
 
 function rec(v: unknown): Rec | undefined {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : undefined;
@@ -74,6 +75,10 @@ export interface GeminiState {
   seq: number;
   /** Caminhos vistos em argumentos de ferramenta (para deduzir o projeto quando não há cwd explícito). */
   seenPaths: string[];
+  /** Maior contagem de tokens já somada por `id` de mensagem `gemini` (evita somar duas vezes a mesma mensagem). */
+  seenTokens: Map<string, { in: number; out: number }>;
+  /** Ids de chamadas de ferramenta já contados em `stats.toolCalls` (evita recontar atualizações de status). */
+  seenToolCalls: Set<string>;
 }
 
 export interface GeminiLineResult {
@@ -101,6 +106,8 @@ export function createGeminiState(meta?: GeminiMeta): GeminiState {
     tasks: [],
     seq: 0,
     seenPaths: [],
+    seenTokens: new Map(),
+    seenToolCalls: new Set(),
   };
   return s;
 }
@@ -504,7 +511,20 @@ function applyGeminiCliMessage(state: GeminiState, j: Rec, out: GeminiLineResult
     if (tokens) {
       const tin = num(tokens.input) ?? 0;
       const tout = (num(tokens.output) ?? 0) + (num(tokens.thoughts) ?? 0);
-      if (tin || tout) {
+      if (msgKey) {
+        const prev = state.seenTokens.get(msgKey);
+        const dIn = Math.max(0, tin - (prev?.in ?? 0));
+        const dOut = Math.max(0, tout - (prev?.out ?? 0));
+        if (!prev && state.seenTokens.size >= SEEN_STATS_MAX) {
+          state.seenTokens.delete(state.seenTokens.keys().next().value as string);
+        }
+        state.seenTokens.set(msgKey, { in: Math.max(prev?.in ?? 0, tin), out: Math.max(prev?.out ?? 0, tout) });
+        if (dIn || dOut) {
+          state.stats.tokensIn += dIn;
+          state.stats.tokensOut += dOut;
+          out.changed = true;
+        }
+      } else if (tin || tout) {
         state.stats.tokensIn += tin;
         state.stats.tokensOut += tout;
         out.changed = true;
@@ -522,7 +542,16 @@ function applyGeminiCliMessage(state: GeminiState, j: Rec, out: GeminiLineResult
       const tcStatus = (str(tc?.status) ?? '').toLowerCase();
       if (tcStatus === 'executing' || tcStatus === 'scheduled' || tcStatus === 'validating') anyRunning = true;
       if (tcStatus === 'awaiting_approval') anyAwaiting = true;
-      state.stats.toolCalls++;
+      const callId = str(tc?.id) ?? (msgKey ? `${msgKey}.t${idx}` : undefined);
+      if (!callId || !state.seenToolCalls.has(callId)) {
+        if (callId) {
+          if (state.seenToolCalls.size >= SEEN_STATS_MAX) {
+            state.seenToolCalls.delete(state.seenToolCalls.values().next().value as string);
+          }
+          state.seenToolCalls.add(callId);
+        }
+        state.stats.toolCalls++;
+      }
       out.changed = true;
       if (toolName.toLowerCase() === 'write_todos') {
         const tasks = parseTaskList(args.todos ?? args.tasks);
@@ -530,7 +559,6 @@ function applyGeminiCliMessage(state: GeminiState, j: Rec, out: GeminiLineResult
       }
       recordPath(state, extractToolPath(args));
       const { desc, tool } = describeGeminiTool(toolName, args);
-      const callId = str(tc?.id) ?? (msgKey ? `${msgKey}.t${idx}` : undefined);
       pushActivity(state, out, ctx, desc, { key: callId, tool, error: tcStatus === 'error' });
     });
 
