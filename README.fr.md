@@ -255,6 +255,16 @@ Les demandes du `codex` du terminal, qui fait tourner les sessions sur un serveu
 l'app-server), peuvent aussi être validées depuis le bureau **sans les hooks**, par le canal parallèle, avec Habblaud en
 mode Node (voir [Codex](#codex)).
 
+### 7. Gemini (Antigravity CLI) dans le bureau (facultatif)
+
+Si vous utilisez l'**Antigravity CLI** de Google (`agy`), ses sessions entrent dans le bureau comme personnages du compte
+**Gemini**, dans la salle du dossier du projet, avec l'instruction, les outils utilisés (jamais le résultat) et la fin de
+chaque tour. La carte Gemini affiche aussi les fenêtres de 5 heures et de la semaine du forfait, lues dans
+`agy usage`. Copiez `mod/habblaud-agy/hook.mjs` dans un dossier hors du dépôt et déclarez-le dans le fichier global des
+hooks d'`agy` (`~/.gemini/config/hooks.json` ; sous Windows, `%USERPROFILE%\.gemini\config\hooks.json`) ; les étapes et
+le fichier à coller sont dans [`mod/habblaud-agy/README.md`](mod/habblaud-agy/README.md) (en portugais). Ouvrez ensuite
+une nouvelle session d'`agy`. Voir [Autres outils (agents externes)](#autres-outils-agents-externes).
+
 ### Ouvrir sur le téléphone (facultatif)
 
 Par défaut, Habblaud n'accepte que les connexions venant de l'ordinateur lui-même. Pour l'ouvrir sur le téléphone (sur
@@ -740,10 +750,19 @@ seulement : Codex n'indique pas le coût). La pastille du compte Codex est évid
   entre dans la file de la session et Codex le prend quand il a fini ce qu'il est en train de faire (jusqu'à une dizaine
   de secondes plus tard). En mode Node, Habblaud lance lui-même la commande ; **dans Docker**, laissez tourner
   `npm run codex:bridge` sur le Mac (le conteneur ne voit pas votre Codex).
-- **Utilisation du forfait :** elle provient des fichiers de Codex eux-mêmes et ne se met à jour que pendant qu'une
-  session tourne (sans session ouverte, Habblaud relit toutes les minutes, pour attraper une session courte déjà
-  fermée) ; la carte n'affiche que les jauges que le forfait comporte (avec un forfait uniquement hebdomadaire,
-  seulement la semaine), l'âge des chiffres et « sans quota » quand l'espace de travail n'a plus de crédits.
+- **Utilisation du forfait :** avec les hooks, au début et à la fin de chaque session et à la fin de chaque tour, le
+  hook interroge Codex lui-même, en arrière-plan (`codex app-server`, `account/rateLimits/read`, qui ne fait tourner
+  aucun modèle), et envoie les chiffres à `POST /api/codex/usage` : la carte montre l'utilisation du moment, y compris
+  celle des exécutions qui n'écrivent aucun fichier (`codex exec --ephemeral`). Le hook utilise `HABBLAUD_CODEX_BIN` ;
+  sous Windows, le `codex.exe` de l'extension VS Code la plus récente ; sinon le `codex` du PATH. Sans les hooks,
+  l'utilisation provient des fichiers de Codex eux-mêmes et ne se met à jour que pendant qu'une session tourne (sans
+  session ouverte, Habblaud relit toutes les minutes, pour attraper une session courte déjà fermée). La carte n'affiche
+  que les jauges que le forfait comporte (avec un forfait uniquement hebdomadaire, seulement la semaine), l'âge des
+  chiffres et « sans quota » quand l'espace de travail n'a plus de crédits.
+- **Lancé par une session de Claude Code :** un `codex exec` qu'une session de Claude Code lance (un relecteur dans une
+  copie isolée du projet, par exemple) entre dans la salle de cette session, et non dans une salle au nom du dossier
+  temporaire. Le processus hérite de `CLAUDE_CODE_SESSION_ID` et le hook l'envoie avec l'événement ; si cette session
+  n'est pas dans le bureau, c'est la salle du dossier qui compte, comme avant.
 - **Quand la session entre :** au premier message (c'est à ce moment que Codex enregistre le dossier du projet) ; une
   CLI ouverte mais encore sans conversation n'apparaît pas.
 - **Tant qu'elle est ouverte :** Habblaud vérifie que Codex tient toujours le verrou de la session (sans jamais le
@@ -822,6 +841,12 @@ node scripts/agent-event.mjs end      --tool script
 toute seule. Accepté uniquement depuis cet ordinateur, sans terminal, historique, tokens, réponses ni messages, et les
 agents externes **ne montent jamais dans Habblaud World**. `HABBLAUD_EXTERNAL=0` le désactive.
 
+L'événement accepte `launchedBy`, la session de Claude Code qui a lancé l'outil (le `CLAUDE_CODE_SESSION_ID` dont il
+hérite) : le personnage entre dans la salle de cette session. L'utilisation du forfait arrive par
+`POST /api/external/usage` avec `{tool, toolLabel?, windows: [{windowMinutes, usedPercent, resetsAt?}], fetchedAt?}`
+(jusqu'à 8 fenêtres ; `resetsAt` et `fetchedAt` en epoch ms) et remplit la carte du compte de l'outil, même sans session
+ouverte. Le hook de l'Antigravity CLI (`mod/habblaud-agy`) est un exemple prêt à l'emploi des deux routes.
+
 ### GitHub dans le bureau
 
 Ce que les agents font sur GitHub anime la salle du projet, sans token et sans accès à Internet : Habblaud lit dans les
@@ -873,8 +898,9 @@ Vous voulez voir le bureau plein sans avoir de sessions ouvertes ?
 ## Comptes et utilisation (5 heures et semaine)
 
 > Les comptes **Codex** sont pris en compte automatiquement (chaque dossier `~/.codex*` ou `CODEX_HOME` est un compte ; la
-> lettre vient d'un `alias x='CODEX_HOME=… codex'`, s'il y en a un) et leur utilisation provient des fichiers de Codex ;
-> voir [Codex](#codex). Le reste de cette section concerne Claude Code.
+> lettre vient d'un `alias x='CODEX_HOME=… codex'`, s'il y en a un) et leur utilisation provient de Codex lui-même (avec
+> les hooks) ou de ses fichiers ; voir [Codex](#codex). La carte **Gemini** est remplie par le hook de l'Antigravity
+> CLI. Le reste de cette section concerne Claude Code.
 
 Si vous utilisez plus d'un compte Claude Code (par exemple, un raccourci `c` avec `~/.claude` et un `d` avec
 `CLAUDE_CONFIG_DIR=~/.claude-conta2`), Habblaud les affiche tous ensemble : chaque agent porte la pastille de son compte
@@ -1303,7 +1329,10 @@ conteneur.
   Hors `codex:install`, la seule écriture là-bas est celle de Codex lui-même : le `codex queue` qui remet un message
   garde la file dans son état (uniquement quand vous en envoyez un). Les messages à Codex appellent le même
   avertissement que ceux de Claude Code : n'importe quel programme de cette machine qui parle à Habblaud peut déposer un
-  message dans la file d'une session.
+  message dans la file d'une session. Pour l'utilisation du forfait, le hook lance `codex app-server` avec le dossier de
+  la session et demande `account/rateLimits/read` : c'est Codex lui-même qui interroge OpenAI, avec sa propre connexion,
+  et le hook n'envoie à Habblaud que les fenêtres, les pourcentages, le forfait et si la limite est atteinte (aucun
+  identifiant de compte ni jeton).
 - **Ce qui apparaît à l'écran :** des résumés des activités (outil, fichier, commande ou requête), les titres des
   sessions, les tâches et les statistiques (et, dans le terminal, la conversation). N'exposez pas le port sur des réseaux
   auxquels vous ne faites pas confiance.
