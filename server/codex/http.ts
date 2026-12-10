@@ -7,7 +7,7 @@
 // publicada, com o endereço do gateway, e aí só vale com nonce e prova da chave local do hook (codex/key.ts). O guard
 // (http/guard.ts) já exigiu JSON.
 //
-//   POST /api/codex/events   (hook)   {account?, codexHome?, event: <stdin do hook, textos cortados>}: 200 {ok}
+//   POST /api/codex/events   (hook)   {account?, codexHome?, launchedBy?, event: <stdin do hook, textos cortados>}: 200 {ok}
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isAbsolute, resolve } from 'node:path';
 import type { AccountEntry } from '../accounts/service';
@@ -61,6 +61,8 @@ export interface CodexHookEvent {
   account?: string;
   /** Pasta CODEX_HOME da sessão, no computador onde o hook roda. */
   codexHome?: string;
+  /** Sessão do Claude Code que lançou o Codex (CLAUDE_CODE_SESSION_ID que o hook herdou), se houver. */
+  launchedBy?: string;
   /** O stdin do hook (hook_event_name, session_id...). */
   event: Rec;
 }
@@ -81,8 +83,10 @@ export function parseCodexEvent(raw: unknown): CodexHookEvent {
   const out: CodexHookEvent = { event };
   const account = shortStr(r.account, 200);
   const codexHome = shortStr(r.codexHome, 4_096);
+  const launchedBy = shortStr(r.launchedBy, 200);
   if (account) out.account = account;
   if (codexHome) out.codexHome = codexHome;
+  if (launchedBy) out.launchedBy = launchedBy;
   return out;
 }
 
@@ -109,7 +113,7 @@ export async function handleCodexEvent(
   let ok = false;
   if (deps.live) {
     try {
-      ok = deps.live.applyHookEvent(codexAccountOf(deps.entries(), body.account, body.codexHome), body.event) === true;
+      ok = deps.live.applyHookEvent(codexAccountOf(deps.entries(), body.account, body.codexHome), body.event, body.launchedBy) === true;
     } catch (err) {
       log.warnOnce(`codex-event:${errMsg(err)}`, tr('Eventos do Codex: falha ao aplicar um evento ({0}).', [errMsg(err)]));
     }

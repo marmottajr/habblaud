@@ -29,6 +29,45 @@ function makeOffice() {
 
 const inPool = (name: string) => NAME_POOL.some((p) => nameKey(p.name) === nameKey(name));
 
+describe('sala de quem lançou (launchedBy)', () => {
+  function launchOffice() {
+    const office = new Office({
+      names: new NameStore(null),
+      version: 't',
+      startedAt: 1_000_000,
+      accounts: () => [],
+      sources: () => [],
+      accountName: () => undefined,
+      now: () => 1_000_000,
+    });
+    const add = (n: number, cwd: string, launchedBy?: string) =>
+      office.addMain({ id: `acc:${n}`, account: 'acc', sessionId: `s${n}`, cwd, role: 'x', startedAt: 1_000_000, status: 'working', ...(launchedBy ? { launchedBy } : {}) });
+    const rooms = () => office.commit().snapshot.rooms.map((r) => r.id).sort();
+    return { office, add, rooms };
+  }
+
+  it('entra na sala da sessão que o lançou; com quem lançou fora do escritório, na sala da própria pasta', () => {
+    const { office, add, rooms } = launchOffice();
+    add(1, '/p/a');
+    add(2, '/tmp/copia', 's1');
+    add(3, '/tmp/outra', 's9');
+    expect(office.get('acc:2')!.roomId).toBe('/p/a');
+    expect(office.get('acc:3')!.roomId).toBe('/tmp/outra');
+    expect(rooms()).toEqual(['/p/a', '/tmp/outra']);
+  });
+
+  it('joinLauncher: quem já está no escritório vai para a sala de quem o lançou, e a sala vazia some', () => {
+    const { office, add, rooms } = launchOffice();
+    add(1, '/p/a');
+    add(2, '/tmp/copia');
+    office.joinLauncher('acc:2', 's1');
+    expect(office.get('acc:2')!.roomId).toBe('/p/a');
+    expect(rooms()).toEqual(['/p/a']);
+    office.joinLauncher('acc:2', 'nao-esta-aqui');
+    expect(office.get('acc:2')!.roomId).toBe('/p/a');
+  });
+});
+
 describe('nome do subagente a partir do tipo', () => {
   it('o tipo vira o nome do personagem', () => {
     const { addSub, nameOf } = makeOffice();

@@ -39,7 +39,8 @@ interface HookModule {
   provesServer(key: Buffer, nonce: string, header: unknown): boolean;
   codexHomeOf(env: NodeJS.ProcessEnv, input: unknown): string;
   accountOf(codexHome: string): string;
-  eventBody(input: Record<string, unknown>, account: string, codexHome: string): Record<string, unknown>;
+  eventBody(input: Record<string, unknown>, account: string, codexHome: string, launchedBy?: string): Record<string, unknown>;
+  launcherOf(env: NodeJS.ProcessEnv): string | undefined;
   permissionBody(input: Record<string, unknown>, account: string, codexHome: string, timeoutMs: number): Record<string, unknown>;
   decisionOutput(result: unknown): unknown;
   run(env: NodeJS.ProcessEnv, stdinText: string): Promise<unknown>;
@@ -48,9 +49,9 @@ const hook = (await import(pathToFileURL(HOOK).href)) as HookModule;
 
 /** Fonte do Codex falsa: guarda os eventos recebidos. */
 class FakeLive {
-  calls: Array<{ account: string | undefined; input: Record<string, unknown> }> = [];
-  applyHookEvent(account: string | undefined, input: Record<string, unknown>): boolean {
-    this.calls.push({ account, input });
+  calls: Array<{ account: string | undefined; input: Record<string, unknown>; launchedBy?: string }> = [];
+  applyHookEvent(account: string | undefined, input: Record<string, unknown>, launchedBy?: string): boolean {
+    this.calls.push(launchedBy === undefined ? { account, input } : { account, input, launchedBy });
     return true;
   }
 }
@@ -278,6 +279,15 @@ describe('hook.mjs do Codex (processo)', () => {
     expect(r.ms).toBeLessThan(3_000);
     expect(live.calls).toEqual([{ account: '.codex-trabalho', input }]);
     expect(srv.registry!.size).toBe(0);
+  });
+
+  it('Codex lançado por uma sessão do Claude Code (CLAUDE_CODE_SESSION_ID herdado): o evento leva launchedBy', async () => {
+    srv = await serve();
+    writeConfig({ port: srv.port });
+    const input = codexEvent('SessionStart', { source: 'exec' });
+    const id = 'ab12cd34-0000-4000-8000-000000000001';
+    await runHook(JSON.stringify(input), { CODEX_HOME: codexHome, CLAUDE_CODE_SESSION_ID: id });
+    expect(live.calls).toEqual([{ account: '.codex-trabalho', input, launchedBy: id }]);
   });
 
   it('a conta sai do transcript_path quando o CODEX_HOME não chega (o ambiente do hook é o do daemon); senão ~/.codex', async () => {
@@ -553,6 +563,14 @@ describe('hook.mjs do Codex (funções)', () => {
     expect(body).toMatchObject({ provider: 'codex', account: '.codex', codexHome: '/u/.codex', session_id: CODEX_THREAD, tool_name: 'Bash', timeout_ms: 25_000 });
     expect((body.tool_input as { command: string }).command.length).toBe(8_000);
     expect(JSON.stringify(hook.eventBody(codexEvent('Stop'), '.codex', '/u/.codex'))).toContain('"hook_event_name":"Stop"');
+  });
+
+  it('launcherOf e eventBody: a sessão do Claude Code que lançou o Codex, só com um id válido', () => {
+    expect(hook.launcherOf({ CLAUDE_CODE_SESSION_ID: ' abc-123 ' })).toBe('abc-123');
+    expect(hook.launcherOf({})).toBeUndefined();
+    expect(hook.launcherOf({ CLAUDE_CODE_SESSION_ID: 'com espaço' })).toBeUndefined();
+    expect(hook.eventBody(codexEvent('Stop'), '.codex', '/u/.codex', 'abc-123')).toMatchObject({ launchedBy: 'abc-123' });
+    expect('launchedBy' in hook.eventBody(codexEvent('Stop'), '.codex', '/u/.codex')).toBe(false);
   });
 
   it('decisionOutput: só allow e deny (+message); nunca updatedInput, updatedPermissions nem interrupt', () => {
