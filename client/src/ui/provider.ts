@@ -19,6 +19,11 @@ export function isCodex(x: { provider?: Provider } | null | undefined): boolean 
   return x?.provider === 'codex';
 }
 
+/** Agente externo (POST /api/external/*: ex.: o Gemini, pelo hook do agy). */
+export function isExternal(x: { provider?: Provider } | null | undefined): boolean {
+  return x?.provider === 'external';
+}
+
 /**
  * O id de conta tem cara de pasta do Codex (".codex", ".codex-trabalho", ".codex~2", "demo:.codex")? Só para quando a
  * conta já não está no snapshot (ex.: histórico, "Meu dia"): com a conta à mão, vale o `provider` dela.

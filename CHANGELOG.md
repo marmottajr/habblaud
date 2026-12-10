@@ -19,6 +19,9 @@ do meio (0.**3**.0).
 - **Antigravity CLI (Gemini) no escritório.** As sessões do `agy`, o Antigravity CLI do Google, aparecem como agentes
   da conta "Gemini", pelo hook em `mod/habblaud-agy` (instalação no README dele). Agentes externos também aceitam
   `launchedBy`: um `agy` lançado por uma sessão do Claude Code entra na sala dela.
+- **Uso do plano do Gemini no cartão da conta.** O hook do `agy` lê o `agy usage` (no máximo a cada 5 min) e manda as
+  janelas de 5 h e da semana para a rota nova `POST /api/external/usage`, que vale para qualquer agente externo. O
+  cartão de um agente externo não mostra mais o passo a passo do Claude Code nem o botão "Ativar".
 
 ### Alterado
 

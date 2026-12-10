@@ -15,7 +15,7 @@
 //   end       a sessão fechou (o personagem vai embora)
 // O primeiro evento de uma sessão precisa do `cwd` (a pasta do projeto, que define a sala). Uma sessão sem eventos
 // por HABBLAUD_EXTERNAL_TTL minutos (padrão 30) sai sozinha: o script que a acompanhava pode ter morrido sem `end`.
-import type { Activity, ActivityKind, AgentStats, AgentStatus, SourceInfo } from '../../../shared/types';
+import type { Activity, ActivityKind, AgentStats, AgentStatus, SourceInfo, UsageWindowInfo } from '../../../shared/types';
 import { describePrompt, describeTool, maskSecrets, truncate } from '../../../shared/activity';
 import { tr } from '../../../shared/i18n';
 import type { AccountsService } from '../../accounts/service';
@@ -56,11 +56,22 @@ export interface ExternalEvent {
   launchedBy?: string;
 }
 
+/** Uso do plano da conta de uma ferramenta, já validado (parseExternalUsage em server/external/http.ts). */
+export interface ExternalUsage {
+  tool: string;
+  toolLabel?: string;
+  /** As janelas do plano, na ordem em que o cartão as mostra. */
+  windows: UsageWindowInfo[];
+  /** Quando a ferramenta leu os números (epoch ms); ausente = quando chegaram. */
+  fetchedAt?: number;
+}
+
 export type ExternalApplyResult = { ok: true } | { ok: false; error: string };
 
-/** O que a rota precisa da fonte: aplicar um evento. */
+/** O que as rotas precisam da fonte: aplicar um evento e o uso do plano. */
 export interface ExternalLive {
   applyEvent(ev: ExternalEvent): ExternalApplyResult;
+  applyUsage(u: ExternalUsage): ExternalApplyResult;
 }
 
 export const DEFAULT_TTL_MIN = 30;
@@ -266,6 +277,13 @@ export class ExternalSource implements AgentSource, ExternalLive {
     return { ok: true };
   }
 
+  /** Uso do plano: registra a conta da ferramenta (mesmo sem sessão aberta) e guarda as janelas como uso 'external'. */
+  applyUsage(u: ExternalUsage): ExternalApplyResult {
+    const tool = this.toolOf(u);
+    this.opts.accounts.setUsage(tool.account, { source: 'external', windows: u.windows, fetchedAt: u.fetchedAt ?? this.now() });
+    return { ok: true };
+  }
+
   private setStatus(s: SessionState, status: AgentStatus, waitingFor?: string): void {
     s.status = status;
     this.opts.office.setStatus(s.key, status, waitingFor);
@@ -281,7 +299,7 @@ export class ExternalSource implements AgentSource, ExternalLive {
   }
 
   /** A ferramenta do evento, registrada como conta na primeira vez (e quando o nome exibido muda). */
-  private toolOf(ev: ExternalEvent): ToolState {
+  private toolOf(ev: Pick<ExternalEvent, 'tool' | 'toolLabel'>): ToolState {
     const label = toolDisplayName(ev.tool, ev.toolLabel);
     const known = this.tools.get(ev.tool);
     if (known && (known.label === label || !ev.toolLabel)) return known;

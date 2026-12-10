@@ -2,25 +2,53 @@
 // vira um evento de agente externo (POST /api/external/events) da conta "Gemini". As funções puras são testadas
 // direto; o hook também roda como processo de verdade contra um servidor HTTP falso, para conferir a saída `{}` (o
 // agy lê a saída de todo hook como JSON) e que nada quebra com o Habblaud fora do ar. Payloads sintéticos, no formato
-// observado num `agy -p` de verdade (agy 1.5.27).
+// observado num `agy -p` de verdade (agy 1.5.27). O uso do plano vem do `agy usage` (saída de verdade do agy 1.5.27,
+// copiada abaixo), rodado em segundo plano no começo da sessão e no fim do turno, no máximo uma vez a cada 5 min, e
+// vai para POST /api/external/usage. Nos testes, o `agy` é um script falso (HABBLAUD_AGY_BIN) e o HOME é temporário.
 import { spawn } from 'node:child_process';
+import { chmodSync, existsSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { tempDir } from './fixtures';
 
 const HOOK = resolve(__dirname, '../../mod/habblaud-agy/hook.mjs');
 
 interface HookModule {
   TOOL: string;
   LABEL: string;
+  USAGE_EVERY_MS: number;
   launcherOf(env: NodeJS.ProcessEnv): string | undefined;
   portOf(env: NodeJS.ProcessEnv): number;
   activityOf(toolCall: unknown): Record<string, unknown>;
   toEvent(payload: unknown, env: NodeJS.ProcessEnv): Record<string, unknown> | undefined;
   run(env: NodeJS.ProcessEnv, stdinText: string): Promise<Record<string, unknown> | undefined>;
+  parseUsage(text: string): Array<{ windowMinutes: number; usedPercent: number; resetsAt?: number }>;
+  usageDue(env: NodeJS.ProcessEnv, now: number): boolean;
+  markUsage(env: NodeJS.ProcessEnv, now: number): void;
+  refreshUsage(env: NodeJS.ProcessEnv, runAgy?: () => Promise<string | undefined>, now?: number): Promise<Record<string, unknown> | undefined>;
 }
+
+/** Saída de verdade do `agy usage` (agy 1.5.27, 10/12/2026): grupo, janela, quanto RESTA e o reinício. */
+const AGY_USAGE = [
+  'Gemini Models\tWeekly Limit Remaining\t90%\t2026-12-17T02:58:05Z',
+  'Gemini Models\tFive Hour Limit Remaining\t66%\t2026-12-10T07:58:05Z',
+  'Claude and GPT models\tWeekly Limit Remaining\t50%\t2026-12-17T02:58:58Z',
+  'Claude and GPT models\tFive Hour Limit Remaining\t0%\t2026-12-10T07:58:58Z',
+  '',
+].join('\n');
+const GEMINI_WINDOWS = [
+  { windowMinutes: 300, usedPercent: 34, resetsAt: Date.parse('2026-12-10T07:58:05Z') },
+  { windowMinutes: 10080, usedPercent: 10, resetsAt: Date.parse('2026-12-17T02:58:05Z') },
+];
+
+let tmp: ReturnType<typeof tempDir>;
+beforeEach(() => {
+  tmp = tempDir();
+});
+afterEach(() => tmp.cleanup());
 const hook = (await import(pathToFileURL(HOOK).href)) as HookModule;
 
 const CONV = 'ab12cd34-0000-4000-8000-0000000000b2';
@@ -156,9 +184,29 @@ async function deadPort(): Promise<number> {
   return port;
 }
 
-function runHook(stdin: string, env: NodeJS.ProcessEnv): Promise<HookRun> {
+/** `agy` falso: responde `agy usage` com a saída de verdade. */
+function fakeAgy(): string {
+  const bin = join(tmp.dir, 'agy-falso.sh');
+  writeFileSync(bin, `#!/bin/sh\n[ "$1" = usage ] || exit 3\ncat <<'EOF'\n${AGY_USAGE}EOF\n`);
+  chmodSync(bin, 0o755);
+  return bin;
+}
+
+async function waitFor(check: () => boolean, ms = 8_000): Promise<boolean> {
+  for (const end = Date.now() + ms; Date.now() < end; ) {
+    if (check()) return true;
+    await new Promise((ok) => setTimeout(ok, 50));
+  }
+  return check();
+}
+
+/** Roda o hook com HOME temporário e, salvo indicação, um `agy` que não existe (o uso em segundo plano não acha nada). */
+function runHook(stdin: string, env: NodeJS.ProcessEnv, args: string[] = []): Promise<HookRun> {
   return new Promise((ok, fail) => {
-    const child = spawn(process.execPath, [HOOK], { env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [HOOK, ...args], {
+      env: { PATH: process.env.PATH, HOME: tmp.dir, HABBLAUD_AGY_BIN: join(tmp.dir, 'sem-agy'), ...env },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
     let stdout = '';
     child.stdout.setEncoding('utf8').on('data', (c: string) => (stdout += c));
     const kill = setTimeout(() => child.kill('SIGKILL'), 15_000);
@@ -190,5 +238,54 @@ describe('hook do agy como processo', () => {
     const port = await deadPort();
     expect(await runHook(JSON.stringify(payload('SessionStart')), { HABBLAUD_PORT: String(port) })).toEqual({ code: 0, stdout: '{}' });
     expect(await runHook('não é json', { HABBLAUD_PORT: String(port) })).toEqual({ code: 0, stdout: '{}' });
+  });
+});
+
+describe('hook do agy: uso do plano (agy usage)', () => {
+  it('lê as janelas dos modelos Gemini: o agy diz quanto RESTA, o Habblaud mostra quanto foi usado', () => {
+    expect(hook.parseUsage(AGY_USAGE)).toEqual(GEMINI_WINDOWS);
+    expect(hook.parseUsage('')).toEqual([]);
+    expect(hook.parseUsage('Error: not logged in')).toEqual([]);
+  });
+
+  it('no máximo uma leitura a cada USAGE_EVERY_MS (a marca fica em ~/.habblaud)', () => {
+    const env = { HOME: tmp.dir };
+    const t = 1_800_000_000_000;
+    expect(hook.usageDue(env, t)).toBe(true);
+    hook.markUsage(env, t);
+    expect(hook.usageDue(env, t + 60_000)).toBe(false);
+    expect(hook.usageDue(env, t + hook.USAGE_EVERY_MS)).toBe(true);
+  });
+
+  it('refreshUsage manda as janelas para POST /api/external/usage; sem números, não manda nada', async () => {
+    const h = await fakeHabblaud();
+    const env = { HOME: tmp.dir, HABBLAUD_PORT: String(h.port) };
+    const body = { tool: 'gemini', toolLabel: 'Gemini', windows: GEMINI_WINDOWS, fetchedAt: 1_800_000_000_000 };
+    expect(await hook.refreshUsage(env, async () => AGY_USAGE, 1_800_000_000_000)).toEqual(body);
+    expect(h.bodies).toEqual([{ path: 'POST /api/external/usage', body }]);
+    expect(await hook.refreshUsage(env, async () => undefined)).toBeUndefined();
+    expect(await hook.refreshUsage(env, async () => 'Error: not logged in')).toBeUndefined();
+    expect(h.bodies).toHaveLength(1);
+  });
+
+  it('`hook.mjs --usage` (à mão) roda o agy usage e manda as janelas', async () => {
+    const h = await fakeHabblaud();
+    const r = await runHook('', { HABBLAUD_PORT: String(h.port), HABBLAUD_AGY_BIN: fakeAgy() }, ['--usage']);
+    expect(r.code).toBe(0);
+    expect(h.bodies.map((b) => [b.path, b.body.windows])).toEqual([['POST /api/external/usage', GEMINI_WINDOWS]]);
+  });
+
+  it('o começo da sessão dispara a leitura em segundo plano, se estiver na hora; senão, não', async () => {
+    const h = await fakeHabblaud();
+    const env = { HABBLAUD_PORT: String(h.port), HABBLAUD_AGY_BIN: fakeAgy() };
+    expect(await runHook(JSON.stringify(payload('SessionStart')), env)).toEqual({ code: 0, stdout: '{}' });
+    expect(await waitFor(() => h.bodies.some((b) => b.path === 'POST /api/external/usage'))).toBe(true);
+    expect(existsSync(join(tmp.dir, '.habblaud', 'agy-usage.stamp'))).toBe(true);
+
+    // Logo depois (marca recente): o fim do turno não lê de novo.
+    h.bodies.length = 0;
+    expect(await runHook(JSON.stringify(payload('Stop', { continuationActive: false })), env)).toEqual({ code: 0, stdout: '{}' });
+    await new Promise((ok) => setTimeout(ok, 1_000));
+    expect(h.bodies.map((b) => b.path)).toEqual(['POST /api/external/events']);
   });
 });

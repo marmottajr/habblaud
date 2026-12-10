@@ -8,6 +8,10 @@ evento do `agy` vira está no comentário do início de [`hook.mjs`](hook.mjs).
 Se o `agy` foi lançado por uma sessão do Claude Code (um `agy -p` rodado por ela), o personagem entra na sala dessa
 sessão, não na da pasta.
 
+O cartão de uso da conta **Gemini** mostra as janelas de 5 h e da semana dos modelos Gemini, lidas do `agy usage`. O
+hook roda essa leitura em segundo plano quando uma sessão começa e quando um turno termina, no máximo uma vez a cada
+5 minutos. Para ler na hora: `node "C:/Users/<você>/.habblaud/habblaud-agy/hook.mjs" --usage`.
+
 ## Instalação (Windows)
 
 1. Copie `hook.mjs` para uma pasta fora do repositório, por exemplo `%USERPROFILE%\.habblaud\habblaud-agy\hook.mjs`.
@@ -39,5 +43,8 @@ Para tirar, apague o bloco `"habblaud"` do `hooks.json` (ou ponha `"enabled": fa
   (`HABBLAUD_EXTERNAL_TTL`) e volta na próxima instrução.
 - **A conta do Google não aparece pelo e-mail.** O `agy` não manda a conta para os hooks; todas as sessões ficam na
   conta "Gemini".
+- **O cartão mostra só a cota dos modelos Gemini.** O plano do Google tem uma segunda cota, "Claude and GPT models"
+  (os modelos da Anthropic e da OpenAI pelo `agy`), que o `agy usage` também lista e o cartão não mostra.
+- Sem sessão do `agy` rodando, os números envelhecem: o cartão mostra a idade da última leitura.
 - O hook roda a cada chamada ao modelo (`PreInvocation`) e a cada ferramenta (`PostToolUse`), e o `agy` espera ele
   terminar: o POST ao Habblaud tem prazo de 1,5 s, e com o Habblaud fora do ar o hook sai na hora.
