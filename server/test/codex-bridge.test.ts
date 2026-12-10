@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkMessage, dictationRound, filesRound, httpPost, parseArgs, round, spawnRound, type Post } from '../../scripts/codex-bridge';
 import { spawnUrl } from '../spawn/spawn';
+import { hostFolder } from '../wsl';
 import { AccountsService } from '../accounts/service';
 import { createApiHandler } from '../http/app';
 import { createRequestGuard } from '../http/guard';
@@ -340,6 +341,29 @@ describe('spawnRound (agentes novos pelo auxiliar)', () => {
     expect(opened).toEqual([spawnUrl({ folder: '/ok', prompt: 'p' })]);
     expect(r).toEqual({ state: 'ok', results: [{ id: 'a', ok: true, how: 'app' }, { id: 'b', ok: false, error: 'pasta não encontrada neste computador' }] });
     expect(calls[1]).toEqual(['/api/host/spawn/ack', { results: r.state === 'ok' ? r.results : [] }]);
+  });
+
+  it('no WSL, pasta do Windows: confere e roda pelo caminho montado; o link do app fica com o do Windows', async () => {
+    const post: Post = async (path) =>
+      path === '/api/host/spawn/poll'
+        ? { status: 200, json: { spawns: [{ id: 'w', folder: 'c:\\projetos\\vitrine', prompt: 'oi' }] } }
+        : { status: 200, json: { ok: true } };
+    const checked: string[] = [];
+    const ran: string[] = [];
+    const opened: string[] = [];
+    const r = await spawnRound(
+      post,
+      async (url) => (opened.push(url), { ok: true }),
+      () => {},
+      (f) => (checked.push(f), undefined),
+      () => [],
+      async (req) => (ran.push(req.folder), { ok: false, error: 'Workspace not trusted' }),
+      (f) => hostFolder(f, 'linux'),
+    );
+    expect(checked).toEqual(['/mnt/c/projetos/vitrine']);
+    expect(ran).toEqual(['/mnt/c/projetos/vitrine']);
+    expect(opened).toEqual([spawnUrl({ folder: 'c:\\projetos\\vitrine', prompt: 'oi' })]);
+    expect(r).toMatchObject({ state: 'ok', results: [{ id: 'w', ok: true, how: 'app' }] });
   });
 
   it('Habblaud fora do ar ou recusando', async () => {

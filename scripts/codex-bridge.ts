@@ -24,6 +24,7 @@ import { createCodexQueueRunner, findCodexBin, THREAD_ID, type CodexQueueResult,
 import { tr } from '../shared/i18n';
 import { createCliRunner, createOpener, folderProblem, launch, parseSpawn, type CliRunner, type Opener, type SpawnHow } from '../server/spawn/spawn';
 import { runnableClaudeBin } from '../server/claude-bin';
+import { hostFolder } from '../server/wsl';
 import { ATTACHMENT_MAX_BYTES, ATTACHMENTS_PER_SPAWN, attachmentsRoot, promptWithAttachments, pruneAttachments, safeFileName, writeAttachments, type Attachment } from '../server/spawn/attachments';
 import { createWhisperTranscriber, findWhisper, type Transcriber } from '../server/dictation/whisper';
 import { checkFile, insideKnownFolder, tempRoots } from '../server/deliveries/files';
@@ -211,7 +212,8 @@ function spawnedLine(folder: string, how: SpawnHow, files: number, note?: string
 /**
  * Agentes novos pelo escritório: busca os pedidos (POST /api/host/spawn/poll), confere cada um (pasta que existe
  * aqui), roda em segundo plano com o `claude --bg` (com `cli`) ou, se não der, monta o link claude://code/new ele
- * mesmo e abre o app do Claude; confirma em /api/host/spawn/ack. Nunca lança.
+ * mesmo e abre o app do Claude; confirma em /api/host/spawn/ack. Nunca lança. A pasta é conferida e o `claude` roda
+ * nela como este computador a abre (`here`: no WSL, `C:\x` vira /mnt/c/x); o link do app leva a pasta como veio.
  */
 export async function spawnRound(
   post: Post,
@@ -220,7 +222,9 @@ export async function spawnRound(
   problem: (folder: string) => string | undefined = folderProblem,
   write: (id: string, files: readonly Attachment[]) => string[] = (id, files) => writeAttachments(attachmentsRoot(), id, files),
   cli?: CliRunner,
+  here: (folder: string) => string = hostFolder,
 ): Promise<RoundResult> {
+  const cliHere: CliRunner | undefined = cli && ((req) => cli({ ...req, folder: here(req.folder) }));
   const polled = await post('/api/host/spawn/poll', {});
   if (!polled) return { state: 'down' };
   const list = rec(polled.json)?.spawns;
@@ -231,7 +235,7 @@ export async function spawnRound(
     if (!id) continue;
     const req = parseSpawn(raw);
     const files = checkFiles(rec(raw)?.files);
-    const bad = 'error' in req ? req.error : 'error' in files ? files.error : problem(req.folder);
+    const bad = 'error' in req ? req.error : 'error' in files ? files.error : problem(here(req.folder));
     if (bad || 'error' in req || 'error' in files) {
       results.push({ id, ok: false, error: bad ?? tr('pedido inválido') });
       log(tr('✗ agente novo recusado: {0}', [bad]));
@@ -240,7 +244,7 @@ export async function spawnRound(
     let r: { ok: true; how: SpawnHow; note?: string } | { ok: false; error: string };
     try {
       const paths = write(id, files);
-      r = await launch({ folder: req.folder, prompt: promptWithAttachments(req.prompt, paths) }, open, cli);
+      r = await launch({ folder: req.folder, prompt: promptWithAttachments(req.prompt, paths) }, open, cliHere);
     } catch (err) {
       r = { ok: false, error: String((err as Error)?.message ?? err) };
     }

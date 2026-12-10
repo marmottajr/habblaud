@@ -14,6 +14,11 @@ do meio (0.**3**.0).
 
 - A caixa de escritório vazio agora pode ser fechada pelo botão X; ela volta quando o escritório deixa de estar vazio e fica vazio novamente. Contribuição de @edu-lara (#279).
 
+### Corrigido
+
+- **Novo agente não repete a mesma pasta.** Com o Habblaud no WSL, um projeto do Windows aparecia duas ou três vezes
+  (`C:\projeto`, `c:\projeto` e `/mnt/c/projeto`); agora entra uma vez, com o caminho da sessão mais recente.
+
 ## [1.0.7] - 2026-12-07
 
 ### Corrigido
