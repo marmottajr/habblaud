@@ -111,8 +111,8 @@ function setup(
     agent(id = KEY): AgentInfo | undefined {
       return office.commit().snapshot.agents.find((a) => a.id === id);
     },
-    hook(input: Record<string, unknown>, account?: string): boolean {
-      return source.applyHookEvent(account, input);
+    hook(input: Record<string, unknown>, account?: string, launchedBy?: string): boolean {
+      return source.applyHookEvent(account, input, launchedBy);
     },
   };
 }
@@ -137,6 +137,50 @@ describe('fonte do Codex: pasta do Windows', () => {
 
   it('no Windows, fica como veio (com a letra da unidade em maiúscula)', () => {
     expect(open('win32').agent()).toMatchObject({ kind: 'main', roomId: 'C:\\projetos\\loja' });
+  });
+});
+
+describe('fonte do Codex: sala de quem lançou (launchedBy do hook)', () => {
+  const CLAUDE = 'sessao-do-claude';
+  const launcher = (ctx: ReturnType<typeof setup>) =>
+    ctx.office.addMain({ id: '.claude:1', account: '.claude', sessionId: CLAUDE, cwd: '/projetos/loja', role: 'x', startedAt: ctx.now(), status: 'working' });
+  const start = { hook_event_name: 'SessionStart', session_id: T, cwd: '/tmp/copia/h1', transcript_path: null, source: 'exec' };
+
+  it('lançado por uma sessão que está no escritório: entra na sala dela, não na da cópia', () => {
+    const ctx = setup();
+    ctx.source.boot();
+    launcher(ctx);
+    ctx.home.lock(T, ctx.now() - 60_000);
+    ctx.poll();
+    expect(ctx.hook(start, undefined, CLAUDE)).toBe(true);
+    expect(ctx.agent()).toMatchObject({ roomId: '/projetos/loja', provider: 'codex' });
+    expect(ctx.office.commit().snapshot.rooms.map((r) => r.id)).toEqual(['/projetos/loja']);
+  });
+
+  it('quem lançou não está no escritório: fica na sala da própria pasta', () => {
+    const ctx = setup();
+    ctx.source.boot();
+    ctx.home.lock(T, ctx.now() - 60_000);
+    ctx.poll();
+    ctx.hook(start, undefined, 'outra-sessao');
+    expect(ctx.agent()).toMatchObject({ roomId: '/tmp/copia/h1' });
+  });
+
+  it('já no escritório pelo rollout: o primeiro hook com quem lançou o leva para a sala dela', () => {
+    const ctx = setup();
+    const t0 = ctx.now();
+    ctx.home.rollout(T, [
+      R.meta(T, { at: t0 - 50_000, cwd: '/tmp/copia/h1' }),
+      R.taskStarted('turn1', t0 - 48_000),
+      R.user(T, 'turn1', 'u1', 'Revise a especificação', t0 - 47_000),
+    ]);
+    ctx.home.lock(T, t0 - 60_000);
+    ctx.source.boot();
+    launcher(ctx);
+    expect(ctx.agent()).toMatchObject({ roomId: '/tmp/copia/h1' });
+    ctx.hook({ hook_event_name: 'UserPromptSubmit', session_id: T, cwd: '/tmp/copia/h1', transcript_path: null, prompt: 'Revise' }, undefined, CLAUDE);
+    expect(ctx.agent()).toMatchObject({ roomId: '/projetos/loja' });
+    expect(ctx.office.commit().snapshot.rooms.map((r) => r.id)).toEqual(['/projetos/loja']);
   });
 });
 

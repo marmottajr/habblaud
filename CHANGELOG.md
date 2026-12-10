@@ -10,6 +10,13 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Codex lançado por um agente aparece na sala de quem o lançou.** Um `codex exec` rodado por uma sessão do Claude
+  Code (um revisor numa cópia isolada do projeto, por exemplo) entra na sala dessa sessão, e não numa sala com o nome
+  da pasta temporária. O hook do Codex manda junto a sessão que o lançou (`CLAUDE_CODE_SESSION_ID`); se ela não estiver
+  no escritório, vale a sala da pasta, como antes. Depois de atualizar, rode `npm run codex:install` de novo.
+
 ### Alterado
 
 - A caixa de escritório vazio agora pode ser fechada pelo botão X; ela volta quando o escritório deixa de estar vazio e fica vazio novamente. Contribuição de @edu-lara (#279).

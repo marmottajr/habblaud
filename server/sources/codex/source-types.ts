@@ -83,6 +83,8 @@ export interface ThreadTracker {
   inOffice: boolean;
   hookCwd?: string;
   hookRole?: string;
+  /** Sessão (do Claude Code) que lançou este Codex, dita pelo hook: o principal fica na sala dela. */
+  launchedBy?: string;
   status: AgentStatus;
   /** Quando o status foi decidido (linha do rollout ou evento de hook): informação mais velha não o muda. */
   statusAt: number;

@@ -50,7 +50,7 @@ export interface HookHost {
 export class CodexHooks {
   constructor(private readonly src: HookHost) {}
 
-  hookEvent(account: string | undefined, input: Record<string, unknown>): boolean {
+  hookEvent(account: string | undefined, input: Record<string, unknown>, launchedBy?: string): boolean {
     const event = str(input.hook_event_name);
     if (!event || !HOOK_EVENTS.has(event)) return false;
     const root = str(input.session_id)?.toLowerCase();
@@ -80,7 +80,7 @@ export class CodexHooks {
     const isSubEvent = target !== root || event === 'SubagentStart' || event === 'SubagentStop';
     const subId = event === 'SubagentStart' || event === 'SubagentStop' ? (agent && isThreadId(agent) ? agent : undefined) : target !== root ? target : undefined;
     if (isSubEvent && !subId) return false;
-    const rootT = this.touch(acc, root, now, cwd);
+    const rootT = this.touch(acc, root, now, cwd, undefined, undefined, launchedBy);
     const t = subId ? this.touch(acc, subId, now, cwd, root, agentType) : rootT;
     this.hintTranscript(acc, subId ?? root, event === 'SubagentStop' ? str(input.agent_transcript_path) : subId ? undefined : str(input.transcript_path));
     this.src.reconcile(rootT, now, 'hook');
@@ -127,8 +127,11 @@ export class CodexHooks {
     return true;
   }
 
-  /** Tracker do thread (criado se preciso), com a presença dada pelo hook. */
-  touch(acc: CodexAccount, threadId: string, now: number, cwd: string | undefined, parent?: string, agentType?: string): ThreadTracker {
+  /**
+   * Tracker do thread (criado se preciso), com a presença dada pelo hook. `launchedBy` (só o da raiz): a sessão que
+   * lançou o Codex; se o principal já está no escritório (entrou pelo rollout), vai para a sala dela.
+   */
+  touch(acc: CodexAccount, threadId: string, now: number, cwd: string | undefined, parent?: string, agentType?: string, launchedBy?: string): ThreadTracker {
     const key = `${acc.id}:${threadId}`;
     let t = this.src.threads.get(key);
     if (!t) {
@@ -145,6 +148,10 @@ export class CodexHooks {
     }
     if (agentType) t.hookRole ??= agentType;
     if (t.inOffice && !this.src.opts.office.has(t.key)) t.inOffice = false;
+    if (launchedBy && !parent && t.launchedBy === undefined) {
+      t.launchedBy = launchedBy;
+      if (t.inOffice && t.kind === 'main') this.src.opts.office.joinLauncher(t.key, launchedBy);
+    }
     this.src.pump(t, false);
     return t;
   }
