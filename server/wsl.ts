@@ -26,6 +26,15 @@ export function windowsPathToWsl(path: string, mounts: string = WSL_MOUNTS): str
   return rest ? `${mounts}/${m[1].toLowerCase()}/${rest}` : `${mounts}/${m[1].toLowerCase()}`;
 }
 
+/**
+ * A pasta de um pedido (Novo agente) como este computador a abre. Fora do Windows, `C:\x` nunca existe como veio: no
+ * WSL, onde o auxiliar abre o Claude Code do Windows, é o caminho montado. Pela plataforma, e não por isWsl: o
+ * serviço do systemd que roda o auxiliar não recebe WSL_DISTRO_NAME.
+ */
+export function hostFolder(folder: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? folder : windowsPathToWsl(folder);
+}
+
 /** PIDs de `tasklist /FO CSV /NH` (uma linha por processo: "nome","pid",...). */
 export function parseTasklistPids(csv: string): Set<number> {
   const pids = new Set<number>();
