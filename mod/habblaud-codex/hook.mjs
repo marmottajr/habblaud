@@ -35,8 +35,17 @@
 // (o Codex não os aceita: o hook "falha" sem decidir). Nos eventos de observação, nada vai para o stdout (no
 // UserPromptSubmit e no SessionStart ele viraria contexto do modelo). Só fala com 127.0.0.1.
 // HABBLAUD_HOOK_DEBUG=1 escreve o que acontece no stderr.
+//
+// Uso do plano: os rollouts só trazem o uso de quando a sessão gravou (um `codex exec --ephemeral` nem grava), então no
+// SessionStart, no Stop e no SessionEnd (o `codex exec` não manda Stop: o fim dele é o SessionEnd), se o Habblaud
+// respondeu ao evento, o hook lança em segundo plano (e sai na hora) outro processo deste arquivo com
+// `--usage <CODEX_HOME>`. Ele abre `codex app-server` (com esse CODEX_HOME), pergunta
+// `account/rateLimits/read` (não roda modelo nenhum) e manda o uso, no formato `rate_limits` dos rollouts, para
+// POST /api/codex/usage, com a mesma prova. O binário: HABBLAUD_CODEX_BIN; no Windows, o codex.exe da extensão do
+// VS Code de versão mais nova; senão `codex` do PATH.
+import { spawn } from 'node:child_process';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +78,13 @@ const MAX_STDIN = 8 * 1024 * 1024;
 const MAX_STRING = 8_000;
 /** Corpo do pedido (o servidor recusa acima de 256 KB). */
 const MAX_BODY = 200_000;
+/**
+ * Eventos depois dos quais o uso do plano é relido no próprio Codex: começo de sessão, fim de turno e fim de sessão (o
+ * `codex exec` não manda Stop; no SessionEnd a leitura, de uns 0,5 s, chega antes de ele fechar).
+ */
+export const USAGE_EVENTS = new Set(['SessionStart', 'Stop', 'SessionEnd']);
+/** Prazo da leitura no app-server do Codex (abrir, initialize e account/rateLimits/read). */
+const USAGE_TIMEOUT_MS = 20_000;
 
 const debug = process.env.HABBLAUD_HOOK_DEBUG === '1' ? (msg) => process.stderr.write(`[habblaud-codex] ${msg}\n`) : () => {};
 
@@ -197,6 +213,156 @@ export function decisionOutput(result) {
   return undefined;
 }
 
+// ------------------------------------------------------------------ uso do plano
+
+/** Versão "26.51204.51411" de uma pasta de extensão, para comparar número a número. */
+function versionOf(name) {
+  const m = /-(\d+(?:\.\d+)*)(?:-|$)/.exec(name);
+  return m ? m[1].split('.').map(Number) : [];
+}
+
+function newerVersion(a, b) {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d) return d > 0;
+  }
+  return false;
+}
+
+/** Binário do Codex: HABBLAUD_CODEX_BIN; no Windows, o codex.exe da extensão do VS Code de versão mais nova; senão `codex`. */
+export function codexBin(env = process.env, platform = process.platform) {
+  const fromEnv = typeof env.HABBLAUD_CODEX_BIN === 'string' ? env.HABBLAUD_CODEX_BIN.trim() : '';
+  if (fromEnv) return fromEnv;
+  if (platform === 'win32') {
+    const ext = join(env.USERPROFILE || env.HOME || homedir(), '.vscode', 'extensions');
+    let best;
+    try {
+      for (const name of readdirSync(ext)) {
+        if (!name.startsWith('openai.chatgpt-')) continue;
+        const bin = join(ext, name, 'bin', 'windows-x86_64', 'codex.exe');
+        const version = versionOf(name);
+        if ((!best || newerVersion(version, best.version)) && existsSync(bin)) best = { bin, version };
+      }
+    } catch {
+      // sem a pasta de extensões
+    }
+    if (best) return best.bin;
+  }
+  return 'codex';
+}
+
+/** Uma janela do app-server ({usedPercent, windowDurationMins, resetsAt}) no formato dos rollouts; sem percentual = null. */
+function rolloutWindow(w) {
+  if (!isObject(w) || !Number.isFinite(w.usedPercent)) return null;
+  const out = { used_percent: w.usedPercent };
+  if (Number.isFinite(w.windowDurationMins)) out.window_minutes = w.windowDurationMins;
+  if (Number.isFinite(w.resetsAt)) out.resets_at = w.resetsAt;
+  return out;
+}
+
+/**
+ * Resposta do `account/rateLimits/read` → o `rate_limits` dos rollouts (snake_case), que o servidor já sabe ler. Vale a
+ * cota "codex" do mapa por cota; sem ele, o snapshot principal. Sem snapshot: undefined.
+ */
+export function rateLimitsOf(result) {
+  if (!isObject(result)) return undefined;
+  const byId = isObject(result.rateLimitsByLimitId) ? result.rateLimitsByLimitId.codex : undefined;
+  const snap = isObject(byId) ? byId : result.rateLimits;
+  if (!isObject(snap)) return undefined;
+  const out = { limit_id: typeof snap.limitId === 'string' && snap.limitId ? snap.limitId : 'codex', primary: rolloutWindow(snap.primary), secondary: rolloutWindow(snap.secondary) };
+  if (typeof snap.planType === 'string' && snap.planType) out.plan_type = snap.planType;
+  if (typeof snap.rateLimitReachedType === 'string' && snap.rateLimitReachedType) out.rate_limit_reached_type = snap.rateLimitReachedType;
+  return out;
+}
+
+/**
+ * Pergunta ao app-server do Codex (stdio, JSON-RPC por linha) o uso da conta deste CODEX_HOME: initialize, initialized e
+ * account/rateLimits/read. Não roda modelo. Devolve o `result` do read, ou undefined (erro, prazo, sem binário). Nunca lança.
+ */
+export function readRateLimits(bin, codexHome, env = process.env, timeoutMs = USAGE_TIMEOUT_MS) {
+  return new Promise((ok) => {
+    let child;
+    let done = false;
+    let timer;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try {
+        child?.kill();
+      } catch {
+        // já saiu
+      }
+      ok(v);
+    };
+    try {
+      child = spawn(bin, ['app-server'], { env: { ...env, CODEX_HOME: codexHome }, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    } catch (err) {
+      debug(`codex app-server: ${err?.message ?? err}`);
+      return ok(undefined);
+    }
+    timer = setTimeout(() => finish(undefined), timeoutMs);
+    child.on('error', (err) => {
+      debug(`codex app-server: ${err?.message ?? err}`);
+      finish(undefined);
+    });
+    child.on('exit', () => finish(undefined));
+    child.stdin.on('error', () => {});
+    const send = (msg) => child.stdin.write(`${JSON.stringify(msg)}\n`);
+    let buf = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      buf += chunk;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        let msg;
+        try {
+          msg = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (!isObject(msg)) continue;
+        if (msg.id === 1) {
+          if (msg.error) return finish(undefined);
+          send({ method: 'initialized' });
+          send({ id: 2, method: 'account/rateLimits/read', params: null });
+        } else if (msg.id === 2) {
+          return finish(msg.error ? undefined : msg.result);
+        }
+      }
+    });
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'habblaud', title: 'Habblaud', version: '1' } } });
+  });
+}
+
+/** Lê o uso no Codex e manda para POST /api/codex/usage. Devolve o corpo aceito (200), ou undefined. Nunca lança. */
+export async function refreshUsage(codexHome, env = process.env, read = readRateLimits) {
+  try {
+    const rateLimits = rateLimitsOf(await read(codexBin(env), codexHome, env));
+    if (!rateLimits) return undefined;
+    const body = { account: accountOf(codexHome), codexHome, rateLimits };
+    const sent = await call(`http://127.0.0.1:${readConfig(env).port}`, 'POST', '/api/codex/usage', body, EVENT_TIMEOUT_MS, readKey(env));
+    debug(`uso: ${sent ? `${sent.status} ${JSON.stringify(sent.json ?? null)}` : 'Habblaud fora do ar'}`);
+    return sent?.status === 200 ? body : undefined;
+  } catch (err) {
+    debug(`uso: ${err?.message ?? err}`);
+    return undefined;
+  }
+}
+
+/** Lança a leitura do uso em segundo plano (outro processo deste arquivo, com --usage): o hook não espera. */
+function startUsageRefresh(codexHome, env = process.env) {
+  try {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--usage', codexHome], { env, detached: true, stdio: 'ignore', windowsHide: true });
+    child.on('error', () => {});
+    child.unref();
+  } catch (err) {
+    debug(`uso em segundo plano: ${err?.message ?? err}`);
+  }
+}
+
 function readStdin() {
   return new Promise((ok) => {
     const chunks = [];
@@ -248,8 +414,11 @@ async function call(base, method, path, body, timeoutMs, key) {
   }
 }
 
-/** Manda o evento e, no PermissionRequest, decide o pedido (ou não). Devolve a saída a imprimir, ou undefined. Nunca lança. */
-export async function run(env = process.env, stdinText) {
+/**
+ * Manda o evento e, no PermissionRequest, decide o pedido (ou não). Devolve a saída a imprimir, ou undefined. Nunca lança.
+ * `onUsage(codexHome)`: chamado num SessionStart, Stop ou SessionEnd que o Habblaud aceitou (200), para reler o uso.
+ */
+export async function run(env = process.env, stdinText, onUsage) {
   const startedAt = Date.now();
   try {
     const raw = stdinText ?? (await readStdin());
@@ -271,6 +440,7 @@ export async function run(env = process.env, stdinText) {
     const base = `http://127.0.0.1:${cfg.port}`;
     const sent = await call(base, 'POST', '/api/codex/events', eventBody(input, account, codexHome, launcherOf(env)), event === 'SessionEnd' ? SESSION_END_TIMEOUT_MS : EVENT_TIMEOUT_MS, key);
     debug(`${event}: ${sent ? `${sent.status} ${JSON.stringify(sent.json ?? null)}${sent.proven ? ' (provado)' : ''}` : 'Habblaud fora do ar'}`);
+    if (onUsage && sent?.status === 200 && USAGE_EVENTS.has(event)) onUsage(codexHome);
     if (event !== 'PermissionRequest' || typeof input.tool_name !== 'string' || !input.tool_name) return undefined;
     // Sem resposta nem ao evento: o Habblaud está fora do ar (ou travado); a aprovação segue no terminal.
     if (!sent) return undefined;
@@ -310,10 +480,17 @@ export async function run(env = process.env, stdinText) {
 }
 
 export async function main() {
+  if (process.argv[2] === '--usage') {
+    // O processo de segundo plano lançado pelo hook: lê o uso no Codex, manda e sai.
+    setTimeout(() => process.exit(0), USAGE_TIMEOUT_MS + 5_000).unref();
+    if (process.argv[3]) await refreshUsage(process.argv[3]);
+    setTimeout(() => process.exit(0), 1_000).unref();
+    return;
+  }
   const { waitMs } = readConfig();
   // Rede de segurança: nada mantém o processo vivo além da espera (o Codex também tem o tempo limite do hook).
   setTimeout(() => process.exit(0), waitMs + 15_000).unref();
-  const out = await run();
+  const out = await run(process.env, undefined, (codexHome) => startUsageRefresh(codexHome));
   // Sem process.exit() logo depois do fetch: no Windows (Node 23 até 24.19) ele derruba o processo com 0xC0000409
   // enquanto o V8 ainda compila em segundo plano o parser do fetch (nodejs/node#56645). O processo sai sozinho quando
   // o loop esvazia, o que também espera a escrita da decisão no pipe; se algo ainda segurar o loop, o process.exit
