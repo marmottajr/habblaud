@@ -39,8 +39,9 @@ Para tirar, apague o bloco `"habblaud"` do `hooks.json` (ou ponha `"enabled": fa
 
 - **Não use `PreToolUse`.** Nesse evento o `agy` lê a saída do hook como decisão de permissão: no `agy` 1.5.27 a
   resposta `{}` foi lida como recusa e a ferramenta não rodou.
-- **O `agy` não avisa quando a sessão fecha.** O personagem sai depois de 30 minutos sem eventos
-  (`HABBLAUD_EXTERNAL_TTL`) e volta na próxima instrução.
+- **O `agy` não avisa quando a sessão fecha.** O personagem de uma sessão aberta por você sai depois de 30 minutos
+  sem eventos (`HABBLAUD_EXTERNAL_TTL`) e volta na próxima instrução. O de um `agy` lançado por uma sessão do Claude
+  Code (um `agy -p`, que fecha no fim do turno) sai assim que o turno termina.
 - **A conta do Google não aparece pelo e-mail.** O `agy` não manda a conta para os hooks; todas as sessões ficam na
   conta "Gemini".
 - **O cartão mostra só a cota dos modelos Gemini.** O plano do Google tem uma segunda cota, "Claude and GPT models"

@@ -18,7 +18,8 @@ do meio (0.**3**.0).
   no escritório, vale a sala da pasta, como antes. Depois de atualizar, rode `npm run codex:install` de novo.
 - **Antigravity CLI (Gemini) no escritório.** As sessões do `agy`, o Antigravity CLI do Google, aparecem como agentes
   da conta "Gemini", pelo hook em `mod/habblaud-agy` (instalação no README dele). Agentes externos também aceitam
-  `launchedBy`: um `agy` lançado por uma sessão do Claude Code entra na sala dela.
+  `launchedBy`: um `agy` lançado por uma sessão do Claude Code entra na sala dela, e sai assim que o turno termina (é
+  um `agy -p`, que fecha nessa hora), em vez de ficar parado na sala por 30 minutos.
 - **Uso do plano do Gemini no cartão da conta.** O hook do `agy` lê o `agy usage` (no máximo a cada 5 min) e manda as
   janelas de 5 h e da semana para a rota nova `POST /api/external/usage`, que vale para qualquer agente externo. O
   cartão de um agente externo não mostra mais o passo a passo do Claude Code nem o botão "Ativar".

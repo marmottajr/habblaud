@@ -97,6 +97,14 @@ describe('hook do agy: payload -> evento externo', () => {
     expect(hook.toEvent(payload('Stop', { continuationActive: true }), {})).toBeUndefined();
   });
 
+  it('agy lançado por uma sessão do Claude Code (um agy -p, que fecha no fim do turno): Stop vira end e o personagem sai', () => {
+    const env = { CLAUDE_CODE_SESSION_ID: LAUNCHER };
+    expect(hook.toEvent(payload('Stop', { fullyIdle: true, continuationActive: false }), env)).toEqual({ ...base, event: 'end', launchedBy: LAUNCHER });
+    expect(hook.toEvent(payload('Stop', { continuationActive: true }), env)).toBeUndefined();
+    // O resto do turno continua igual: o personagem trabalha até o fim.
+    expect(hook.toEvent(payload('PreInvocation', { invocationNum: 0 }), env)).toMatchObject({ event: 'prompt', launchedBy: LAUNCHER });
+  });
+
   it('com CLAUDE_CODE_SESSION_ID no ambiente (agy lançado por uma sessão do Claude Code), leva launchedBy', () => {
     expect(hook.toEvent(payload('SessionStart'), { CLAUDE_CODE_SESSION_ID: LAUNCHER })).toEqual({ ...base, event: 'start', launchedBy: LAUNCHER });
     expect(hook.launcherOf({ CLAUDE_CODE_SESSION_ID: 'tem espaço' })).toBeUndefined();
@@ -287,5 +295,13 @@ describe('hook do agy: uso do plano (agy usage)', () => {
     expect(await runHook(JSON.stringify(payload('Stop', { continuationActive: false })), env)).toEqual({ code: 0, stdout: '{}' });
     await new Promise((ok) => setTimeout(ok, 1_000));
     expect(h.bodies.map((b) => b.path)).toEqual(['POST /api/external/events']);
+  });
+
+  it('o fim de um agy lançado por uma sessão do Claude Code (end) também dispara a leitura', async () => {
+    const h = await fakeHabblaud();
+    const env = { HABBLAUD_PORT: String(h.port), HABBLAUD_AGY_BIN: fakeAgy(), CLAUDE_CODE_SESSION_ID: LAUNCHER };
+    expect(await runHook(JSON.stringify(payload('Stop', { continuationActive: false })), env)).toEqual({ code: 0, stdout: '{}' });
+    expect(h.bodies[0]).toMatchObject({ path: 'POST /api/external/events', body: { event: 'end', launchedBy: LAUNCHER } });
+    expect(await waitFor(() => h.bodies.some((b) => b.path === 'POST /api/external/usage'))).toBe(true);
   });
 });

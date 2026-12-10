@@ -11,18 +11,22 @@
 //   SessionStart                    start     (a pasta é o `cwd`; sem ele, a primeira de `workspacePaths`)
 //   PreInvocation, invocationNum 0  prompt    (a instrução, `lastUserInput`); as chamadas seguintes do turno, nada
 //   PostToolUse                     activity  (o nome e os argumentos da ferramenta; o resultado nunca vai)
-//   Stop                            idle      (menos com `continuationActive`: o agy vai continuar o turno)
+//   Stop                            idle      (menos com `continuationActive`: o agy vai continuar o turno); `end` no
+//                                             agy lançado por uma sessão do Claude Code (abaixo)
 // A sessão é a conversa raiz (`rootConversationId`): de um subagente do agy só vão as atividades, no personagem da
 // raiz. O agy não tem evento de fim de sessão: o personagem sai pelo prazo dos agentes externos
 // (HABBLAUD_EXTERNAL_TTL, padrão 30 min sem eventos).
 //
 // Se o agy foi lançado por uma sessão do Claude Code, ele (e o hook) herda CLAUDE_CODE_SESSION_ID: vai como
-// `launchedBy`, e o Habblaud põe o personagem na sala dessa sessão, não na da pasta.
+// `launchedBy`, e o Habblaud põe o personagem na sala dessa sessão, não na da pasta. Esse agy é um `agy -p` (uma
+// sessão do Claude Code não conversa com a tela interativa do agy), que fecha no fim do turno: o Stop dele vira `end`,
+// e o personagem sai na hora, em vez de ficar parado na sala até o prazo. Se o mesmo agy mandar outro turno, o
+// personagem volta.
 //
 // Sem PreToolUse, de propósito: nesse evento o agy lê a saída do hook como decisão de permissão (no agy 1.5.27 um
 // `{}` foi lido como recusa e a ferramenta não rodou), e este hook nunca decide permissão.
 //
-// Uso do plano: quando o Habblaud aceita o start ou o idle, e a última leitura tem mais de 5 min (a marca fica em
+// Uso do plano: quando o Habblaud aceita o start, o idle ou o end, e a última leitura tem mais de 5 min (a marca fica em
 // ~/.habblaud/agy-usage.stamp), o hook se roda de novo em segundo plano com `--usage`, sem segurar o agy. Esse processo
 // roda `agy usage` (%LOCALAPPDATA%\agy\bin\agy.exe, `agy` no PATH ou HABBLAUD_AGY_BIN), lê as janelas de 5 h e da semana
 // dos modelos Gemini (o agy diz quanto resta; vai quanto foi usado) e manda para POST /api/external/usage. À mão:
@@ -145,7 +149,8 @@ export function toEvent(payload, env = process.env) {
     }
     case 'Stop':
       if (subagent || payload.continuationActive === true) return undefined;
-      fields = { event: 'idle' };
+      // Lançado por uma sessão do Claude Code = agy -p, que fecha agora: o personagem sai na hora.
+      fields = { event: launcherOf(env) ? 'end' : 'idle' };
       break;
     default:
       return undefined;
@@ -323,7 +328,7 @@ if (isMain()) {
     const sent = await run();
     // stdin que não fechou no prazo não pode segurar o processo (o agy espera o hook terminar).
     process.stdin.destroy();
-    if ((sent?.event === 'start' || sent?.event === 'idle') && usageDue()) {
+    if ((sent?.event === 'start' || sent?.event === 'idle' || sent?.event === 'end') && usageDue()) {
       markUsage();
       startUsageRefresh(process.env);
     }
