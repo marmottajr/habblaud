@@ -27,9 +27,10 @@ export function windowsPathToWsl(path: string, mounts: string = WSL_MOUNTS): str
 }
 
 /**
- * A pasta de um pedido (Novo agente) como este computador a abre. Fora do Windows, `C:\x` nunca existe como veio: no
- * WSL, onde o auxiliar abre o Claude Code do Windows, é o caminho montado. Pela plataforma, e não por isWsl: o
- * serviço do systemd que roda o auxiliar não recebe WSL_DISTRO_NAME.
+ * Uma pasta do Windows como este computador a abre: a de um pedido (Novo agente) e o cwd de uma sessão do Codex do
+ * Windows (a sala dela). Fora do Windows, `C:\x` nunca existe como veio: no WSL, onde o auxiliar abre o Claude Code do
+ * Windows, é o caminho montado. Pela plataforma, e não por isWsl: o serviço do systemd que roda o auxiliar não recebe
+ * WSL_DISTRO_NAME.
  */
 export function hostFolder(folder: string, platform: NodeJS.Platform = process.platform): string {
   return platform === 'win32' ? folder : windowsPathToWsl(folder);

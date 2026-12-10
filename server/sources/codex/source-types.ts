@@ -38,6 +38,11 @@ export interface CodexSourceOptions {
    * o fim do thread. O mesmo valor seguido não sai de novo.
    */
   onTurn?: (account: string, threadId: string, open: boolean) => void;
+  /**
+   * Plataforma desta máquina (padrão: a do processo). Fora do Windows, o cwd `C:\...` de um Codex do Windows vira o
+   * caminho montado, e a sessão cai na mesma sala que as do Claude Code do Windows (watcher.ts, officeCwd).
+   */
+  platform?: NodeJS.Platform;
 }
 
 export interface CodexAccount {

@@ -46,6 +46,8 @@ function setup(
     onTurn?: (account: string, threadId: string, open: boolean) => void;
     /** Janela da leitura síncrona ao abrir um rollout (padrão: 1 MB e o SCAN_MAX_BYTES). */
     scan?: { tailBytes: number; maxBytes: number };
+    /** Plataforma desta máquina (padrão: a do processo). */
+    platform?: NodeJS.Platform;
   } = {},
 ) {
   const locks = fakeLockProber(opts.locks === 'exists' ? 'exists' : 'win32');
@@ -81,6 +83,7 @@ function setup(
     onTurn: opts.onTurn,
     tailBytes: opts.scan?.tailBytes,
     scanMaxBytes: opts.scan?.maxBytes,
+    platform: opts.platform,
   });
   // Para antes de apagar as pastas (nenhum ciclo agendado roda depois).
   cleanups.unshift(() => source.stop());
@@ -113,6 +116,29 @@ function setup(
     },
   };
 }
+
+describe('fonte do Codex: pasta do Windows', () => {
+  const open = (platform: NodeJS.Platform) => {
+    const ctx = setup({ platform });
+    const t0 = ctx.now();
+    ctx.home.rollout(T, [
+      R.meta(T, { at: t0 - 50_000, cwd: 'c:\\projetos\\loja' }),
+      R.taskStarted('turn1', t0 - 48_000),
+      R.user(T, 'turn1', 'u1', 'Rode os testes da loja', t0 - 47_000),
+    ]);
+    ctx.home.lock(T, t0 - 60_000);
+    ctx.source.boot();
+    return ctx;
+  };
+
+  it('vista do WSL ou do Docker, vira o caminho montado: a mesma sala das sessões do Claude Code do Windows', () => {
+    expect(open('linux').agent()).toMatchObject({ kind: 'main', roomId: '/mnt/c/projetos/loja' });
+  });
+
+  it('no Windows, fica como veio (com a letra da unidade em maiúscula)', () => {
+    expect(open('win32').agent()).toMatchObject({ kind: 'main', roomId: 'C:\\projetos\\loja' });
+  });
+});
 
 describe('fonte do Codex: presença pelos locks', () => {
   it('lock + rollout: agente principal na sala do projeto, com título, modelo, branch, tokens e status', () => {

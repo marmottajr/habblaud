@@ -74,6 +74,7 @@ import { CodexUsage } from './source-usage';
 import { CodexWatchers } from './source-watch';
 import { createCodexTerminalParser } from './terminal';
 import { tr } from '../../../shared/i18n';
+import { hostFolder } from '../../wsl';
 
 export { FALLBACK_RECENT_MS, HOOK_PRESENCE_MS, LOCK_SETTLE_MS, SESSION_END_GRACE_MS, STALE_LOCK_MS } from './source-presence';
 export { scanPrefix } from './source-scan';
@@ -141,10 +142,12 @@ export class CodexSource implements AgentSource, CodexLive {
   private readonly shells: CodexShells;
   private readonly usage: CodexUsage;
   private readonly hooks: CodexHooks;
+  private readonly platform: NodeJS.Platform;
   private stopped = false;
 
   constructor(private readonly opts: CodexSourceOptions) {
     this.now = opts.now ?? Date.now;
+    this.platform = opts.platform ?? process.platform;
     this.tailBytes = opts.tailBytes ?? 1024 * 1024;
     this.useWatch = opts.watch ?? true;
     const env = opts.env ?? process.env;
@@ -373,7 +376,7 @@ export class CodexSource implements AgentSource, CodexLive {
   private enter(t: ThreadTracker, now: number): void {
     const office = this.opts.office;
     if (t.kind === 'main') {
-      const cwd = this.tree.cwdOf(t)!;
+      const cwd = hostFolder(this.tree.cwdOf(t)!, this.platform);
       office.addMain({
         id: t.key,
         provider: 'codex',
