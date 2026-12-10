@@ -1,0 +1,43 @@
+# habblaud-agy — o Antigravity CLI (Gemini) no escritório
+
+Hook do Habblaud para o `agy`, o Antigravity CLI do Google (o sucessor do Gemini CLI). Cada sessão do `agy` aparece
+no escritório como um agente da conta **Gemini**, na sala da pasta do projeto, e mostra a instrução, as ferramentas
+que usa e quando terminou o turno. Entra pela rota dos agentes externos (`POST /api/external/events`); o que cada
+evento do `agy` vira está no comentário do início de [`hook.mjs`](hook.mjs).
+
+Se o `agy` foi lançado por uma sessão do Claude Code (um `agy -p` rodado por ela), o personagem entra na sala dessa
+sessão, não na da pasta.
+
+## Instalação (Windows)
+
+1. Copie `hook.mjs` para uma pasta fora do repositório, por exemplo `%USERPROFILE%\.habblaud\habblaud-agy\hook.mjs`.
+2. Acrescente este hook nomeado em `%USERPROFILE%\.gemini\config\hooks.json` (o arquivo global do `agy`; crie se não
+   existir). Para valer só num projeto, use `<projeto>\.agents\hooks.json`.
+
+```json
+{
+  "habblaud": {
+    "SessionStart": [{ "type": "command", "command": "node \"C:/Users/<você>/.habblaud/habblaud-agy/hook.mjs\"", "timeout": 5 }],
+    "PreInvocation": [{ "type": "command", "command": "node \"C:/Users/<você>/.habblaud/habblaud-agy/hook.mjs\"", "timeout": 5 }],
+    "PostToolUse": [
+      { "matcher": "*", "hooks": [{ "type": "command", "command": "node \"C:/Users/<você>/.habblaud/habblaud-agy/hook.mjs\"", "timeout": 5 }] }
+    ],
+    "Stop": [{ "type": "command", "command": "node \"C:/Users/<você>/.habblaud/habblaud-agy/hook.mjs\"", "timeout": 5 }]
+  }
+}
+```
+
+3. Abra uma sessão nova do `agy` (a que já estava aberta não lê o arquivo de novo).
+
+Para tirar, apague o bloco `"habblaud"` do `hooks.json` (ou ponha `"enabled": false` nele).
+
+## Limites
+
+- **Não use `PreToolUse`.** Nesse evento o `agy` lê a saída do hook como decisão de permissão: no `agy` 1.5.27 a
+  resposta `{}` foi lida como recusa e a ferramenta não rodou.
+- **O `agy` não avisa quando a sessão fecha.** O personagem sai depois de 30 minutos sem eventos
+  (`HABBLAUD_EXTERNAL_TTL`) e volta na próxima instrução.
+- **A conta do Google não aparece pelo e-mail.** O `agy` não manda a conta para os hooks; todas as sessões ficam na
+  conta "Gemini".
+- O hook roda a cada chamada ao modelo (`PreInvocation`) e a cada ferramenta (`PostToolUse`), e o `agy` espera ele
+  terminar: o POST ao Habblaud tem prazo de 1,5 s, e com o Habblaud fora do ar o hook sai na hora.

@@ -54,4 +54,10 @@ describe('parseExternalEvent', () => {
     expect(err({ tool: 'grok', session: 's', event: 'start', title: 5 })).toMatch(/texto/);
     expect(err({ tool: 'grok', session: 'x'.repeat(201), event: 'start' })).toMatch(/200/);
   });
+
+  it('leva launchedBy (a sessão do Claude Code que lançou a ferramenta)', () => {
+    expect(parseExternalEvent({ tool: 'gemini', session: 's', event: 'start', cwd: '/p', launchedBy: ' ab12cd34-aaaa ' }).launchedBy).toBe('ab12cd34-aaaa');
+    expect(parseExternalEvent({ tool: 'gemini', session: 's', event: 'start', cwd: '/p' })).not.toHaveProperty('launchedBy');
+    expect(err({ tool: 'gemini', session: 's', event: 'start', launchedBy: 'x'.repeat(201) })).toMatch(/200/);
+  });
 });

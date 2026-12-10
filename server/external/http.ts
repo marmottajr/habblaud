@@ -4,7 +4,7 @@
 // exigiu JSON. scripts/agent-event.mjs manda estes eventos pela linha de comando.
 //
 //   POST /api/external/events  {tool, toolLabel?, session, event, cwd?, title?, model?, text?, kind?, detail?,
-//                               toolName?, input?}: 200 {ok: true} | 400 {error} | 404 {error} (fonte desligada)
+//                               toolName?, input?, launchedBy?}: 200 {ok: true} | 400 {error} | 404 {error} (fonte desligada)
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isAbsolute } from 'node:path';
 import type { ActivityKind } from '../../shared/types';
@@ -71,6 +71,8 @@ export function parseExternalEvent(raw: unknown): ExternalEvent {
     out.toolName = toolName;
     if (r.input !== undefined) out.input = r.input;
   }
+  const launchedBy = optStr(r, 'launchedBy', 200);
+  if (launchedBy) out.launchedBy = launchedBy;
   return out;
 }
 

@@ -142,6 +142,29 @@ describe('ExternalSource', () => {
   });
 });
 
+describe('ExternalSource: sala de quem lançou (launchedBy)', () => {
+  const LAUNCHER_CWD = '/projetos/vitrine';
+  const RASCUNHO = '/tmp/rascunho/revisor';
+
+  function withLauncher() {
+    const w = setup();
+    w.office.addMain({ id: 'claude:L1', provider: 'claude', account: 'claude', sessionId: 'L1', cwd: LAUNCHER_CWD, role: 'Agente principal', startedAt: 1, status: 'working' });
+    return w;
+  }
+
+  it('com quem lançou no escritório, entra na sala dele (não na da pasta)', () => {
+    const w = withLauncher();
+    expect(w.ev({ event: 'start', cwd: RASCUNHO, launchedBy: 'L1' })).toEqual({ ok: true });
+    expect(w.office.roomPath(w.agent()!.roomId)).toBe(LAUNCHER_CWD);
+  });
+
+  it('sem quem lançou no escritório, vale a sala da pasta', () => {
+    const w = withLauncher();
+    w.ev({ event: 'start', cwd: RASCUNHO, launchedBy: 'outra-sessao' });
+    expect(w.office.roomPath(w.agent()!.roomId)).toBe(RASCUNHO);
+  });
+});
+
 describe('helpers', () => {
   it('toolDisplayName', () => {
     expect(toolDisplayName('grok')).toBe('Grok');

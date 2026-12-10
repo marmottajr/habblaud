@@ -49,6 +49,11 @@ export interface ExternalEvent {
   /** activity: nome de ferramenta no formato do Claude Code (Bash, Read, Edit...), descrita a partir de `input`. */
   toolName?: string;
   input?: unknown;
+  /**
+   * Id da sessão do Claude Code que lançou a ferramenta (o CLAUDE_CODE_SESSION_ID que ela herdou). Se essa sessão está
+   * no escritório, o personagem entra na sala dela, não na da pasta (`cwd`). Só vale na entrada do personagem.
+   */
+  launchedBy?: string;
 }
 
 export type ExternalApplyResult = { ok: true } | { ok: false; error: string };
@@ -222,6 +227,7 @@ export class ExternalSource implements AgentSource, ExternalLive {
         role: MAIN_ROLE,
         startedAt: s.startedAt,
         status: s.status,
+        launchedBy: ev.launchedBy,
       });
     }
     if (ev.title?.trim()) s.title = truncate(maskSecrets(ev.title), 120);
