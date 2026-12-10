@@ -1940,6 +1940,7 @@ export const ES: Readonly<Record<string, string>> = {
 
   // server/codex/http.ts
   "Eventos do Codex: falha ao aplicar um evento ({0}).": "Eventos de Codex: error al aplicar un evento ({0}).",
+  "Uso do Codex: falha ao aplicar a leitura ({0}).": "Uso de Codex: error al aplicar la lectura ({0}).",
 
   // server/config.ts
   "HABBLAUD_BIND não chegou ao container, então a porta pode estar exposta na rede": "HABBLAUD_BIND no llegó al contenedor, así que el puerto puede estar expuesto en la red",

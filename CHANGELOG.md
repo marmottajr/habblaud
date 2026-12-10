@@ -34,6 +34,11 @@ do meio (0.**3**.0).
   (`C:\projeto`, `c:\projeto` e `/mnt/c/projeto`); agora entra uma vez, com o caminho da sessão mais recente.
 - **Codex e Claude Code do Windows na mesma pasta ficam na mesma sala.** Com o Habblaud no WSL ou no Docker, a sessão
   do Codex abria uma sala à parte (`C:/projeto`) ao lado da sala das sessões do Claude Code (`c/projeto`).
+- **O cartão do Codex mostra o uso de agora.** Os números vinham só dos arquivos de sessão, que guardam o uso de quando
+  a sessão gravou (e um `codex exec --ephemeral` nem grava): o cartão podia mostrar 8% com a janela de 5 h já esgotada.
+  Agora, no começo e no fim de cada sessão e no fim de cada turno, o hook do Codex pergunta ao próprio Codex
+  (`codex app-server`, `account/rateLimits/read`, sem rodar modelo nenhum), em segundo plano, e manda para a rota nova
+  `POST /api/codex/usage`. Depois de atualizar, rode `npm run codex:install` de novo.
 
 ## [1.0.7] - 2026-12-07
 

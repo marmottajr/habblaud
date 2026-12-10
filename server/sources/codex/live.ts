@@ -1,5 +1,6 @@
 // Eventos dos hooks do Codex (a parte "ao vivo" da fonte do Codex): o script de hook manda o stdin do evento para
-// POST /api/codex/events e a rota repassa aqui. A fonte do Codex (sources/codex/source.ts) implementa.
+// POST /api/codex/events e a rota repassa aqui; o uso do plano que o hook leu no próprio Codex chega por
+// POST /api/codex/usage. A fonte do Codex (sources/codex/source.ts) implementa.
 
 export interface CodexLive {
   /**
@@ -10,4 +11,10 @@ export interface CodexLive {
    * Claude Code) que lançou este Codex: o principal entra na sala dela.
    */
   applyHookEvent(account: string | undefined, input: Record<string, unknown>, launchedBy?: string): boolean;
+  /**
+   * Uso do plano que o hook leu no app-server do Codex (account/rateLimits/read), no formato `rate_limits` dos
+   * rollouts: vale como uma leitura de agora. `account` como no applyHookEvent. Devolve false se não casou com nenhuma
+   * conta ou não trouxe janela nenhuma.
+   */
+  applyUsage?(account: string | undefined, rateLimits: Record<string, unknown>): boolean;
 }
