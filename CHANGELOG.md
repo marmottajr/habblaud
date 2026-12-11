@@ -10,6 +10,10 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Equipe fixa (Maria, Anna e Kleyton)** na sala Escritório IA: personagens só visuais, sem sessão e sem ações por enquanto.
+
 ### Alterado
 
 - A caixa de escritório vazio agora pode ser fechada pelo botão X; ela volta quando o escritório deixa de estar vazio e fica vazio novamente. Contribuição de @edu-lara (#279).

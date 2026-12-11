@@ -1,0 +1,12 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Abrir meu escritório",
+      "type": "shell",
+      "command": "npm install && npm run build && npm start",
+      "isBackground": true,
+      "problemMatcher": []
+    }
+  ]
+}

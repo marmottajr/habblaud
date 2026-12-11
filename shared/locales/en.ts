@@ -3959,4 +3959,6 @@ export const EN: Readonly<Record<string, string>> = {
   "Chave do hook do Codex com modo 0640: o usuário do container (uid {0}) é outro e a lê pelo grupo {1}.": "Codex hook key with mode 0640: the container user (uid {0}) is someone else and reads it through group {1}.",
   "  Codex {0} ({1}): {2}{3}": "  Codex {0} ({1}): {2}{3}",
 
+  "Escritório IA": "AI Office",
+  "Ação a definir": "Action to be defined",
 };

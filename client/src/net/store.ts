@@ -10,6 +10,7 @@ import { DEMO_COMMANDS, DEMO_FILES } from '../../../shared/demo/composer';
 import { rankFiles } from '../../../shared/messages';
 import { DemoSimulator } from '../../../shared/demo/simulator';
 import { tr } from '../../../shared/i18n';
+import { withTeam } from '../team';
 
 export type ConnectionState = 'connecting' | 'open' | 'closed' | 'mock';
 
@@ -47,6 +48,8 @@ export interface EventSourceLike {
 
 export interface StoreOptions {
   mock?: boolean;
+  /** Mostra a equipe fixa (team.ts) junto dos agentes ao vivo. */
+  team?: boolean;
   /** Parâmetros do modo mock (padrão: a query string da página). */
   search?: string;
   /** Fábrica do stream (padrão: `new EventSource(url)`). */
@@ -93,6 +96,8 @@ export class OfficeStore {
   feed: FeedItem[] = [];
   connection: ConnectionState = 'connecting';
   readonly mock: boolean;
+  private readonly team: boolean;
+  private readonly teamSince = Date.now();
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private listeners = new Map<keyof StoreEvents, Set<(value: any) => void>>();
@@ -117,6 +122,7 @@ export class OfficeStore {
 
   constructor(opts: StoreOptions = {}) {
     this.mock = !!opts.mock;
+    this.team = !!opts.team;
     this.search = opts.search ?? (typeof location !== 'undefined' ? location.search : '');
     this.openStream = opts.eventSource ?? ((url) => new EventSource(url));
   }
@@ -425,7 +431,8 @@ export class OfficeStore {
     this.emit('connection', state);
   }
 
-  private applySnapshot(snap: OfficeSnapshot): void {
+  private applySnapshot(raw: OfficeSnapshot): void {
+    const snap = this.team ? withTeam(raw, this.teamSince) : raw;
     const cur = this.replay ? this.live?.snap : this.snapshot;
     if (cur && snap.rev < cur.rev && snap.meta.startedAt === cur.meta.startedAt) return;
     if (this.replay) this.live = { snap, at: Date.now() };
