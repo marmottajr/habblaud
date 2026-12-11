@@ -10,6 +10,8 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+## [1.0.8] - 2026-12-11
+
 ### Adicionado
 
 - **Rua com trânsito e chegada de carro.** Passam 8 tipos de veículo (hatch, sedã, táxi, cupê, SUV, picape, van e ônibus),
@@ -19,11 +21,13 @@ do meio (0.**3**.0).
   abre para ele entrar. Subagentes e quem já estava no escritório ao abrir continuam como antes, e a linha do tempo
   reproduz as mesmas chegadas. Dá para desligar a chegada de carro em Ajustes → Escritório. Contribuição de
   @Rodrigolmti (#280).
-- Sons da rua: passagem de carro e porta do carro batendo, em nova categoria "Rua" (desligada por padrão).
+- **Sons da rua:** passagem de carro e porta do carro batendo, em nova categoria "Rua" (desligada por padrão).
+  Contribuição de @Rodrigolmti (#280).
 
 ### Alterado
 
-- A caixa de escritório vazio agora pode ser fechada pelo botão X; ela volta quando o escritório deixa de estar vazio e fica vazio novamente. Contribuição de @edu-lara (#279).
+- **A caixa de escritório vazio agora pode ser fechada** pelo botão X; ela volta quando o escritório deixa de estar
+  vazio e fica vazio novamente. Contribuição de @edu-lara (#279).
 
 ## [1.0.7] - 2026-12-07
 
@@ -1216,7 +1220,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.7...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.8...HEAD
+[1.0.8]: https://github.com/marmottajr/habblaud/compare/v1.0.7...v1.0.8
 [1.0.7]: https://github.com/marmottajr/habblaud/compare/v1.0.6...v1.0.7
 [1.0.6]: https://github.com/marmottajr/habblaud/compare/v1.0.5...v1.0.6
 [1.0.5]: https://github.com/marmottajr/habblaud/compare/v1.0.4...v1.0.5
