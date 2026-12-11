@@ -10,7 +10,7 @@ import { DEMO_COMMANDS, DEMO_FILES } from '../../../shared/demo/composer';
 import { rankFiles } from '../../../shared/messages';
 import { DemoSimulator } from '../../../shared/demo/simulator';
 import { tr } from '../../../shared/i18n';
-import { withTeam } from '../team';
+import { teamFeedItem, teamNotice, withTeam } from '../team';
 
 export type ConnectionState = 'connecting' | 'open' | 'closed' | 'mock';
 
@@ -460,8 +460,9 @@ export class OfficeStore {
     this.emit('update', { build: serverBuild, current });
   }
 
-  private applyFeed(items: FeedItem[]): void {
-    if (!items.length) return;
+  private applyFeed(raw: FeedItem[]): void {
+    if (!raw.length) return;
+    const items = this.team ? raw.map((f) => this.withTeamName(teamFeedItem(f))) : raw;
     const known = new Map(this.feed.map((f) => [f.id, f]));
     const fresh = items.filter((f) => !known.has(f.id));
     // Mesmo id com outro conteúdo (ex.: o "Concluiu" do Codex trocado pelo do rollout); igual (reconexão) não conta.
@@ -474,6 +475,12 @@ export class OfficeStore {
     if (!fresh.length) return;
     this.feed = [...this.feed, ...fresh].slice(-FEED_LIMIT);
     this.emit('feed', fresh);
+  }
+
+  /** O nome que o escritório mostra para o agente (na equipe, o do integrante e não o sorteado). */
+  private withTeamName(item: FeedItem): FeedItem {
+    const name = this.agentIndex.get(item.agentId)?.name;
+    return name ? { ...item, agentName: name } : item;
   }
 
   /** Lê o JSON de um evento SSE; mensagens corrompidas são ignoradas sem derrubar o stream. */
@@ -531,7 +538,7 @@ export class OfficeStore {
     es.addEventListener('notice', (ev) => {
       if (!current()) return;
       const n = this.parse<Notice>(ev, 'aviso');
-      if (n) this.emit('notice', n);
+      if (n) this.emit('notice', this.team ? teamNotice(n) : n);
     });
   }
 

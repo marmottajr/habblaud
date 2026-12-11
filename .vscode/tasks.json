@@ -2,10 +2,71 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Preparar escritório (uma vez)",
+      "type": "shell",
+      "command": "npm install && npm run build && npm run mod:install",
+      "problemMatcher": []
+    },
+    {
       "label": "Abrir meu escritório",
       "type": "shell",
-      "command": "npm install && npm run build && npm start",
+      "command": "npm start",
+      "problemMatcher": [],
       "isBackground": true,
+      "presentation": {
+        "panel": "dedicated"
+      }
+    },
+    {
+      "label": "Chamar Maria",
+      "type": "shell",
+      "command": "claude",
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}/agentes/maria"
+      },
+      "isBackground": true,
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always"
+      }
+    },
+    {
+      "label": "Chamar Anna",
+      "type": "shell",
+      "command": "claude",
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}/agentes/anna"
+      },
+      "isBackground": true,
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always"
+      }
+    },
+    {
+      "label": "Chamar Kleyton",
+      "type": "shell",
+      "command": "claude",
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}/agentes/kleyton"
+      },
+      "isBackground": true,
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always"
+      }
+    },
+    {
+      "label": "Chamar toda a equipe",
+      "dependsOn": [
+        "Chamar Maria",
+        "Chamar Anna",
+        "Chamar Kleyton"
+      ],
+      "dependsOrder": "parallel",
       "problemMatcher": []
     }
   ]
