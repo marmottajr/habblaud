@@ -26,7 +26,7 @@ export function coreAreas(): AreaLayout[] {
   const layout = getCoreLayout();
   let areas = coreCache.get(layout);
   if (!areas) {
-    areas = layout === 'full' ? [layoutReception(), layoutRestroom(), layoutCafe(), layoutLounge()] : [layoutReception(), layoutBreakRoom()];
+    areas = layout === 'compact' ? [layoutReception(), layoutBreakRoom()] : [layoutReception(), layoutRestroom(), layoutCafe(), layoutLounge()];
     coreCache.set(layout, areas);
   }
   return areas;

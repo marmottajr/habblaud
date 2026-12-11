@@ -176,7 +176,7 @@ export class SettingsPopover implements UiComponent {
       },
     );
     this.coreLayout.row.append(
-      h('span', { class: 'ui-set__hint ui-set__hint--multiline' }, ...richHint(tr('{0}: mantém todas as áreas comuns. {1}: recepção e lounge com copa. {2}: sala de projetos com três cubículos.\nAo mudar o layout, a página será recarregada.'), [tr('Completo'), tr('Compacto'), tr('Individual')])),
+      h('span', { class: 'ui-set__hint ui-set__hint--multiline' }, ...richHint(tr('{0}: mantém todas as áreas comuns. {1}: recepção e lounge com copa. {2}: mantém todas as áreas comuns e divide a sala de projetos em três cubículos.\nAo mudar o layout, a página será recarregada.'), [tr('Completo'), tr('Compacto'), tr('Individual')])),
     );
     this.soundGroup = new SoundSettingsGroup(ctx, sound);
     // Notificações com o Habblaud fechado (Web Push): a seção se esconde sozinha sem PushManager ou sem /api/push.

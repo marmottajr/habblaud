@@ -5,7 +5,7 @@ import { assembleBuilding, coreAreas } from './building';
 import { columnsFor, slotAt, slotColumn, slotRect, slotSide } from './geometry';
 import { layoutProjectRoom, roomVariant } from './room';
 import { layoutExterior, slotShell } from './exterior';
-import { LOUNGE_ID, RECEPTION_ID } from './core';
+import { CAFE_ID, LOUNGE_ID, RECEPTION_ID, RESTROOM_ID } from './core';
 import type { AreaLayout } from './types';
 
 const theme: RoomTheme = {
@@ -296,6 +296,10 @@ describe('núcleo individual', () => {
     b = assembleBuilding(columnsFor([0, 1]), rooms);
   });
   afterAll(() => setCoreLayout('full'));
+
+  it('mantém as quatro áreas comuns no núcleo', () => {
+    expect(b.core.map((area) => area.id)).toEqual([RECEPTION_ID, RESTROOM_ID, CAFE_ID, LOUNGE_ID]);
+  });
 
   it('tem três mesas por sala e divisórias com entradas para o corredor central', () => {
     for (const room of rooms) {
