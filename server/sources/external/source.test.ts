@@ -142,6 +142,51 @@ describe('ExternalSource', () => {
   });
 });
 
+describe('ExternalSource: sala de quem lançou (launchedBy)', () => {
+  const LAUNCHER_CWD = '/projetos/vitrine';
+  const RASCUNHO = '/tmp/rascunho/revisor';
+
+  function withLauncher() {
+    const w = setup();
+    w.office.addMain({ id: 'claude:L1', provider: 'claude', account: 'claude', sessionId: 'L1', cwd: LAUNCHER_CWD, role: 'Agente principal', startedAt: 1, status: 'working' });
+    return w;
+  }
+
+  it('com quem lançou no escritório, entra na sala dele (não na da pasta)', () => {
+    const w = withLauncher();
+    expect(w.ev({ event: 'start', cwd: RASCUNHO, launchedBy: 'L1' })).toEqual({ ok: true });
+    expect(w.office.roomPath(w.agent()!.roomId)).toBe(LAUNCHER_CWD);
+  });
+
+  it('sem quem lançou no escritório, vale a sala da pasta', () => {
+    const w = withLauncher();
+    w.ev({ event: 'start', cwd: RASCUNHO, launchedBy: 'outra-sessao' });
+    expect(w.office.roomPath(w.agent()!.roomId)).toBe(RASCUNHO);
+  });
+});
+
+describe('ExternalSource: uso do plano (applyUsage)', () => {
+  const windows = [
+    { windowMinutes: 300, usedPercent: 34, resetsAt: 1_800_000_000_000 + 3_600_000 },
+    { windowMinutes: 10080, usedPercent: 10 },
+  ];
+
+  it('registra a conta da ferramenta (mesmo sem sessão) e guarda as janelas como uso "external"', () => {
+    const w = setup();
+    expect(w.source.applyUsage({ tool: 'gemini', toolLabel: 'Gemini', windows, fetchedAt: 1_800_000_000_000 - 60_000 })).toEqual({ ok: true });
+    expect(w.accounts.entriesOf('external').map((e) => [e.id, e.detected.name])).toEqual([['gemini', 'Gemini']]);
+    expect(w.accounts.usageView('gemini').usage).toEqual({ source: 'external', windows, fetchedAt: 1_800_000_000_000 - 60_000 });
+  });
+
+  it('sem fetchedAt, vale a hora em que chegou; a conta é a mesma das sessões da ferramenta', () => {
+    const w = setup();
+    w.ev({ event: 'start', tool: 'gemini', toolLabel: 'Gemini' });
+    w.source.applyUsage({ tool: 'gemini', windows });
+    expect(w.accounts.entriesOf('external').map((e) => e.id)).toEqual(['gemini']);
+    expect(w.accounts.usageView('gemini').usage?.fetchedAt).toBe(1_800_000_000_000);
+  });
+});
+
 describe('helpers', () => {
   it('toolDisplayName', () => {
     expect(toolDisplayName('grok')).toBe('Grok');

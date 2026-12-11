@@ -250,6 +250,17 @@ The `codex` in the terminal, which runs its sessions on a background server (the
 approved from the office **without the hooks**, through the parallel channel, with Habblaud in Node mode (see
 [Codex](#codex)).
 
+### 7. Gemini (Antigravity CLI) in the office (optional)
+
+If you use Google's **Antigravity CLI** (`agy`), its sessions join the office as characters of the **Gemini** account,
+in the room of the project folder, with the instruction, the tools they use (never the results) and the end of each
+turn. The Gemini card also shows the plan's 5-hour and weekly windows, read from `agy usage`. Copy
+`mod/habblaud-agy/hook.mjs` to a folder outside the repository and register it in the global `agy` hooks file
+(`~/.gemini/config/hooks.json`; on Windows, `%USERPROFILE%\.gemini\config\hooks.json`); the steps and the file to
+paste are in [`mod/habblaud-agy/README.md`](mod/habblaud-agy/README.md) (in Portuguese). Then open a new `agy`
+session. See
+[Other tools (external agents)](#other-tools-external-agents).
+
 ### Open on your phone (optional)
 
 By default Habblaud only accepts connections from the computer it runs on. To open it on your phone (on the same Wi-Fi), with Docker:
@@ -712,10 +723,18 @@ Codex account chip is hollow and carries the **CODEX** tag.
   the session's queue and Codex picks it up when it finishes what it's doing (up to about 10 seconds later). In Node mode
   Habblaud runs the command itself; **in Docker**, keep `npm run codex:bridge` running on the Mac (the container can't
   see your Codex).
-- **Plan usage:** comes from Codex's own files and only refreshes while some session is running (with no open session,
-  Habblaud rereads them every minute, to catch a short session that has already closed); the card shows only the meters
-  the plan has (on a weekly-only plan, just the week), how old the numbers are and "no quota" when the workspace has run
-  out of credits.
+- **Plan usage:** with the hooks, at the start and end of each session and at the end of each turn, the hook asks Codex
+  itself in the background (`codex app-server`, `account/rateLimits/read`, which runs no model) and sends the numbers to
+  `POST /api/codex/usage`: the card shows the usage of right now, including runs that write no file
+  (`codex exec --ephemeral`). The hook uses `HABBLAUD_CODEX_BIN`; on Windows, the `codex.exe` of the newest VS Code
+  extension; otherwise `codex` from PATH. Without the hooks, the usage comes from Codex's own files and only refreshes
+  while some session is running (with no open session, Habblaud rereads them every minute, to catch a short session that
+  has already closed). The card shows only the meters the plan has (on a weekly-only plan, just the week), how old the
+  numbers are and "no quota" when the workspace has run out of credits.
+- **Launched by a Claude Code session:** a `codex exec` that a Claude Code session runs (a reviewer in an isolated copy
+  of the project, for example) joins that session's room instead of a room named after the temporary folder. The process
+  inherits `CLAUDE_CODE_SESSION_ID` and the hook sends it along; if that session isn't in the office, the folder's room
+  is used, as before.
 - **When the session comes in:** with the first message (that's when Codex records the project folder); a CLI that's open
   and still has no conversation doesn't show up.
 - **While it's open:** Habblaud checks that Codex still holds the session's lock (without ever locking it). On Windows
@@ -794,7 +813,12 @@ node scripts/agent-event.mjs end      --tool script
 - **Session:** without `--session`, one per tool and folder. A session with no events for `HABBLAUD_EXTERNAL_TTL`
   minutes (default 30) leaves on its own.
 - **POST body** (JSON): `{tool, toolLabel?, session, event, cwd?, title?, model?, text?, kind?, detail?, toolName?,
-  input?}`; `tool` is a short lowercase name (`script`) that becomes the account id.
+  input?, launchedBy?}`; `tool` is a short lowercase name (`script`) that becomes the account id. `launchedBy` is the
+  Claude Code session that launched the tool (the `CLAUDE_CODE_SESSION_ID` it inherits): the character joins that
+  session's room.
+- **Plan usage:** `POST /api/external/usage` with `{tool, toolLabel?, windows: [{windowMinutes, usedPercent,
+  resetsAt?}], fetchedAt?}` (up to 8 windows; `resetsAt` and `fetchedAt` in epoch ms) fills the tool's account card,
+  even with no session open. The Antigravity CLI hook (`mod/habblaud-agy`) is a ready example of both routes.
 - **Limits:** only accepted from this computer (like Codex events); there's no terminal, history, tokens, replying or
   messaging (Habblaud has no way to talk to the tool); and external agents **never go up to Habblaud World**.
   `HABBLAUD_EXTERNAL=0` turns it off.
@@ -849,7 +873,8 @@ Want to see the office full without having any sessions open?
 ## Accounts and usage (5-hour and weekly)
 
 > **Codex** accounts come in on their own (each `~/.codex*` folder or `CODEX_HOME` is an account; the letter comes from an
-> `alias x='CODEX_HOME=… codex'`, if there is one) and their usage comes from Codex's files; see [Codex](#codex). The rest
+> `alias x='CODEX_HOME=… codex'`, if there is one) and their usage comes from Codex itself (with the hooks) or from its
+> files; see [Codex](#codex). The **Gemini** card is filled by the Antigravity CLI hook. The rest
 > of this section is about Claude Code.
 
 If you use more than one Claude Code account (for example, a `c` shortcut with `~/.claude` and a `d` with
@@ -1253,7 +1278,9 @@ on the host by `docker:up` and passed to the container.
   daemon or loads a conversation, and the channel writes nothing to the Codex folder. Apart from `codex:install`, the
   only write there is Codex's own: the `codex queue` that delivers a message keeps the queue in its own state (only when
   you send one). Messages to Codex carry the same warning as those to Claude Code: any program on this machine that
-  talks to Habblaud can leave a message in a session's queue.
+  talks to Habblaud can leave a message in a session's queue. For the plan usage, the hook runs `codex app-server` with
+  the session's folder and asks `account/rateLimits/read`: Codex itself asks OpenAI, with its own login, and the hook
+  sends Habblaud only the windows, the percentages, the plan and whether the limit was reached (no account id or token).
 - **What shows up on screen:** activity summaries (tool, file, command or query), session titles,
   tasks and stats (and, in the terminal, the conversation). Don't expose the port on networks you don't
   trust.

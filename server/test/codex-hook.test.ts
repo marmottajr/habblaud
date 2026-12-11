@@ -4,11 +4,13 @@
 // terminal, tempo esgotado, Habblaud fora do ar). A chave local do hook (~/.habblaud/codex-hook.key, server/codex/key.ts):
 // cada chamada leva nonce e prova, e só vale um 201 ou uma decisão com a prova do servidor; servidores falsos ("porta
 // ocupada", prova errada) nunca decidem, e sem chave o hook sai sem decidir. Também as rotas de permissão com a guarda
-// do hook do Codex (no Docker, de fora do loopback, só com prova). HOME e CODEX_HOME sempre em pastas temporárias;
-// stdin e chaves sintéticos.
+// do hook do Codex (no Docker, de fora do loopback, só com prova). E o uso do plano: no SessionStart, Stop e SessionEnd o hook
+// lança em segundo plano a leitura no app-server do Codex (account/rateLimits/read) e manda o resultado para
+// POST /api/codex/usage; nos testes o Codex é um app-server falso (HABBLAUD_CODEX_BIN). HOME e CODEX_HOME sempre em
+// pastas temporárias; stdin e chaves sintéticos.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -39,19 +41,117 @@ interface HookModule {
   provesServer(key: Buffer, nonce: string, header: unknown): boolean;
   codexHomeOf(env: NodeJS.ProcessEnv, input: unknown): string;
   accountOf(codexHome: string): string;
-  eventBody(input: Record<string, unknown>, account: string, codexHome: string): Record<string, unknown>;
+  eventBody(input: Record<string, unknown>, account: string, codexHome: string, launchedBy?: string): Record<string, unknown>;
+  launcherOf(env: NodeJS.ProcessEnv): string | undefined;
   permissionBody(input: Record<string, unknown>, account: string, codexHome: string, timeoutMs: number): Record<string, unknown>;
   decisionOutput(result: unknown): unknown;
   run(env: NodeJS.ProcessEnv, stdinText: string): Promise<unknown>;
+  rateLimitsOf(result: unknown): unknown;
+  codexBin(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string;
+  readRateLimits(bin: string, codexHome: string, env: NodeJS.ProcessEnv, timeoutMs?: number): Promise<unknown>;
 }
 const hook = (await import(pathToFileURL(HOOK).href)) as HookModule;
 
-/** Fonte do Codex falsa: guarda os eventos recebidos. */
+/** Fonte do Codex falsa: guarda os eventos e o uso recebidos. */
 class FakeLive {
-  calls: Array<{ account: string | undefined; input: Record<string, unknown> }> = [];
-  applyHookEvent(account: string | undefined, input: Record<string, unknown>): boolean {
-    this.calls.push({ account, input });
+  calls: Array<{ account: string | undefined; input: Record<string, unknown>; launchedBy?: string }> = [];
+  usage: Array<{ account: string | undefined; rateLimits: Record<string, unknown> }> = [];
+  applyHookEvent(account: string | undefined, input: Record<string, unknown>, launchedBy?: string): boolean {
+    this.calls.push(launchedBy === undefined ? { account, input } : { account, input, launchedBy });
     return true;
+  }
+  applyUsage(account: string | undefined, rateLimits: Record<string, unknown>): boolean {
+    this.usage.push({ account, rateLimits });
+    return true;
+  }
+}
+
+/** Uma janela do app-server do Codex (camelCase, resetsAt em segundos). */
+const appWindow = (usedPercent: number, windowDurationMins: number, resetsAt: number) => ({ usedPercent, windowDurationMins, resetsAt });
+/** Snapshot da cota "codex" como o app-server devolve. */
+const APP_SNAPSHOT = {
+  limitId: 'codex',
+  limitName: null,
+  primary: appWindow(100, 300, 1_900_000_000),
+  secondary: appWindow(16, 10080, 1_900_500_000),
+  credits: { hasCredits: false, unlimited: false, balance: '0' },
+  planType: 'plus',
+  rateLimitReachedType: 'rate_limit_reached',
+};
+/** Resposta do account/rateLimits/read (só o que o hook lê, mais um campo que ele ignora). */
+const APP_RESULT = { rateLimits: APP_SNAPSHOT, rateLimitsByLimitId: { codex: APP_SNAPSHOT }, accountId: 'conta-sintetica' };
+/** O mesmo uso no formato dos rollouts (rate_limits), que é o que o hook manda para /api/codex/usage. */
+const RL_SENT = {
+  limit_id: 'codex',
+  primary: { used_percent: 100, window_minutes: 300, resets_at: 1_900_000_000 },
+  secondary: { used_percent: 16, window_minutes: 10080, resets_at: 1_900_500_000 },
+  plan_type: 'plus',
+  rate_limit_reached_type: 'rate_limit_reached',
+};
+
+/**
+ * App-server do Codex falso (script Node com shebang, em <tmp>/bin/codex): anota em codex-calls.log o argv, o CODEX_HOME
+ * e cada método recebido; manda uma notificação antes de responder; responde initialize e account/rateLimits/read com
+ * APP_RESULT. FAKE_CODEX_MODE: 'error' (o read volta erro), 'silent' (nunca responde). FAKE_CODEX_DELAY_MS atrasa a
+ * resposta do read.
+ */
+function fakeCodex(): string {
+  const dir = join(tmp.dir, 'bin');
+  mkdirSync(dir, { recursive: true });
+  const bin = join(dir, 'codex');
+  writeFileSync(
+    bin,
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const log = (o) => fs.appendFileSync(path.join(__dirname, 'codex-calls.log'), JSON.stringify(o) + '\\n');
+log({ argv: process.argv.slice(2), codexHome: process.env.CODEX_HOME });
+if (process.argv[2] !== 'app-server') process.exit(2);
+const mode = process.env.FAKE_CODEX_MODE || 'ok';
+const delay = Number(process.env.FAKE_CODEX_DELAY_MS || 0);
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (c) => {
+  buf += c;
+  let i;
+  while ((i = buf.indexOf('\\n')) >= 0) {
+    const msg = JSON.parse(buf.slice(0, i));
+    buf = buf.slice(i + 1);
+    log({ method: msg.method });
+    if (mode === 'silent') continue;
+    if (msg.method === 'initialize') out({ id: msg.id, result: { userAgent: 'codex-falso' } });
+    else if (msg.method === 'account/rateLimits/read') {
+      const reply = () => {
+        out({ method: 'account/updated', params: {} });
+        out(mode === 'error' ? { id: msg.id, error: { code: -32600, message: 'sem login' } } : { id: msg.id, result: ${JSON.stringify(APP_RESULT)} });
+      };
+      if (delay) setTimeout(reply, delay);
+      else reply();
+    }
+  }
+});
+`,
+  );
+  chmodSync(bin, 0o755);
+  return bin;
+}
+
+/** O que o app-server falso anotou (vazio se nunca rodou). */
+function codexCalls(bin: string): unknown[] {
+  const file = join(bin, '..', 'codex-calls.log');
+  if (!existsSync(file)) return [];
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as unknown);
+}
+
+async function waitFor(cond: () => boolean, ms = 10_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error('tempo esgotado esperando a condição');
+    await new Promise((ok) => setTimeout(ok, 25));
   }
 }
 
@@ -102,10 +202,12 @@ function serve(opts: Parameters<typeof servePermissions>[0] = {}): Promise<Permi
   return servePermissions({ codex: true, codexLive: live, codexHookKey: KEY, ...opts });
 }
 
-function runHook(stdin: string, env: NodeJS.ProcessEnv = {}): Promise<HookRun> {
+function runHook(stdin: string, env: NodeJS.ProcessEnv = {}, args: string[] = []): Promise<HookRun> {
   return new Promise((ok, fail) => {
     const t0 = Date.now();
-    const child = spawn(process.execPath, [HOOK], { env: { PATH: process.env.PATH, HOME: home, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    // Sem Codex de verdade: o padrão é um binário que não existe (os testes do uso apontam o app-server falso).
+    const noCodex = { HABBLAUD_CODEX_BIN: join(tmp.dir, 'sem-codex') };
+    const child = spawn(process.execPath, [HOOK, ...args], { env: { PATH: process.env.PATH, HOME: home, ...noCodex, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8').on('data', (c: string) => (stdout += c));
@@ -278,6 +380,15 @@ describe('hook.mjs do Codex (processo)', () => {
     expect(r.ms).toBeLessThan(3_000);
     expect(live.calls).toEqual([{ account: '.codex-trabalho', input }]);
     expect(srv.registry!.size).toBe(0);
+  });
+
+  it('Codex lançado por uma sessão do Claude Code (CLAUDE_CODE_SESSION_ID herdado): o evento leva launchedBy', async () => {
+    srv = await serve();
+    writeConfig({ port: srv.port });
+    const input = codexEvent('SessionStart', { source: 'exec' });
+    const id = 'ab12cd34-0000-4000-8000-000000000001';
+    await runHook(JSON.stringify(input), { CODEX_HOME: codexHome, CLAUDE_CODE_SESSION_ID: id });
+    expect(live.calls).toEqual([{ account: '.codex-trabalho', input, launchedBy: id }]);
   });
 
   it('a conta sai do transcript_path quando o CODEX_HOME não chega (o ambiente do hook é o do daemon); senão ~/.codex', async () => {
@@ -509,6 +620,95 @@ describe('rotas de permissão: guarda do hook do Codex', () => {
   });
 });
 
+describe('hook.mjs do Codex: uso do plano lido no próprio Codex', () => {
+  it('SessionStart, Stop e SessionEnd (o `codex exec` não manda Stop): em segundo plano, pergunta ao app-server (com o CODEX_HOME da sessão) e manda para /api/codex/usage; o hook não espera', async () => {
+    srv = await serve();
+    writeConfig({ port: srv.port });
+    const bin = fakeCodex();
+    const events = ['SessionStart', 'Stop', 'SessionEnd'];
+    for (const name of events) {
+      const r = await runHook(JSON.stringify(codexEvent(name)), { CODEX_HOME: codexHome, HABBLAUD_CODEX_BIN: bin, FAKE_CODEX_DELAY_MS: '4000' });
+      expect(r).toMatchObject({ code: 0, stdout: '' });
+      // O app-server falso só responde depois de 4 s: o hook já tinha saído.
+      expect(r.ms).toBeLessThan(3_500);
+    }
+    expect(live.calls.map((c) => c.input.hook_event_name)).toEqual(events);
+    await waitFor(() => live.usage.length === events.length, 15_000);
+    expect(live.usage).toEqual(events.map(() => ({ account: '.codex-trabalho', rateLimits: RL_SENT })));
+    expect(codexCalls(bin).filter((c) => 'argv' in (c as object))).toEqual(events.map(() => ({ argv: ['app-server'], codexHome })));
+  }, 30_000);
+
+  it('os outros eventos não leem o uso; com o Habblaud fora do ar, nem o app-server abre', async () => {
+    srv = await serve();
+    writeConfig({ port: srv.port });
+    const bin = fakeCodex();
+    for (const name of ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'SubagentStart', 'SubagentStop']) {
+      await runHook(JSON.stringify(codexEvent(name, { tool_name: 'Bash', tool_input: { command: 'ls' } })), { CODEX_HOME: codexHome, HABBLAUD_CODEX_BIN: bin });
+    }
+    expect(live.calls).toHaveLength(5);
+    writeConfig({ port: await deadPort() });
+    await runHook(JSON.stringify(codexEvent('Stop')), { CODEX_HOME: codexHome, HABBLAUD_CODEX_BIN: bin });
+    await new Promise((ok) => setTimeout(ok, 1_500));
+    expect(codexCalls(bin)).toEqual([]);
+    expect(live.usage).toEqual([]);
+  });
+
+  it('--usage <CODEX_HOME>: lê e manda; app-server com erro ou sem binário: não manda nada e sai com 0', async () => {
+    srv = await serve();
+    writeConfig({ port: srv.port });
+    const bin = fakeCodex();
+    let r = await runHook('', { HABBLAUD_CODEX_BIN: bin }, ['--usage', codexHome]);
+    expect(r).toMatchObject({ code: 0, stdout: '' });
+    expect(live.usage).toEqual([{ account: '.codex-trabalho', rateLimits: RL_SENT }]);
+    for (const env of [{ HABBLAUD_CODEX_BIN: bin, FAKE_CODEX_MODE: 'error' }, { HABBLAUD_CODEX_BIN: join(tmp.dir, 'sem-codex') }]) {
+      r = await runHook('', env, ['--usage', codexHome]);
+      expect(r).toMatchObject({ code: 0, stdout: '' });
+    }
+    expect(live.usage).toHaveLength(1);
+  });
+
+  it('readRateLimits: initialize, initialized e account/rateLimits/read, com o CODEX_HOME dado; erro, mudo (prazo) ou sem binário: undefined', async () => {
+    const bin = fakeCodex();
+    const env = { PATH: process.env.PATH, HOME: home };
+    expect(await hook.readRateLimits(bin, codexHome, env)).toEqual(APP_RESULT);
+    expect(codexCalls(bin)).toEqual([{ argv: ['app-server'], codexHome }, { method: 'initialize' }, { method: 'initialized' }, { method: 'account/rateLimits/read' }]);
+    const t0 = Date.now();
+    expect(await hook.readRateLimits(bin, codexHome, { ...env, FAKE_CODEX_MODE: 'silent' }, 300)).toBeUndefined();
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    expect(await hook.readRateLimits(bin, codexHome, { ...env, FAKE_CODEX_MODE: 'error' })).toBeUndefined();
+    expect(await hook.readRateLimits(join(tmp.dir, 'sem-codex'), codexHome, env)).toBeUndefined();
+  });
+
+  it('rateLimitsOf: a resposta do app-server vira o rate_limits dos rollouts (a cota "codex"); sem snapshot: undefined', () => {
+    expect(hook.rateLimitsOf(APP_RESULT)).toEqual(RL_SENT);
+    // Só o snapshot principal; primary nulo segue nulo (sem cota), e o que faltar na janela fica de fora.
+    expect(hook.rateLimitsOf({ rateLimits: { limitId: 'codex', primary: null, secondary: { usedPercent: 5 }, rateLimitReachedType: 'workspace_owner_credits_depleted' } })).toEqual({
+      limit_id: 'codex',
+      primary: null,
+      secondary: { used_percent: 5 },
+      rate_limit_reached_type: 'workspace_owner_credits_depleted',
+    });
+    // O mapa por cota vence o snapshot principal (que pode ser de outra cota).
+    const other = { ...APP_SNAPSHOT, limitId: 'codex_bengalfox', primary: appWindow(3, 300, 1) };
+    expect(hook.rateLimitsOf({ rateLimits: other, rateLimitsByLimitId: { codex: APP_SNAPSHOT, codex_bengalfox: other } })).toEqual(RL_SENT);
+    for (const bad of [undefined, null, 'x', {}, { rateLimits: 'x' }, { rateLimits: [] }]) expect(hook.rateLimitsOf(bad), JSON.stringify(bad)).toBeUndefined();
+  });
+
+  it('codexBin: HABBLAUD_CODEX_BIN; no Windows, o codex.exe da extensão do VS Code de versão mais nova; senão "codex"', () => {
+    expect(hook.codexBin({ HABBLAUD_CODEX_BIN: ' /opt/codex ' }, 'linux')).toBe('/opt/codex');
+    expect(hook.codexBin({ HOME: home }, 'linux')).toBe('codex');
+    const ext = join(home, '.vscode', 'extensions');
+    for (const v of ['openai.chatgpt-26.9.0-win32-x64', 'openai.chatgpt-26.51204.51411-win32-x64', 'openai.chatgpt-26.10.0-win32-x64', 'outra.ext-99.0.0']) {
+      mkdirSync(join(ext, v, 'bin', 'windows-x86_64'), { recursive: true });
+      writeFileSync(join(ext, v, 'bin', 'windows-x86_64', 'codex.exe'), '');
+    }
+    // Uma versão sem o binário não conta.
+    mkdirSync(join(ext, 'openai.chatgpt-27.0.0-win32-x64'), { recursive: true });
+    expect(hook.codexBin({ USERPROFILE: home }, 'win32')).toBe(join(ext, 'openai.chatgpt-26.51204.51411-win32-x64', 'bin', 'windows-x86_64', 'codex.exe'));
+    expect(hook.codexBin({ USERPROFILE: join(tmp.dir, 'vazio') }, 'win32')).toBe('codex');
+  });
+});
+
 describe('hook.mjs do Codex (funções)', () => {
   it('readConfig: arquivo, reserva HABBLAUD_PORT, padrões e limites da espera', () => {
     expect(hook.readConfig({ HOME: home })).toEqual({ port: 4747, waitMs: 25_000 });
@@ -553,6 +753,14 @@ describe('hook.mjs do Codex (funções)', () => {
     expect(body).toMatchObject({ provider: 'codex', account: '.codex', codexHome: '/u/.codex', session_id: CODEX_THREAD, tool_name: 'Bash', timeout_ms: 25_000 });
     expect((body.tool_input as { command: string }).command.length).toBe(8_000);
     expect(JSON.stringify(hook.eventBody(codexEvent('Stop'), '.codex', '/u/.codex'))).toContain('"hook_event_name":"Stop"');
+  });
+
+  it('launcherOf e eventBody: a sessão do Claude Code que lançou o Codex, só com um id válido', () => {
+    expect(hook.launcherOf({ CLAUDE_CODE_SESSION_ID: ' abc-123 ' })).toBe('abc-123');
+    expect(hook.launcherOf({})).toBeUndefined();
+    expect(hook.launcherOf({ CLAUDE_CODE_SESSION_ID: 'com espaço' })).toBeUndefined();
+    expect(hook.eventBody(codexEvent('Stop'), '.codex', '/u/.codex', 'abc-123')).toMatchObject({ launchedBy: 'abc-123' });
+    expect('launchedBy' in hook.eventBody(codexEvent('Stop'), '.codex', '/u/.codex')).toBe(false);
   });
 
   it('decisionOutput: só allow e deny (+message); nunca updatedInput, updatedPermissions nem interrupt', () => {

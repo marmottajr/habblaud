@@ -46,6 +46,8 @@ function setup(
     onTurn?: (account: string, threadId: string, open: boolean) => void;
     /** Janela da leitura síncrona ao abrir um rollout (padrão: 1 MB e o SCAN_MAX_BYTES). */
     scan?: { tailBytes: number; maxBytes: number };
+    /** Plataforma desta máquina (padrão: a do processo). */
+    platform?: NodeJS.Platform;
   } = {},
 ) {
   const locks = fakeLockProber(opts.locks === 'exists' ? 'exists' : 'win32');
@@ -81,6 +83,7 @@ function setup(
     onTurn: opts.onTurn,
     tailBytes: opts.scan?.tailBytes,
     scanMaxBytes: opts.scan?.maxBytes,
+    platform: opts.platform,
   });
   // Para antes de apagar as pastas (nenhum ciclo agendado roda depois).
   cleanups.unshift(() => source.stop());
@@ -108,11 +111,78 @@ function setup(
     agent(id = KEY): AgentInfo | undefined {
       return office.commit().snapshot.agents.find((a) => a.id === id);
     },
-    hook(input: Record<string, unknown>, account?: string): boolean {
-      return source.applyHookEvent(account, input);
+    hook(input: Record<string, unknown>, account?: string, launchedBy?: string): boolean {
+      return source.applyHookEvent(account, input, launchedBy);
     },
   };
 }
+
+describe('fonte do Codex: pasta do Windows', () => {
+  const open = (platform: NodeJS.Platform) => {
+    const ctx = setup({ platform });
+    const t0 = ctx.now();
+    ctx.home.rollout(T, [
+      R.meta(T, { at: t0 - 50_000, cwd: 'c:\\projetos\\loja' }),
+      R.taskStarted('turn1', t0 - 48_000),
+      R.user(T, 'turn1', 'u1', 'Rode os testes da loja', t0 - 47_000),
+    ]);
+    ctx.home.lock(T, t0 - 60_000);
+    ctx.source.boot();
+    return ctx;
+  };
+
+  it('vista do WSL ou do Docker, vira o caminho montado: a mesma sala das sessões do Claude Code do Windows', () => {
+    expect(open('linux').agent()).toMatchObject({ kind: 'main', roomId: '/mnt/c/projetos/loja' });
+  });
+
+  it('no Windows, fica como veio (com a letra da unidade em maiúscula)', () => {
+    expect(open('win32').agent()).toMatchObject({ kind: 'main', roomId: 'C:\\projetos\\loja' });
+  });
+});
+
+describe('fonte do Codex: sala de quem lançou (launchedBy do hook)', () => {
+  const CLAUDE = 'sessao-do-claude';
+  const launcher = (ctx: ReturnType<typeof setup>) =>
+    ctx.office.addMain({ id: '.claude:1', account: '.claude', sessionId: CLAUDE, cwd: '/projetos/loja', role: 'x', startedAt: ctx.now(), status: 'working' });
+  const start = { hook_event_name: 'SessionStart', session_id: T, cwd: '/tmp/copia/h1', transcript_path: null, source: 'exec' };
+
+  it('lançado por uma sessão que está no escritório: entra na sala dela, não na da cópia', () => {
+    const ctx = setup();
+    ctx.source.boot();
+    launcher(ctx);
+    ctx.home.lock(T, ctx.now() - 60_000);
+    ctx.poll();
+    expect(ctx.hook(start, undefined, CLAUDE)).toBe(true);
+    expect(ctx.agent()).toMatchObject({ roomId: '/projetos/loja', provider: 'codex' });
+    expect(ctx.office.commit().snapshot.rooms.map((r) => r.id)).toEqual(['/projetos/loja']);
+  });
+
+  it('quem lançou não está no escritório: fica na sala da própria pasta', () => {
+    const ctx = setup();
+    ctx.source.boot();
+    ctx.home.lock(T, ctx.now() - 60_000);
+    ctx.poll();
+    ctx.hook(start, undefined, 'outra-sessao');
+    expect(ctx.agent()).toMatchObject({ roomId: '/tmp/copia/h1' });
+  });
+
+  it('já no escritório pelo rollout: o primeiro hook com quem lançou o leva para a sala dela', () => {
+    const ctx = setup();
+    const t0 = ctx.now();
+    ctx.home.rollout(T, [
+      R.meta(T, { at: t0 - 50_000, cwd: '/tmp/copia/h1' }),
+      R.taskStarted('turn1', t0 - 48_000),
+      R.user(T, 'turn1', 'u1', 'Revise a especificação', t0 - 47_000),
+    ]);
+    ctx.home.lock(T, t0 - 60_000);
+    ctx.source.boot();
+    launcher(ctx);
+    expect(ctx.agent()).toMatchObject({ roomId: '/tmp/copia/h1' });
+    ctx.hook({ hook_event_name: 'UserPromptSubmit', session_id: T, cwd: '/tmp/copia/h1', transcript_path: null, prompt: 'Revise' }, undefined, CLAUDE);
+    expect(ctx.agent()).toMatchObject({ roomId: '/projetos/loja' });
+    expect(ctx.office.commit().snapshot.rooms.map((r) => r.id)).toEqual(['/projetos/loja']);
+  });
+});
 
 describe('fonte do Codex: presença pelos locks', () => {
   it('lock + rollout: agente principal na sala do projeto, com título, modelo, branch, tokens e status', () => {
@@ -811,6 +881,57 @@ describe('fonte do Codex: uso do plano', () => {
     ctx.advance(USAGE_RESCAN_MS);
     ctx.poll();
     expect(ctx.accounts.list(new Map())[0].usage).toMatchObject({ fetchedAt: at, fiveHour: { utilization: 20 } });
+  });
+
+  /** rate_limits como o hook manda o que leu no app-server do Codex (account/rateLimits/read): o formato dos rollouts. */
+  const READ = {
+    limit_id: 'codex',
+    primary: { used_percent: 100, window_minutes: 300, resets_at: 1_900_000_000 },
+    secondary: { used_percent: 16, window_minutes: 10080, resets_at: 1_900_500_000 },
+    plan_type: 'plus',
+    rate_limit_reached_type: 'rate_limit_reached',
+  };
+
+  it('uso lido no próprio Codex pelo hook: vale como uma leitura de agora, vence o rollout mais velho e a releitura de 60 s não o desfaz', () => {
+    const ctx = setup();
+    const old = ctx.now() - 3 * 3600_000;
+    ctx.home.rollout(T, [R.meta(T, { at: old }), R.tokens({ input: 1, output: 1, at: old, rateLimits: { primary: { used: 8 }, plan: 'plus' } })], { mtime: old });
+    ctx.source.boot();
+    const usage = () => ctx.accounts.list(new Map())[0].usage;
+    expect(usage()).toMatchObject({ fetchedAt: old, fiveHour: { utilization: 8 } });
+
+    expect(ctx.source.applyUsage('.codex', READ)).toBe(true);
+    expect(ctx.accounts.list(new Map())[0]).toMatchObject({
+      plan: 'Plus',
+      usageStatus: 'ok',
+      usage: { source: 'codex', fetchedAt: ctx.now(), fiveHour: { utilization: 100, resetsAt: 1_900_000_000_000 }, sevenDay: { utilization: 16, resetsAt: 1_900_500_000_000 } },
+    });
+    ctx.advance(USAGE_RESCAN_MS);
+    ctx.poll();
+    expect(usage()).toMatchObject({ fiveHour: { utilization: 100 } });
+  });
+
+  it('uso do hook: a conta pelo id, pela pasta ou a única; rate_limits de outra cota ou sem janela nenhuma: false, nada muda', () => {
+    const ctx = setup();
+    ctx.source.boot();
+    expect(ctx.source.applyUsage(ctx.home.dir, READ)).toBe(true);
+    expect(ctx.source.applyUsage(undefined, { ...READ, primary: { used_percent: 40, window_minutes: 300 } })).toBe(true);
+    expect(ctx.accounts.list(new Map())[0].usage).toMatchObject({ fiveHour: { utilization: 40 } });
+    ctx.advance(1_000);
+    expect(ctx.source.applyUsage('.codex', { ...READ, limit_id: 'codex_bengalfox' })).toBe(false);
+    expect(ctx.source.applyUsage('.codex', { limit_id: 'codex', primary: null, secondary: null })).toBe(false);
+    expect(ctx.source.applyUsage('.codex', {})).toBe(false);
+    expect(ctx.accounts.list(new Map())[0].usage).toMatchObject({ fiveHour: { utilization: 40 } });
+  });
+
+  it('uso do hook com duas contas: vai só para a conta dele; conta desconhecida: false', () => {
+    const ctx = setup({ names: ['.codex', '.codex-trabalho'] });
+    ctx.source.boot();
+    expect(ctx.source.applyUsage('.codex-trabalho', READ)).toBe(true);
+    expect(ctx.source.applyUsage('.codex-outra', READ)).toBe(false);
+    const byId = new Map(ctx.accounts.list(new Map()).map((a) => [a.id, a.usage]));
+    expect(byId.get('.codex-trabalho')).toMatchObject({ fiveHour: { utilization: 100 } });
+    expect(byId.get('.codex')).toBeUndefined();
   });
 });
 

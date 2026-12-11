@@ -10,9 +10,35 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Codex lançado por um agente aparece na sala de quem o lançou.** Um `codex exec` rodado por uma sessão do Claude
+  Code (um revisor numa cópia isolada do projeto, por exemplo) entra na sala dessa sessão, e não numa sala com o nome
+  da pasta temporária. O hook do Codex manda junto a sessão que o lançou (`CLAUDE_CODE_SESSION_ID`); se ela não estiver
+  no escritório, vale a sala da pasta, como antes. Depois de atualizar, rode `npm run codex:install` de novo.
+- **Antigravity CLI (Gemini) no escritório.** As sessões do `agy`, o Antigravity CLI do Google, aparecem como agentes
+  da conta "Gemini", pelo hook em `mod/habblaud-agy` (instalação no README dele). Agentes externos também aceitam
+  `launchedBy`: um `agy` lançado por uma sessão do Claude Code entra na sala dela, e sai assim que o turno termina (é
+  um `agy -p`, que fecha nessa hora), em vez de ficar parado na sala por 30 minutos.
+- **Uso do plano do Gemini no cartão da conta.** O hook do `agy` lê o `agy usage` (no máximo a cada 5 min) e manda as
+  janelas de 5 h e da semana para a rota nova `POST /api/external/usage`, que vale para qualquer agente externo. O
+  cartão de um agente externo não mostra mais o passo a passo do Claude Code nem o botão "Ativar".
+
 ### Alterado
 
 - A caixa de escritório vazio agora pode ser fechada pelo botão X; ela volta quando o escritório deixa de estar vazio e fica vazio novamente. Contribuição de @edu-lara (#279).
+
+### Corrigido
+
+- **Novo agente não repete a mesma pasta.** Com o Habblaud no WSL, um projeto do Windows aparecia duas ou três vezes
+  (`C:\projeto`, `c:\projeto` e `/mnt/c/projeto`); agora entra uma vez, com o caminho da sessão mais recente.
+- **Codex e Claude Code do Windows na mesma pasta ficam na mesma sala.** Com o Habblaud no WSL ou no Docker, a sessão
+  do Codex abria uma sala à parte (`C:/projeto`) ao lado da sala das sessões do Claude Code (`c/projeto`).
+- **O cartão do Codex mostra o uso de agora.** Os números vinham só dos arquivos de sessão, que guardam o uso de quando
+  a sessão gravou (e um `codex exec --ephemeral` nem grava): o cartão podia mostrar 8% com a janela de 5 h já esgotada.
+  Agora, no começo e no fim de cada sessão e no fim de cada turno, o hook do Codex pergunta ao próprio Codex
+  (`codex app-server`, `account/rateLimits/read`, sem rodar modelo nenhum), em segundo plano, e manda para a rota nova
+  `POST /api/codex/usage`. Depois de atualizar, rode `npm run codex:install` de novo.
 
 ## [1.0.7] - 2026-12-07
 

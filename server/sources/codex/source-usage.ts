@@ -1,6 +1,8 @@
 // Uso do plano das contas do Codex (source.ts): o mais novo entre as sessões vai ao AccountsService, com o plano; a
-// conta sem sessão aberta o relê dos rollouts recentes ao subir e a cada USAGE_RESCAN_MS. As contas e os detectados são
-// da fonte e lidos na hora da chamada (registrar as contas de novo troca a lista); nada aqui lê `auth.json`.
+// conta sem sessão aberta o relê dos rollouts recentes ao subir e a cada USAGE_RESCAN_MS. O hook do Codex também lê o
+// uso no próprio Codex (app-server, account/rateLimits/read) e o manda por POST /api/codex/usage: vale como uma
+// leitura de agora (applyReading). As contas e os detectados são da fonte e lidos na hora da chamada (registrar as
+// contas de novo troca a lista); nada aqui lê `auth.json`.
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AccountUsage } from '../../../shared/types';
@@ -9,6 +11,8 @@ import { FileTail } from '../tail';
 import { codexPlanLabel } from './accounts';
 import { parseRolloutName, rolloutDirs } from './files';
 import { createCodexState, parseRolloutLine } from './rollout';
+import { usageFromRateLimits } from './rollout-meta';
+import { str } from './rollout-util';
 import type { CodexAccount, CodexSourceOptions, ThreadTracker } from './source-types';
 
 /** Conta sem sessão aberta (ao subir e na releitura): quantos rollouts recentes tentar até achar um com o uso do plano. */
@@ -58,6 +62,17 @@ export class CodexUsage {
     acc.usage = usage;
     this.src.opts.accounts.setUsage(acc.id, usage);
     this.pushPlan(acc, plan);
+  }
+
+  /**
+   * Uso que o hook leu no próprio Codex (`rate_limits` no formato dos rollouts): uma leitura de agora, que vence as dos
+   * rollouts mais velhos. Sem janela nenhuma (nem "sem cota") ou de outra cota: false, nada muda.
+   */
+  applyReading(acc: CodexAccount, rateLimits: Record<string, unknown>): boolean {
+    const usage = usageFromRateLimits(rateLimits, this.src.now());
+    if (!usage) return false;
+    this.pushUsage(acc, usage, str(rateLimits.plan_type));
+    return true;
   }
 
   /** O plano (rate_limits.plan_type) entra na conta. */

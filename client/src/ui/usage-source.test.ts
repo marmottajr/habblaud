@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AccountInfo } from '../../../shared/types';
-import { cardState, codexUsageNote, showsUsageAge, sourceLabel, usageCardAccounts, usageMessage, usageMeters, usageSubtitle, windowLabel } from './usage';
+import { cardState, codexUsageNote, externalUsageNote, showsUsageAge, sourceLabel, usageCardAccounts, usageMessage, usageMeters, usageSubtitle, windowLabel } from './usage';
 
 const MIN = 60_000;
 type Acc = Pick<AccountInfo, 'usage' | 'usageStatus' | 'provider' | 'email' | 'plan' | 'configDir'>;
@@ -120,5 +120,32 @@ describe('medidores do cartão: só as janelas que o plano tem', () => {
     expect(week.view).toBeNull();
     expect(labels(codex({ usage: { source: 'codex', fetchedAt: NOW, sevenDay: { utilization: 3 }, windows: [] } })).map((l) => l[0])).toEqual(['5h', 'Semana']);
     expect(usageMeters({}, NOW)).toEqual([]);
+  });
+});
+
+describe('cartão de uso de um agente externo (ex.: Gemini, pelo hook do agy)', () => {
+  const ext = (over: Partial<Acc> = {}): Acc => ({ provider: 'external', usageStatus: 'ok', configDir: 'external:gemini', ...over });
+  const usage = { source: 'external' as const, fetchedAt: 0, windows: [{ windowMinutes: 300, usedPercent: 34 }, { windowMinutes: 10080, usedPercent: 10 }] };
+
+  it('a origem é a própria ferramenta; sem números, "sem dados ainda" (nada a instalar no Claude Code)', () => {
+    expect(sourceLabel(usage)).toBe('informado pela ferramenta');
+    expect(cardState(ext())).toBe('empty');
+    expect(usageMessage(ext())).toEqual(['sem dados ainda', 'sem dados']);
+    expect(externalUsageNote(ext(), 0)).toBe('Não precisa instalar nada aqui: os números chegam pelo hook da ferramenta.');
+  });
+
+  it('com números: 5 h e semana, a idade sempre à mostra e a explicação da leitura', () => {
+    const a = ext({ usage });
+    expect(cardState(a)).toBe('ok');
+    expect(usageMeters(a, 0).map((m) => m.long)).toEqual(['5h', 'Semana']);
+    expect(showsUsageAge(a)).toBe(true);
+    expect(showsUsageAge(ext())).toBe(false);
+    expect(externalUsageNote(a, 12 * MIN)).toBe('Os números chegam pelo hook da ferramenta: estes são da última leitura (há 12 min).');
+  });
+
+  it('a linha embaixo do nome diz que é agente externo (não a pasta "external:..."); nas outras contas, nada muda', () => {
+    expect(usageSubtitle(ext())).toBe('Agente externo');
+    expect(externalUsageNote(codex(), 0)).toBe('');
+    expect(usageCardAccounts([ext(), codex()]).length).toBe(2);
   });
 });

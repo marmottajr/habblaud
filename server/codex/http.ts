@@ -7,7 +7,8 @@
 // publicada, com o endereço do gateway, e aí só vale com nonce e prova da chave local do hook (codex/key.ts). O guard
 // (http/guard.ts) já exigiu JSON.
 //
-//   POST /api/codex/events   (hook)   {account?, codexHome?, event: <stdin do hook, textos cortados>}: 200 {ok}
+//   POST /api/codex/events   (hook)   {account?, codexHome?, launchedBy?, event: <stdin do hook, textos cortados>}: 200 {ok}
+//   POST /api/codex/usage    (hook)   {account?, codexHome?, rateLimits: <rate_limits, lido no app-server do Codex>}: 200 {ok}
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isAbsolute, resolve } from 'node:path';
 import type { AccountEntry } from '../accounts/service';
@@ -61,6 +62,8 @@ export interface CodexHookEvent {
   account?: string;
   /** Pasta CODEX_HOME da sessão, no computador onde o hook roda. */
   codexHome?: string;
+  /** Sessão do Claude Code que lançou o Codex (CLAUDE_CODE_SESSION_ID que o hook herdou), se houver. */
+  launchedBy?: string;
   /** O stdin do hook (hook_event_name, session_id...). */
   event: Rec;
 }
@@ -81,8 +84,10 @@ export function parseCodexEvent(raw: unknown): CodexHookEvent {
   const out: CodexHookEvent = { event };
   const account = shortStr(r.account, 200);
   const codexHome = shortStr(r.codexHome, 4_096);
+  const launchedBy = shortStr(r.launchedBy, 200);
   if (account) out.account = account;
   if (codexHome) out.codexHome = codexHome;
+  if (launchedBy) out.launchedBy = launchedBy;
   return out;
 }
 
@@ -109,9 +114,47 @@ export async function handleCodexEvent(
   let ok = false;
   if (deps.live) {
     try {
-      ok = deps.live.applyHookEvent(codexAccountOf(deps.entries(), body.account, body.codexHome), body.event) === true;
+      ok = deps.live.applyHookEvent(codexAccountOf(deps.entries(), body.account, body.codexHome), body.event, body.launchedBy) === true;
     } catch (err) {
       log.warnOnce(`codex-event:${errMsg(err)}`, tr('Eventos do Codex: falha ao aplicar um evento ({0}).', [errMsg(err)]));
+    }
+  }
+  sendJson(res, 200, { ok });
+}
+
+export interface CodexHookUsage {
+  account?: string;
+  codexHome?: string;
+  /** O uso que o hook leu no app-server do Codex, no formato `rate_limits` dos rollouts. */
+  rateLimits: Rec;
+}
+
+/** Corpo de POST /api/codex/usage. Sem `rateLimits` (objeto): 400. */
+export function parseCodexUsage(raw: unknown): CodexHookUsage {
+  const r = rec(raw);
+  const rateLimits = rec(r?.rateLimits);
+  if (!r || !rateLimits) throw new HttpError(400, 'esperado {account?, codexHome?, rateLimits: <rate_limits do Codex>}');
+  const out: CodexHookUsage = { rateLimits };
+  const account = shortStr(r.account, 200);
+  const codexHome = shortStr(r.codexHome, 4_096);
+  if (account) out.account = account;
+  if (codexHome) out.codexHome = codexHome;
+  return out;
+}
+
+/** Trata POST /api/codex/usage (método, Host e prova já conferidos). `ok` = a fonte do Codex aproveitou o uso. */
+export async function handleCodexUsage(
+  req: IncomingMessage,
+  res: ServerResponse,
+  deps: { live?: CodexLive; entries: () => readonly AccountEntry[] },
+): Promise<void> {
+  const body = parseCodexUsage(await readJson(req));
+  let ok = false;
+  if (deps.live?.applyUsage) {
+    try {
+      ok = deps.live.applyUsage(codexAccountOf(deps.entries(), body.account, body.codexHome), body.rateLimits) === true;
+    } catch (err) {
+      log.warnOnce(`codex-usage:${errMsg(err)}`, tr('Uso do Codex: falha ao aplicar a leitura ({0}).', [errMsg(err)]));
     }
   }
   sendJson(res, 200, { ok });

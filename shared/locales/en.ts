@@ -876,6 +876,9 @@ export const EN: Readonly<Record<string, string>> = {
   "cache do /usage do Claude Code": "Claude Code /usage cache",
   "ao vivo (statusline do Claude Code)": "live (Claude Code statusline)",
   "arquivos do Codex": "Codex files",
+  "informado pela ferramenta": "reported by the tool",
+  "Não precisa instalar nada aqui: os números chegam pelo hook da ferramenta.": "Nothing to install here: the numbers come from the tool's hook.",
+  "Os números chegam pelo hook da ferramenta: estes são da última leitura ({0}).": "The numbers come from the tool's hook: these are from the last reading ({0}).",
   "ao vivo (mod do Habblaud)": "live (Habblaud mod)",
   "Recomendado: instala o mod do Habblaud no Claude Code (2.1.287 ou mais novo), que passa o uso de 5 h e da semana ao vivo. Rode na pasta do Habblaud, no computador onde o Claude Code roda; nas sessões já abertas, `/reload-plugins`.": "Recommended: installs the Habblaud mod in Claude Code (2.1.287 or newer), which streams 5 h and weekly usage live. Run it in the Habblaud folder, on the computer where Claude Code runs; in sessions already open, `/reload-plugins`.",
   "No Claude Code anterior ao 2.1.287: liga um tap na linha de status, que passa os mesmos números ao vivo.": "On Claude Code older than 2.1.287: hooks a tap into the status line, which streams the same numbers live.",
@@ -1937,6 +1940,7 @@ export const EN: Readonly<Record<string, string>> = {
 
   // server/codex/http.ts
   "Eventos do Codex: falha ao aplicar um evento ({0}).": "Codex events: failed to apply an event ({0}).",
+  "Uso do Codex: falha ao aplicar a leitura ({0}).": "Codex usage: failed to apply the reading ({0}).",
 
   // server/config.ts
   "HABBLAUD_BIND não chegou ao container, então a porta pode estar exposta na rede": "HABBLAUD_BIND didn't reach the container, so the port may be exposed on the network",
@@ -3816,6 +3820,9 @@ export const EN: Readonly<Record<string, string>> = {
   "{0} precisa ser texto": "{0} must be text",
   "{0} passa de {1} caracteres": "{0} is longer than {1} characters",
   "esperado um objeto JSON com tool, session e event": "expected a JSON object with tool, session and event",
+  "esperado um objeto JSON com tool e windows": "expected a JSON object with tool and windows",
+  "windows precisa ser uma lista de 1 a {0} janelas": "windows must be a list of 1 to {0} windows",
+  "janela inválida: windowMinutes (minutos), usedPercent (0 a 100) e resetsAt (epoch ms, opcional)": "invalid window: windowMinutes (minutes), usedPercent (0 to 100) and resetsAt (epoch ms, optional)",
   "tool precisa ser um nome curto com letras minúsculas, números e hífen (ex.: grok)": "tool must be a short name with lowercase letters, digits and hyphens (e.g. grok)",
   "{0} já tem suporte próprio no Habblaud: use o mod ou os hooks dele": "{0} already has built-in support in Habblaud: use its mod or hooks",
   "session é obrigatório (um id estável da sessão)": "session is required (a stable session id)",

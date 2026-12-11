@@ -16,7 +16,7 @@ import { Office } from '../model/office';
 import type { CodexLive } from '../sources/codex/live';
 import { tempDir } from '../test/fixtures';
 import { request } from '../test/permission-server';
-import { codexAccountOf, parseCodexEvent, verifyHookCall } from './http';
+import { codexAccountOf, parseCodexEvent, parseCodexUsage, verifyHookCall } from './http';
 import { keyProof, NONCE_HEADER, PROOF_HEADER } from './key';
 
 setQuiet(true);
@@ -149,10 +149,88 @@ describe('POST /api/codex/events', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('launchedBy (a sessão que lançou o Codex) segue para a fonte; texto longo demais é ignorado', async () => {
+    const calls: unknown[][] = [];
+    const { base } = await serve({ applyHookEvent: (...args: unknown[]) => (calls.push(args), true) });
+    await request(base, '/api/codex/events', { method: 'POST', body: { event: EVENT, launchedBy: ' sessao-claude ' } });
+    await request(base, '/api/codex/events', { method: 'POST', body: { event: EVENT } });
+    expect(calls).toEqual([
+      [undefined, EVENT, 'sessao-claude'],
+      [undefined, EVENT, undefined],
+    ]);
+    expect(parseCodexEvent({ event: EVENT, launchedBy: 'x'.repeat(201) })).toEqual({ event: EVENT });
+  });
+
   it('peças puras: parseCodexEvent e codexAccountOf', () => {
     expect(parseCodexEvent({ account: ' .codex ', codexHome: '/u/.codex', event: EVENT })).toEqual({ account: '.codex', codexHome: '/u/.codex', event: EVENT });
     expect(() => parseCodexEvent({ event: {} })).toThrow();
     expect(codexAccountOf([], '.codex', 'relativo/.codex')).toBe('.codex');
+  });
+});
+
+describe('POST /api/codex/usage', () => {
+  const PATH = '/api/codex/usage';
+  /** rate_limits que o hook leu no app-server do Codex, já no formato dos rollouts. */
+  const RL = { limit_id: 'codex', primary: { used_percent: 100, window_minutes: 300, resets_at: 1_900_000_000 }, plan_type: 'plus' };
+  const usageLive = (calls: unknown[][], ok = true): CodexLive => ({ applyHookEvent: () => true, applyUsage: (...args: unknown[]) => (calls.push(args), ok) });
+
+  it('repassa o rate_limits à fonte do Codex com a conta da pasta CODEX_HOME (ou a do hook) e devolve {ok}', async () => {
+    const calls: unknown[][] = [];
+    const { base } = await serve(usageLive(calls));
+    expect(await request(base, PATH, { method: 'POST', body: { account: '.codex', codexHome: '/Volumes/y/.codex', rateLimits: RL } })).toMatchObject({ status: 200, json: { ok: true } });
+    await request(base, PATH, { method: 'POST', body: { account: '.codex', codexHome: 'C:\\Users\\x\\.codex', rateLimits: RL } });
+    await request(base, PATH, { method: 'POST', body: { rateLimits: RL } });
+    expect(calls).toEqual([
+      ['.codex~2', RL],
+      ['.codex', RL],
+      [undefined, RL],
+    ]);
+  });
+
+  it('a fonte não aproveitou, não existe ou falhou: 200 {ok: false}', async () => {
+    let s = await serve(usageLive([], false));
+    expect(await request(s.base, PATH, { method: 'POST', body: { rateLimits: RL } })).toMatchObject({ status: 200, json: { ok: false } });
+    await close!();
+    s = await serve();
+    expect(await request(s.base, PATH, { method: 'POST', body: { rateLimits: RL } })).toMatchObject({ status: 200, json: { ok: false } });
+    await close!();
+    s = await serve({
+      applyHookEvent: () => true,
+      applyUsage: () => {
+        throw new Error('quebrou');
+      },
+    });
+    expect(await request(s.base, PATH, { method: 'POST', body: { rateLimits: RL } })).toMatchObject({ status: 200, json: { ok: false } });
+  });
+
+  it('Host que não é local: 403; GET: 405; sem JSON: 415; corpo sem rateLimits (objeto): 400', async () => {
+    const calls: unknown[][] = [];
+    const { base } = await serve(usageLive(calls));
+    expect((await request(base, PATH, { method: 'POST', headers: { Host: 'habblaud.lan:4747' }, body: { rateLimits: RL } })).status).toBe(403);
+    expect((await request(base, PATH)).status).toBe(405);
+    expect((await request(base, PATH, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: '{}' })).status).toBe(415);
+    for (const body of [{}, { rateLimits: 'x' }, { rateLimits: [] }, []]) {
+      expect((await request(base, PATH, { method: 'POST', body })).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it('Docker, de fora do loopback: só com a prova da chave do hook (e a resposta leva a do servidor)', async () => {
+    const calls: unknown[][] = [];
+    const { base } = await serve(usageLive(calls), { inDocker: true, codexHookKey: KEY });
+    const body = { account: '.codex', rateLimits: RL };
+    expect((await post(base, PATH, { [REMOTE]: GATEWAY }, body)).status).toBe(403);
+    const n = nonceAt();
+    expect((await post(base, PATH, { [REMOTE]: GATEWAY, ...signed(n, OTHER_KEY) }, body)).status).toBe(403);
+    expect(calls).toHaveLength(0);
+    expect(await post(base, PATH, { [REMOTE]: GATEWAY, ...signed(n) }, body)).toMatchObject({ status: 200, json: { ok: true }, proof: keyProof(KEY, 'server', n) });
+    expect(calls).toEqual([['.codex', RL]]);
+  });
+
+  it('peça pura: parseCodexUsage', () => {
+    expect(parseCodexUsage({ account: ' .codex ', codexHome: '/u/.codex', rateLimits: RL, outro: 1 })).toEqual({ account: '.codex', codexHome: '/u/.codex', rateLimits: RL });
+    expect(parseCodexUsage({ rateLimits: RL, account: 'x'.repeat(201) })).toEqual({ rateLimits: RL });
+    expect(() => parseCodexUsage({ rateLimits: null })).toThrow();
   });
 });
 

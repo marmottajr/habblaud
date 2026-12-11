@@ -4,9 +4,9 @@ import { NAME_MAX, parseAppearanceParts, parseCharacterName, parseSeed } from '.
 import type { ProjectSize } from '../../shared/projects';
 import type { AccessInfo, AgentInfo, ModSummary, OfficeSnapshot, SourceInfo, UpdateStatus } from '../../shared/types';
 import type { AccountsService } from '../accounts/service';
-import { type CodexHookAuth, handleCodexEvent, verifyHookCall } from '../codex/http';
+import { type CodexHookAuth, handleCodexEvent, handleCodexUsage, verifyHookCall } from '../codex/http';
 import { createProofChecker } from '../codex/key';
-import { handleExternalEvent } from '../external/http';
+import { handleExternalEvent, handleExternalUsage } from '../external/http';
 import type { DayStatsService } from '../history/daystats';
 import type { Office } from '../model/office';
 import type { CodexLive } from '../sources/codex/live';
@@ -516,22 +516,26 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       }
       return true;
     }
-    if (path === '/api/codex/events') {
-      // Eventos dos hooks do Codex: só observam, mas só valem vindos do próprio computador. O Host sozinho um cliente da
-      // rede consegue imitar: fora do Docker o hook sempre conecta pelo loopback; no Docker ele chega pela porta
-      // publicada, com o endereço do gateway, e só vale com nonce e prova da chave local do hook (verifyHookCall).
+    if (path === '/api/codex/events' || path === '/api/codex/usage') {
+      // Eventos dos hooks do Codex (e o uso do plano que o hook leu no Codex): só observam, mas só valem vindos do
+      // próprio computador. O Host sozinho um cliente da rede consegue imitar: fora do Docker o hook sempre conecta pelo
+      // loopback; no Docker ele chega pela porta publicada, com o endereço do gateway, e só vale com nonce e prova da
+      // chave local do hook (verifyHookCall).
       if (method !== 'POST') methodNotAllowed(res, 'POST');
       else if (!trusted(req) || verifyHookCall(req, res, codexHook) === 'denied') {
         sendJson(res, 403, { error: denied(req, tr('eventos do Codex só são aceitos pelo próprio computador (http://localhost ou http://127.0.0.1; no Docker, com a prova da chave do hook)')) });
-      } else handleCodexEvent(req, res, { live: deps.codexLive, entries: () => accounts.entriesOf('codex') }).catch((err) => fail(res, err));
+      } else {
+        const handle = path === '/api/codex/usage' ? handleCodexUsage : handleCodexEvent;
+        handle(req, res, { live: deps.codexLive, entries: () => accounts.entriesOf('codex') }).catch((err) => fail(res, err));
+      }
       return true;
     }
-    if (path === '/api/external/events') {
-      // Eventos de agentes externos: como os do Codex, só valem vindos do próprio computador.
+    if (path === '/api/external/events' || path === '/api/external/usage') {
+      // Eventos e uso do plano de agentes externos: como os do Codex, só valem vindos do próprio computador.
       if (method !== 'POST') methodNotAllowed(res, 'POST');
       else if (!trusted(req) || (!deps.inDocker && !isLoopbackAddress(req.socket.remoteAddress))) {
         sendJson(res, 403, { error: denied(req, tr('eventos de agentes externos só são aceitos pelo próprio computador (http://localhost ou http://127.0.0.1)')) });
-      } else handleExternalEvent(req, res, deps.externalLive).catch((err) => fail(res, err));
+      } else (path === '/api/external/usage' ? handleExternalUsage : handleExternalEvent)(req, res, deps.externalLive).catch((err) => fail(res, err));
       return true;
     }
     if (path === '/api/spawn' || path.startsWith('/api/spawn/')) {

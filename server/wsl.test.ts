@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isWindowsPidDomain, isWsl, parseTasklistPids, WindowsPids, windowsPathToWsl } from './wsl';
+import { hostFolder, isWindowsPidDomain, isWsl, parseTasklistPids, WindowsPids, windowsPathToWsl } from './wsl';
 
 const TASKLIST = ['"System Idle Process","0","Services","0","8 K"', '"claude.exe","15644","Console","2","350.468 K"', '"node.exe","12640","Console","2","90.112 K"', ''].join('\r\n');
 
@@ -23,6 +23,12 @@ describe('WSL', () => {
     // Sem letra de unidade (UNC, POSIX): fica como veio.
     expect(windowsPathToWsl('\\\\servidor\\pasta')).toBe('\\\\servidor\\pasta');
     expect(windowsPathToWsl('/home/arthur/app')).toBe('/home/arthur/app');
+  });
+
+  it('pasta de um pedido como este computador a abre: fora do Windows, C:\\ vira o caminho montado', () => {
+    expect(hostFolder('c:\\projetos\\vitrine', 'linux')).toBe('/mnt/c/projetos/vitrine');
+    expect(hostFolder('/home/arthur/app', 'linux')).toBe('/home/arthur/app');
+    expect(hostFolder('C:\\projetos\\vitrine', 'win32')).toBe('C:\\projetos\\vitrine');
   });
 
   it('lê os PIDs do CSV do tasklist', () => {
