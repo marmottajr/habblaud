@@ -2,9 +2,15 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Preparar escritório (uma vez)",
+      "type": "shell",
+      "command": "npm install && npm run build && npm run mod:install",
+      "problemMatcher": []
+    },
+    {
       "label": "Abrir meu escritório",
       "type": "shell",
-      "command": "npm install && npm run build && npm start",
+      "command": "npm start",
       "isBackground": true,
       "problemMatcher": [],
       "presentation": {
@@ -63,12 +69,6 @@
         "Abrir Anna",
         "Abrir Kleyton"
       ],
-      "problemMatcher": []
-    },
-    {
-      "label": "Ligar o escritório ao Claude Code (uma vez)",
-      "type": "shell",
-      "command": "npm run mod:install",
       "problemMatcher": []
     }
   ]

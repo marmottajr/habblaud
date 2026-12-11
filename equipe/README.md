@@ -2,8 +2,8 @@
 
 No VS Code, use **Terminal › Executar Tarefa**:
 
-1. **Ligar o escritório ao Claude Code (uma vez)**: permite aprovar pedidos e mandar mensagens pelo escritório
-   (precisa do Claude Code 2.1.287 ou mais novo).
+1. **Preparar escritório (uma vez)**: instala, compila e liga as mensagens e permissões pelo escritório
+   (precisa do Node 22.12+ e do Claude Code 2.1.287 ou mais novo).
 2. **Abrir meu escritório**: sobe a página em http://localhost:4747.
 3. **Abrir Maria**, **Abrir Anna**, **Abrir Kleyton** ou **Abrir a equipe toda**.
 

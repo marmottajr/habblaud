@@ -462,7 +462,7 @@ export class OfficeStore {
 
   private applyFeed(raw: FeedItem[]): void {
     if (!raw.length) return;
-    const items = this.team ? raw.map((f) => this.withTeamName(teamFeedItem(f))) : raw;
+    const items = this.team ? raw.map(teamFeedItem) : raw;
     const known = new Map(this.feed.map((f) => [f.id, f]));
     const fresh = items.filter((f) => !known.has(f.id));
     // Mesmo id com outro conteúdo (ex.: o "Concluiu" do Codex trocado pelo do rollout); igual (reconexão) não conta.
@@ -475,12 +475,6 @@ export class OfficeStore {
     if (!fresh.length) return;
     this.feed = [...this.feed, ...fresh].slice(-FEED_LIMIT);
     this.emit('feed', fresh);
-  }
-
-  /** O nome que o escritório mostra para o agente (na equipe, o do integrante e não o sorteado). */
-  private withTeamName(item: FeedItem): FeedItem {
-    const name = this.agentIndex.get(item.agentId)?.name;
-    return name ? { ...item, agentName: name } : item;
   }
 
   /** Lê o JSON de um evento SSE; mensagens corrompidas são ignoradas sem derrubar o stream. */

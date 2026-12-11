@@ -3,7 +3,7 @@
 import { hash32 } from '../../shared/hash';
 import { tr } from '../../shared/i18n';
 import { TEAM, teamMemberFor } from '../../shared/team';
-import type { AgentInfo, OfficeSnapshot, RoomInfo } from '../../shared/types';
+import type { AgentInfo, FeedItem, Notice, OfficeSnapshot, RoomInfo } from '../../shared/types';
 
 const ROOM_ID = 'equipe:escritorio';
 
@@ -36,4 +36,14 @@ export function withTeam(snap: OfficeSnapshot, since: number): OfficeSnapshot {
   });
   const room: RoomInfo = { id: ROOM_ID, name: tr('Escritório IA'), path: ROOM_ID, slot: -1, seed: hash32(ROOM_ID), createdAt: since };
   return { ...snap, rooms: [room, ...snap.rooms.filter((r) => !teamRooms.has(r.id))], agents: [...waiting, ...live] };
+}
+
+/** Linha do feed de quem está na pasta de um membro: aponta para a sala da equipe. */
+export function teamFeedItem(item: FeedItem): FeedItem {
+  return teamMemberFor(item.roomId) ? { ...item, roomId: ROOM_ID, roomName: tr('Escritório IA') } : item;
+}
+
+/** Aviso na tela: idem. */
+export function teamNotice(notice: Notice): Notice {
+  return teamMemberFor(notice.roomId ?? '') ? { ...notice, roomId: ROOM_ID } : notice;
 }

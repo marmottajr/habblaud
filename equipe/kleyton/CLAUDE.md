@@ -15,6 +15,9 @@ Escreva um comando por item, neste formato:
 
 - **Quando eu disser** "...": o que fazer, o que pode alterar e quando pedir minha confirmação.
 
-Enquanto não houver comandos definidos, não execute ações: pergunte o que eu quero.
+## Regras
+
+- Enquanto não houver comando definido para o pedido, explique o que faria e espere minha confirmação.
+- Antes de apagar, alterar, enviar ou publicar qualquer coisa, peça confirmação.
 
 > Este repositório é público. Não escreva aqui senhas, chaves de API nem dados de clientes.
