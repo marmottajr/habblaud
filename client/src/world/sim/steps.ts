@@ -15,6 +15,8 @@ export type Step =
   | { t: 'until'; cond: () => boolean; minMs: number; maxMs: number; pose?: Pose; held?: HeldItem; dir?: Dir }
   /** Surge dentro do elevador e sai para o tile da frente. */
   | { t: 'elevOut'; elev: number; phase: number }
+  /** Chega de carro: espera o carro parar, desce, anda pela calçada até a porta de vidro e entra. */
+  | { t: 'car'; phase: number; i: number }
   /** Entra no elevador e some. */
   | { t: 'elevIn'; elev: number; phase: number }
   /** Usa a cabine do banheiro: entra, some, porta fecha; depois sai. */

@@ -372,3 +372,11 @@ describe('stepFree e canStand (puros)', () => {
     expect(up.y).toBeGreaterThanOrEqual(pos.y - 40 * Math.SQRT1_2 - 1e-9);
   });
 });
+
+describe('Visita sem trânsito', () => {
+  it('a rua da Visita não gera carros ambiente', () => {
+    const sim = visitSim();
+    for (let i = 0; i < 600; i++) sim.street.update(0.1, 1_000_000 + i * 100, 20, () => true);
+    expect(sim.street.cars).toHaveLength(0);
+  });
+});

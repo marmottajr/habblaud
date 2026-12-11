@@ -5,6 +5,7 @@ import type { SoundCue } from './api';
 import type { Camera } from './camera';
 import type { Character } from './sim/character';
 import type { Sim } from './sim/sim';
+import type { ArrivalPhase, StreetCar } from './sim/street';
 
 /** Reavalia quem está digitando a cada isto (ms). */
 const KEYS_TICK_MS = 160;
@@ -24,6 +25,8 @@ export class SoundCues {
   private nextKeysAt = 0;
   private nextArcadeAt = 0;
   private rally = new Map<number, number>();
+  private seenCars = new WeakSet<StreetCar>();
+  private phases = new Map<string, ArrivalPhase | null>();
 
   constructor(
     private readonly sim: Sim,
@@ -40,6 +43,7 @@ export class SoundCues {
     this.elevators(view, emit);
     this.keys(now, view, near, emit);
     this.social(now, view, near, emit);
+    this.street(view, near, emit);
   }
 
   private pan(x: number, v: ViewRect): number {
@@ -78,6 +82,26 @@ export class SoundCues {
     if (this.rng() > Math.min(0.8, 0.3 + 0.12 * n)) return;
     this.nextKeysAt = now + (700 + this.rng() * 1500) / Math.sqrt(Math.min(n, 6));
     emit({ kind: 'keys', gain: near * Math.min(1, 0.6 + 0.1 * n), pan: this.pan(sx / n, view), count: 2 + Math.floor(this.rng() * 5) });
+  }
+
+  /** Passagem do carro ao entrar na tela (uma vez por carro) e a porta batendo quando o carro de quem chega fecha. */
+  private street(view: ViewRect, near: number, emit: (cue: SoundCue) => void): void {
+    let alive: Set<string> | null = null;
+    for (const c of this.sim.street.cars) {
+      const seen = this.inView(c.x, c.y, view, 0);
+      if (seen && !this.seenCars.has(c)) {
+        this.seenCars.add(c);
+        emit({ kind: 'car', gain: near * (c.kind === 'bus' ? 1 : c.kind === 'coupe' ? 0.9 : 0.65), pan: this.pan(c.x, view) });
+      }
+      if (c.arrival === null) continue;
+      (alive ??= new Set()).add(c.arrival);
+      const prev = this.phases.get(c.arrival);
+      this.phases.set(c.arrival, c.phase);
+      if (c.phase === 'closing' && prev !== undefined && prev !== 'closing') {
+        emit({ kind: 'door', gain: this.inView(c.x, c.y, view, 24) ? near : 0.5 * near, pan: this.pan(c.x, view) });
+      }
+    }
+    if (this.phases.size) for (const id of this.phases.keys()) if (!alive?.has(id)) this.phases.delete(id);
   }
 
   /** Pingue-pongue (raquetadas e quiques no ritmo da bolinha desenhada) e o fliperama. */
