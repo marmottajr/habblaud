@@ -12,7 +12,7 @@ do meio (0.**3**.0).
 
 ### Adicionado
 
-- **Equipe fixa (Maria, Anna e Kleyton)** na sala Escritório IA. Uma sessão do Claude Code aberta em `agentes/<nome>` assume o lugar do personagem. Tarefas do VS Code para preparar, abrir e chamar a equipe.
+- **Equipe fixa (Maria, Anna e Kleyton)** na sala Escritório IA: sem sessão, ficam parados; uma sessão aberta em `equipe/<nome>/` usa o personagem dele. Os comandos ainda serão definidos.
 
 ### Alterado
 

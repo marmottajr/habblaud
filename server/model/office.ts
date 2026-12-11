@@ -30,6 +30,7 @@ import { DemoSimulator } from '../../shared/demo/simulator';
 import { describeGitHubEvent, githubEventKey, RoomEffects, type GitHubEvent } from '../../shared/github';
 import { hash32 } from '../../shared/hash';
 import { nameFromType, uniqueName } from '../../shared/names';
+import { teamMemberFor } from '../../shared/team';
 import { applyPermission } from '../permissions/registry';
 import type { NameStore, StoredCharacter } from './names';
 import { ROOM_NAME_MAX } from './room-aliases';
@@ -343,9 +344,12 @@ export class Office {
     const chosen = this.roomCharacter(roomId, p.id, p.sessionId);
     // A mesma sessão retomada noutro processo (ex.: "Assumir aqui") mantém o nome, mesmo com o processo antigo
     // ainda saindo do escritório.
-    const person = chosen ?? this.deps.names.assign(p.sessionId, this.takenNames(undefined, p.sessionId));
+    // Sessão aberta na pasta de um membro da equipe (equipe/<id>): é ele, se ainda não estiver no escritório.
+    const owner = chosen ? undefined : teamMemberFor(p.cwd);
+    const member = owner && !this.takenNames(undefined, p.sessionId).has(owner.name) ? owner : undefined;
+    const person = chosen ?? member ?? this.deps.names.assign(p.sessionId, this.takenNames(undefined, p.sessionId));
     // A aparência também é da sessão (e não do processo): reaberta com --resume, a conversa volta com o mesmo visual.
-    const saved = chosen ? undefined : this.deps.names.appearance(p.sessionId);
+    const saved = chosen || member ? undefined : this.deps.names.appearance(p.sessionId);
     const info: AgentInfo = {
       id: p.id,
       kind: 'main',
@@ -362,12 +366,14 @@ export class Office {
       lastEventAt: p.startedAt,
       statusSince: now,
       stats: zeroStats(),
-      seed: chosen?.seed ?? saved?.seed ?? hash32(p.id),
+      seed: chosen?.seed ?? member?.seed ?? saved?.seed ?? hash32(p.id),
     };
     if (p.provider && p.provider !== 'claude') info.provider = p.provider;
     if (chosen) {
       info.custom = true;
       if (chosen.parts) info.parts = { ...chosen.parts };
+    } else if (member) {
+      info.parts = { ...member.parts };
     } else if (saved) {
       if (saved.parts) info.parts = { ...saved.parts };
     } else {

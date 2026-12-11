@@ -2,71 +2,73 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Preparar escritório (uma vez)",
-      "type": "shell",
-      "command": "npm install && npm run build && npm run mod:install",
-      "problemMatcher": []
-    },
-    {
       "label": "Abrir meu escritório",
       "type": "shell",
-      "command": "npm start",
-      "problemMatcher": [],
+      "command": "npm install && npm run build && npm start",
       "isBackground": true,
+      "problemMatcher": [],
       "presentation": {
         "panel": "dedicated"
       }
     },
     {
-      "label": "Chamar Maria",
+      "label": "Abrir Maria",
       "type": "shell",
       "command": "claude",
-      "problemMatcher": [],
       "options": {
-        "cwd": "${workspaceFolder}/agentes/maria"
+        "cwd": "${workspaceFolder}/equipe/maria"
       },
       "isBackground": true,
+      "problemMatcher": [],
       "presentation": {
         "panel": "dedicated",
-        "reveal": "always"
+        "group": "equipe",
+        "focus": true
       }
     },
     {
-      "label": "Chamar Anna",
+      "label": "Abrir Anna",
       "type": "shell",
       "command": "claude",
-      "problemMatcher": [],
       "options": {
-        "cwd": "${workspaceFolder}/agentes/anna"
+        "cwd": "${workspaceFolder}/equipe/anna"
       },
       "isBackground": true,
+      "problemMatcher": [],
       "presentation": {
         "panel": "dedicated",
-        "reveal": "always"
+        "group": "equipe",
+        "focus": true
       }
     },
     {
-      "label": "Chamar Kleyton",
+      "label": "Abrir Kleyton",
       "type": "shell",
       "command": "claude",
-      "problemMatcher": [],
       "options": {
-        "cwd": "${workspaceFolder}/agentes/kleyton"
+        "cwd": "${workspaceFolder}/equipe/kleyton"
       },
       "isBackground": true,
+      "problemMatcher": [],
       "presentation": {
         "panel": "dedicated",
-        "reveal": "always"
+        "group": "equipe",
+        "focus": true
       }
     },
     {
-      "label": "Chamar toda a equipe",
+      "label": "Abrir a equipe toda",
       "dependsOn": [
-        "Chamar Maria",
-        "Chamar Anna",
-        "Chamar Kleyton"
+        "Abrir Maria",
+        "Abrir Anna",
+        "Abrir Kleyton"
       ],
-      "dependsOrder": "parallel",
+      "problemMatcher": []
+    },
+    {
+      "label": "Ligar o escritório ao Claude Code (uma vez)",
+      "type": "shell",
+      "command": "npm run mod:install",
       "problemMatcher": []
     }
   ]
