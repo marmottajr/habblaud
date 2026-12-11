@@ -28,8 +28,8 @@ export interface WorldOptions {
   carArrivals?: boolean;
 }
 
-/** Núcleo do prédio: completo (recepção, banheiros, copa e lounge) ou compacto (recepção e um lounge com copa). */
-export type CoreLayout = 'full' | 'compact';
+/** Núcleo do prédio: completo (recepção, banheiros, copa e lounge), compacto (recepção e um lounge com copa) e individual (sala de projetos com três cubículos). */
+export type CoreLayout = 'full' | 'compact' | 'individual';
 
 /** Tema que o renderer desenha: o escritório original ('none') ou um dos sazonais. */
 export type SeasonalTheme = 'none' | 'christmas' | 'halloween';

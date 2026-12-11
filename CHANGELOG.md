@@ -10,6 +10,18 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Layout individual:** em **Configurações › Layout do escritório**, a opção **Individual** divide a sala de projetos
+  em três cubículos iguais na horizontal, com divisórias e entradas pelo corredor. Contribuição de @edu-lara (#295).
+
+### Alterado
+
+- **Nomes dos layouts:** o seletor **Layout do escritório** oferece **Completo**, **Compacto** e **Individual**, com nomes
+  padronizados em inglês, espanhol e francês. O aviso destaca as opções em negrito, explica que o layout Individual
+  mantém as quatro áreas comuns no núcleo do prédio, como no layout completo, e divide a sala de projetos em três
+  cubículos. Também informa que mudar o layout recarrega a página. Contribuição de @edu-lara (#295).
+
 ## [1.0.8] - 2026-12-11
 
 ### Adicionado
@@ -60,6 +72,7 @@ do meio (0.**3**.0).
   máquina de quem instala (sem caminhos fixos), liga o serviço e não roda o build: antes, `npm run build`. Também há
   `service:uninstall` e `service:status`. Não mexe em unidade feita à mão sem `--force`. Para subir no boot sem login,
   rode `loginctl enable-linger $USER`; o instalador só avisa.
+
 ### Corrigido
 
 - **A conversa reaberta volta com o mesmo visual.** A aparência sorteada vinha do processo, então `claude --resume`
@@ -68,17 +81,20 @@ do meio (0.**3**.0).
 - **A sessão não perde mais o próprio nome por causa de um personagem que ela mesma salvou noutra sala** (ex.: num
   worktree apagado depois). No reinício, o nome dela contava como ocupado e ela voltava com outro nome e sem o visual;
   agora o personagem de uma sala nunca bloqueia a dona dele, e um nome trocado por conflito mantém a aparência.
+
 ### Adicionado
 
 - **Salas com o título da sessão (opcional).** Com `HABBLAUD_ROOM_TITLES=1`, cada sala usa o título da sessão do
   agente principal (o mesmo da lista lateral) em vez do nome da pasta, o que ajuda nas sessões sem projeto, cujas
   pastas têm nomes como `scratch-2026-10-18-ddf245`. O nome dado em Renomear continua valendo, e sem título a sala
   mantém o nome da pasta. Desligado por padrão.
+
 ### Corrigido
 
 - **Contagem regressiva no idioma escolhido.** Em inglês, espanhol e francês, a contagem até o reinício do uso (e as
   outras contagens regressivas) saía com o "em" em português ("resets at 18:50 (em 3 h 52 min)"); em francês, as
   durações de dias usavam "d" no lugar de "j".
+
 ### Adicionado
 
 - **Salas comuns compactas:** em **Configurações › Escritório › Salas comuns**, a opção **Compactas** troca os
@@ -86,6 +102,7 @@ do meio (0.**3**.0).
   TV), ao lado da recepção. O núcleo passa a ocupar uma coluna em vez de duas, e as salas de projeto começam mais
   perto da entrada. Sem banheiros, ping-pong e fliperama, os agentes ociosos fazem as outras atividades. A página
   recarrega ao trocar; o padrão continua sendo **Completas**.
+
 ### Adicionado
 
 - **Estado da sala na placa e na luz:** a faixa à esquerda da placa de cada sala de projeto passa a mostrar o estado
@@ -99,19 +116,23 @@ do meio (0.**3**.0).
   termina sozinho (`pnpm dev`, `vite`, `next dev`, `nodemon`, `--watch`, `docker compose up` sem `-d`...) não conta
   como espera desde o início; qualquer outro, depois de 10 minutos. O agente fica ocioso e o shell continua listado
   nos detalhes.
+
 ### Adicionado
 
 - **Cidade dos projetos.** Um botão novo na barra do topo mostra uma rua em pixel art com um prédio por projeto
   aberto no escritório, numa rua por disco (C:, D:). Os worktrees entram no prédio do projeto, os andares crescem
   com os commits do git e cada janela acesa é uma sessão. Clicar num prédio deixa no escritório só as salas daquele
   projeto; o selo “Prédio” na barra volta a mostrar todos.
+
 ### Corrigido
 
 - **Configurações: os botões das categorias de som (Avisos, Teclado, Elevador, Rodas) voltam a ter o texto
   centralizado.** O texto ficava encostado à esquerda.
+
 ### Corrigido
 
 - **Ajuda: a seção “Controles” ocupa a largura toda.** Ficava só na coluna da esquerda, com a da direita vazia.
+
 ### Adicionado
 
 - **O cartão “Pede permissão” explica em linguagem simples o que o agente quer fazer, com um selo de risco.** Quem
@@ -129,35 +150,42 @@ do meio (0.**3**.0).
   (`claude -p --model haiku`, sem hooks, plugins nem sessão gravada; tempo limite de 8 s; cache por pedido) uma frase
   melhor para cada pedido, por cima da explicação automática. Usa o plano de quem roda o Habblaud; o risco nunca
   muda.
+
 ### Alterado
 
 - **Terminal mais compacto:** a entrada das ferramentas (comando, diff, código) e a saída sem erro ficam recolhidas;
   aparecem o título e o "… +N linhas", que abre num clique (a busca abre sozinha o trecho achado). Saída de até 2
   linhas curtas continua à vista, e a saída com erro mostra as 6 primeiras linhas. A conversa fica cerca de 60% mais
   curta.
+
 ### Alterado
 
 - **Terminal pronto para escrever:** ao abrir o terminal de um agente, ao maximizar e ao restaurar (botão ou duplo
   clique na barra), o foco vai para a caixa de mensagem. Com a sessão encerrada ou sem caixa de mensagem, o foco
   continua na conversa, como antes.
+
 ### Corrigido
 
 - **Entregas: o avatar e o nome do agente continuam depois que ele sai do escritório.** A entrega só achava o agente
   enquanto ele estava aberto; encerrado, o cartão caía para a inicial e o título da sessão. Agora o servidor guarda o
   último nome e aparência de cada sessão e manda na entrega (só em memória: some ao reiniciar o servidor).
+
 ### Alterado
 
 - **Histórico: sessões de teste ficam de fora.** Sessão já encerrada que rodou numa pasta temporária (`/tmp`, ou a do
   sistema) ou que não tem nenhuma instrução sua (nem título, nem primeiro pedido) não aparece mais na lista. Vale para
   todas as ferramentas; sessão aberta no escritório aparece sempre.
+
 ### Alterado
 
 - **Escritório:** móveis do prédio e árvores, cercas e flores do lado de fora são pintados uma vez e reaproveitados
   a cada quadro, em vez de desenhados um a um: 72,8% → 58,5% de CPU a 30 quadros por segundo (medido com GPU).
+
 ### Corrigido
 
 - **Cache de sprites sem engasgo ao encher:** quando um cache de sprites (personagens, móveis, pisos, avatares) enche,
   ele agora descarta só a quarta parte mais antiga, em vez de zerar tudo e regenerar a tela toda de uma vez.
+
 ### Adicionado
 
 - **O nome do personagem de um subagente vem do tipo da chamada.** Um subagente disparado como
@@ -165,6 +193,7 @@ do meio (0.**3**.0).
   o que ele faz. Dois do mesmo tipo ao mesmo tempo ficam "Revisor" e "Revisor 2", pela mesma regra de
   sufixo que o sorteio já usava, e o nome derivado não rouba um nome em uso. Sem tipo na chamada (e no
   `workflow-subagent`, que é interno), continua o sorteio de sempre.
+
 ### Corrigido
 
 - **Com o Habblaud fechado, uma pergunta do agente deixava de poder ser respondida pela página, para sempre.** O
@@ -174,6 +203,7 @@ do meio (0.**3**.0).
   o hook pediu (`HABBLAUD_PERMISSION_TIMEOUT`, 5 min por omissão) ou o hook ter morrido.
 - **Uma pergunta com mais partes do que o escritório mostra dizia a coisa errada.** Sugeria instalar um plugin que já
   estava instalado; agora diz «esta pergunta só se responde no terminal», com as contas das duas.
+
 ### Corrigido
 
 - **Entregas: o cache dos arquivos deixou de expulsar tudo depois de algumas leituras.** Duas leituras do mesmo
@@ -857,6 +887,7 @@ idiomas.
   filtrados do histórico de sessões e da lista de subagentes e o "com" / "e" das rodas da vida social.
 - O mod do Claude Code fala o idioma de `HABBLAUD_LANG` (no ambiente do Claude Code): o aviso embaixo do prompt, o
   `/habblaud` e as mensagens de fora do ar. Sem a variável, continua em português.
+
 ### Mudado
 
 - Com uma conta só do Claude Code (e sem atalho no shell), ela se chama **Claude Code**, como a do Codex se chama
