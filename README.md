@@ -716,6 +716,10 @@ Codex account chip is hollow and carries the **CODEX** tag.
   Habblaud rereads them every minute, to catch a short session that has already closed); the card shows only the meters
   the plan has (on a weekly-only plan, just the week), how old the numbers are and "no quota" when the workspace has run
   out of credits.
+- **Launched by a Claude Code session:** a `codex exec` that a Claude Code session runs (a reviewer in an isolated copy
+  of the project, for example) joins that session's room instead of a room named after the temporary folder. The process
+  inherits `CLAUDE_CODE_SESSION_ID` and the hook sends it along; if that session isn't in the office, the folder's room
+  is used, as before.
 - **When the session comes in:** with the first message (that's when Codex records the project folder); a CLI that's open
   and still has no conversation doesn't show up.
 - **While it's open:** Habblaud checks that Codex still holds the session's lock (without ever locking it). On Windows
