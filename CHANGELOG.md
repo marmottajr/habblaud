@@ -16,7 +16,7 @@ do meio (0.**3**.0).
   Code (um revisor numa cópia isolada do projeto, por exemplo) entra na sala dessa sessão, e não numa sala com o nome
   da pasta temporária. O hook do Codex manda junto a sessão que o lançou (`CLAUDE_CODE_SESSION_ID`); se ela não estiver
   no escritório, vale a sala da pasta, como antes. Depois de atualizar, rode `npm run codex:install` de novo.
-  Contribuição de @gabrielphdc.
+  Contribuição de @gabrielphdc (#303).
 
 ### Corrigido
 
