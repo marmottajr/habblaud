@@ -23,6 +23,7 @@ import { AUDIO_BODY_MAX, type DictationService } from '../dictation/dictation';
 import type { DeliveryIndex } from '../deliveries/deliveries';
 import type { FileFetcher } from '../deliveries/fetcher';
 import { HOST_WAIT_MS } from '../host-wait';
+import { reportErrorCode } from '../sentry';
 import type { ProjectFolders } from '../projects/folders';
 import { ProjectTaskStore, TaskError, taskDelivery } from '../tasks/store';
 import { projectPathKey } from '../../shared/project-tasks';
@@ -347,7 +348,11 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
   const fail = (res: ServerResponse, err: unknown) => {
     if (res.headersSent) return void res.destroy();
     if (err instanceof HttpError) sendJson(res, err.status, { error: err.message });
-    else sendJson(res, 500, { error: tr('erro interno') });
+    else {
+      // Só o código fixo sai da máquina; a exceção original nunca é enviada.
+      void reportErrorCode('hub_http_internal_error');
+      sendJson(res, 500, { error: tr('erro interno') });
+    }
   };
 
   return (req, res, url) => {

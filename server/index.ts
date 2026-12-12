@@ -23,6 +23,7 @@ import { WindowsFocusMonitor } from './wellbeing/windows-focus';
 import { createWellbeingRoutes } from './wellbeing/http';
 import { describeStateMigration, legacyEnvWarning, migrateLegacyStateDir } from './legacy';
 import { errMsg, log } from './log';
+import { installFatalHandlers } from './sentry';
 import { NameStore } from './model/names';
 import { Office } from './model/office';
 import { RoomAliases } from './model/room-aliases';
@@ -60,6 +61,8 @@ import { DeliveryIndex } from './deliveries/deliveries';
 import { FileFetcher } from './deliveries/fetcher';
 
 setLocale('pt-BR');
+// Erros fatais viram código fixo no Sentry (inerte sem HABBLAUD_SENTRY_DSN).
+installFatalHandlers();
 const config = loadConfig();
 const startedAt = Date.now();
 
