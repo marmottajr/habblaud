@@ -6,7 +6,8 @@
 // ocupada", prova errada) nunca decidem, e sem chave o hook sai sem decidir. Também as rotas de permissão com a guarda
 // do hook do Codex (no Docker, de fora do loopback, só com prova). E o uso do plano: no SessionStart, Stop e SessionEnd o hook
 // lança em segundo plano a leitura no app-server do Codex (account/rateLimits/read) e manda o resultado para
-// POST /api/codex/usage; nos testes o Codex é um app-server falso (HABBLAUD_CODEX_BIN). HOME e CODEX_HOME sempre em
+// POST /api/codex/usage, no máximo a cada 5 min por conta e só nos eventos da sessão principal; nos testes o Codex é
+// um app-server falso (HABBLAUD_CODEX_BIN). HOME e CODEX_HOME sempre em
 // pastas temporárias; stdin e chaves sintéticos.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -32,6 +33,8 @@ const GATEWAY = '172.17.0.1';
 /** Cabeçalho do servidor de teste que troca o endereço de quem conecta (server/test/permission-server.ts). */
 const REMOTE = 'x-test-remote';
 const ALLOW = { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } };
+/** Thread de um subagente da sessão CODEX_THREAD (sintético). */
+const SUB_THREAD = '0199b0c0-5678-7abc-8def-0123456789ab';
 
 /** Funções exportadas pelo hook (JavaScript puro, sem tipos). */
 interface HookModule {
@@ -49,6 +52,11 @@ interface HookModule {
   rateLimitsOf(result: unknown): unknown;
   codexBin(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string;
   readRateLimits(bin: string, codexHome: string, env: NodeJS.ProcessEnv, timeoutMs?: number): Promise<unknown>;
+  USAGE_EVERY_MS: number;
+  usageStampPath(codexHome: string, env: NodeJS.ProcessEnv): string;
+  usageDue(codexHome: string, env: NodeJS.ProcessEnv, now?: number): boolean;
+  markUsage(codexHome: string, env: NodeJS.ProcessEnv, now?: number): void;
+  isMainSession(input: Record<string, unknown>): boolean;
 }
 const hook = (await import(pathToFileURL(HOOK).href)) as HookModule;
 
@@ -627,6 +635,8 @@ describe('hook.mjs do Codex: uso do plano lido no próprio Codex', () => {
     const bin = fakeCodex();
     const events = ['SessionStart', 'Stop', 'SessionEnd'];
     for (const name of events) {
+      // A leitura anterior desta conta já tem 5 min: cada evento lê (o limite tem o seu próprio teste).
+      hook.markUsage(codexHome, { HOME: home }, Date.now() - hook.USAGE_EVERY_MS);
       const r = await runHook(JSON.stringify(codexEvent(name)), { CODEX_HOME: codexHome, HABBLAUD_CODEX_BIN: bin, FAKE_CODEX_DELAY_MS: '4000' });
       expect(r).toMatchObject({ code: 0, stdout: '' });
       // O app-server falso só responde depois de 4 s: o hook já tinha saído.
@@ -652,6 +662,33 @@ describe('hook.mjs do Codex: uso do plano lido no próprio Codex', () => {
     expect(codexCalls(bin)).toEqual([]);
     expect(live.usage).toEqual([]);
   });
+
+  it('no máximo uma leitura a cada 5 min por conta (CODEX_HOME), e só nos eventos da sessão principal', async () => {
+    srv = await serve();
+    writeConfig({ port: srv.port });
+    const bin = fakeCodex();
+    const env = { CODEX_HOME: codexHome, HABBLAUD_CODEX_BIN: bin };
+    const reads = () => codexCalls(bin).filter((c) => 'argv' in (c as object));
+    // Fim de turno de um subagente (agent_id): não lê nem marca.
+    await runHook(JSON.stringify(codexEvent('Stop', { agent_id: SUB_THREAD, agent_type: 'worker' })), env);
+    expect(existsSync(hook.usageStampPath(codexHome, { HOME: home }))).toBe(false);
+    // A sessão principal lê no começo; o fim de turno e o fim de sessão logo depois, não.
+    for (const name of ['SessionStart', 'Stop', 'SessionEnd']) await runHook(JSON.stringify(codexEvent(name)), env);
+    // Outra conta tem a sua própria marca.
+    const outra = join(home, '.codex-pessoal');
+    mkdirSync(outra);
+    await runHook(JSON.stringify(codexEvent('Stop')), { ...env, CODEX_HOME: outra });
+    await waitFor(() => live.usage.length === 2, 15_000);
+    await new Promise((ok) => setTimeout(ok, 1_000));
+    expect(live.calls).toHaveLength(5);
+    expect(live.usage.map((u) => u.account).sort()).toEqual(['.codex-pessoal', '.codex-trabalho']);
+    expect(reads()).toHaveLength(2);
+    // Passados 5 min da última leitura, a conta lê de novo.
+    hook.markUsage(codexHome, { HOME: home }, Date.now() - hook.USAGE_EVERY_MS);
+    await runHook(JSON.stringify(codexEvent('Stop')), env);
+    await waitFor(() => live.usage.length === 3, 15_000);
+    expect(reads()).toHaveLength(3);
+  }, 30_000);
 
   it('--usage <CODEX_HOME>: lê e manda; app-server com erro ou sem binário: não manda nada e sai com 0', async () => {
     srv = await serve();
@@ -745,6 +782,32 @@ describe('hook.mjs do Codex (funções)', () => {
     expect(hook.codexHomeOf({ HOME: '/u' }, { transcript_path: 'relativo/sessions/2026/10/09/r.jsonl' })).toBe(join('/u', '.codex'));
     expect(hook.codexHomeOf({ HOME: '/u' }, { transcript_path: null })).toBe(join('/u', '.codex'));
     expect(hook.accountOf('/u/.codex')).toBe('.codex');
+  });
+
+  it('usageDue/markUsage: uma leitura a cada 5 min por CODEX_HOME; sem marca, ilegível ou no futuro: na hora', () => {
+    const env = { HOME: home };
+    const a = join(home, '.codex');
+    const b = join(home, '.codex-b');
+    const t = 1_900_000_000_000;
+    // Em ~/.habblaud, uma marca por conta (nada na pasta do Codex).
+    expect(hook.usageStampPath(a, env).startsWith(join(home, '.habblaud', 'codex-usage'))).toBe(true);
+    expect(hook.usageStampPath(a, env)).not.toBe(hook.usageStampPath(b, env));
+    expect(hook.usageDue(a, env, t)).toBe(true);
+    hook.markUsage(a, env, t);
+    expect(hook.usageDue(a, env, t + hook.USAGE_EVERY_MS - 1)).toBe(false);
+    expect(hook.usageDue(a, env, t + hook.USAGE_EVERY_MS)).toBe(true);
+    expect(hook.usageDue(b, env, t + 1)).toBe(true);
+    // O relógio voltou (marca no futuro) ou a marca está ilegível: lê.
+    expect(hook.usageDue(a, env, t - 1)).toBe(true);
+    writeFileSync(hook.usageStampPath(a, env), 'lixo');
+    expect(hook.usageDue(a, env, t)).toBe(true);
+  });
+
+  it('isMainSession: sem agent_id, ou com o próprio thread da sessão; com o de um subagente, não', () => {
+    expect(hook.isMainSession(codexEvent('Stop'))).toBe(true);
+    expect(hook.isMainSession(codexEvent('Stop', { agent_id: '' }))).toBe(true);
+    expect(hook.isMainSession(codexEvent('Stop', { agent_id: CODEX_THREAD.toUpperCase() }))).toBe(true);
+    expect(hook.isMainSession(codexEvent('Stop', { agent_id: SUB_THREAD }))).toBe(false);
   });
 
   it('permissionBody: provider codex, conta e só o que o Habblaud usa', () => {

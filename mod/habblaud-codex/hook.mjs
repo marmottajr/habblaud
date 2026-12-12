@@ -42,12 +42,14 @@
 // `--usage <CODEX_HOME>`. Ele abre `codex app-server` (com esse CODEX_HOME), pergunta
 // `account/rateLimits/read` (não roda modelo nenhum) e manda o uso, no formato `rate_limits` dos rollouts, para
 // POST /api/codex/usage, com a mesma prova. O binário: HABBLAUD_CODEX_BIN; no Windows, o codex.exe da extensão do
-// VS Code de versão mais nova; senão `codex` do PATH.
+// VS Code de versão mais nova; senão `codex` do PATH. Cada leitura abre um node e um app-server (até 20 s), então vale
+// no máximo uma a cada 5 min por conta: a marca da última fica em ~/.habblaud/codex-usage/, uma por CODEX_HOME (nada
+// se escreve na pasta do Codex), e só os eventos da sessão principal leem (os de um subagente trazem agent_id).
 import { spawn } from 'node:child_process';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_PORT = 4747;
@@ -85,6 +87,10 @@ const MAX_BODY = 200_000;
 export const USAGE_EVENTS = new Set(['SessionStart', 'Stop', 'SessionEnd']);
 /** Prazo da leitura no app-server do Codex (abrir, initialize e account/rateLimits/read). */
 const USAGE_TIMEOUT_MS = 20_000;
+/** Intervalo mínimo entre duas leituras do uso da mesma conta (CODEX_HOME), em todas as sessões dela. */
+export const USAGE_EVERY_MS = 5 * 60_000;
+/** Pasta, em ~/.habblaud, das marcas da última leitura do uso (uma por CODEX_HOME). */
+const USAGE_STAMP_DIR = 'codex-usage';
 
 const debug = process.env.HABBLAUD_HOOK_DEBUG === '1' ? (msg) => process.stderr.write(`[habblaud-codex] ${msg}\n`) : () => {};
 
@@ -363,6 +369,40 @@ function startUsageRefresh(codexHome, env = process.env) {
   }
 }
 
+/** Marca da última leitura do uso desta conta: ~/.habblaud/codex-usage/<sha256 do CODEX_HOME, 16 hex>.stamp. */
+export function usageStampPath(codexHome, env = process.env) {
+  const id = createHash('sha256').update(codexHome).digest('hex').slice(0, 16);
+  return join(env.HOME || homedir(), '.habblaud', USAGE_STAMP_DIR, `${id}.stamp`);
+}
+
+/** Está na hora de reler o uso desta conta? Sem marca, ilegível ou no futuro (o relógio voltou): sim. */
+export function usageDue(codexHome, env = process.env, now = Date.now()) {
+  try {
+    const last = Number(readFileSync(usageStampPath(codexHome, env), 'utf8'));
+    return !Number.isFinite(last) || last > now || now - last >= USAGE_EVERY_MS;
+  } catch {
+    return true;
+  }
+}
+
+/** Marca a leitura antes de lançá-la: dois hooks seguidos da mesma conta não abrem dois app-servers. */
+export function markUsage(codexHome, env = process.env, now = Date.now()) {
+  try {
+    const p = usageStampPath(codexHome, env);
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, String(now));
+  } catch (err) {
+    // sem marca, o próximo evento lê de novo
+    debug(`marca do uso: ${err?.message ?? err}`);
+  }
+}
+
+/** Evento da sessão principal? Os de um subagente trazem o thread dele em agent_id. */
+export function isMainSession(input) {
+  const agent = typeof input?.agent_id === 'string' ? input.agent_id.trim().toLowerCase() : '';
+  return !agent || agent === String(input.session_id).trim().toLowerCase();
+}
+
 function readStdin() {
   return new Promise((ok) => {
     const chunks = [];
@@ -416,7 +456,8 @@ async function call(base, method, path, body, timeoutMs, key) {
 
 /**
  * Manda o evento e, no PermissionRequest, decide o pedido (ou não). Devolve a saída a imprimir, ou undefined. Nunca lança.
- * `onUsage(codexHome)`: chamado num SessionStart, Stop ou SessionEnd que o Habblaud aceitou (200), para reler o uso.
+ * `onUsage(codexHome)`: chamado num SessionStart, Stop ou SessionEnd da sessão principal que o Habblaud aceitou (200),
+ * para reler o uso, no máximo a cada USAGE_EVERY_MS por conta (a marca é gravada antes da chamada).
  */
 export async function run(env = process.env, stdinText, onUsage) {
   const startedAt = Date.now();
@@ -440,7 +481,10 @@ export async function run(env = process.env, stdinText, onUsage) {
     const base = `http://127.0.0.1:${cfg.port}`;
     const sent = await call(base, 'POST', '/api/codex/events', eventBody(input, account, codexHome, launcherOf(env)), event === 'SessionEnd' ? SESSION_END_TIMEOUT_MS : EVENT_TIMEOUT_MS, key);
     debug(`${event}: ${sent ? `${sent.status} ${JSON.stringify(sent.json ?? null)}${sent.proven ? ' (provado)' : ''}` : 'Habblaud fora do ar'}`);
-    if (onUsage && sent?.status === 200 && USAGE_EVENTS.has(event)) onUsage(codexHome);
+    if (onUsage && sent?.status === 200 && USAGE_EVENTS.has(event) && isMainSession(input) && usageDue(codexHome, env)) {
+      markUsage(codexHome, env);
+      onUsage(codexHome);
+    }
     if (event !== 'PermissionRequest' || typeof input.tool_name !== 'string' || !input.tool_name) return undefined;
     // Sem resposta nem ao evento: o Habblaud está fora do ar (ou travado); a aprovação segue no terminal.
     if (!sent) return undefined;

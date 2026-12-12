@@ -30,7 +30,9 @@ do meio (0.**3**.0).
   a sessão gravou (e um `codex exec --ephemeral` nem grava): o cartão podia mostrar 8% com a janela de 5 h já esgotada.
   Agora, no começo e no fim de cada sessão e no fim de cada turno, o hook do Codex pergunta ao próprio Codex
   (`codex app-server`, `account/rateLimits/read`, sem rodar modelo nenhum), em segundo plano, e manda para a rota nova
-  `POST /api/codex/usage`. Depois de atualizar, rode `npm run codex:install` de novo. Contribuição de @gabrielphdc.
+  `POST /api/codex/usage`. A leitura acontece no máximo a cada 5 minutos por conta (`CODEX_HOME`) e só na sessão
+  principal, para não multiplicar processos com várias sessões abertas. Depois de atualizar, rode
+  `npm run codex:install` de novo. Contribuição de @gabrielphdc.
 
 ## [1.0.8] - 2026-12-11
 
