@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { installFatalHandlers, parseDsn, reportErrorCode } from './sentry';
+import { installFatalHandlers, parseDsn, reportErrorCode, resolveDsn } from './sentry';
 
 const DSN = 'https://chavepublica@o0.ingest.example.invalid/123456';
 
@@ -14,11 +14,29 @@ describe('reporter do Sentry', () => {
     expect(parseDsn('https://host/sem-projeto')).toBeUndefined();
   });
 
-  it('sem DSN é inerte: nada é enviado', async () => {
+  it('desligado por ambiente é inerte: nada é enviado', async () => {
     const fetchFn = vi.fn(async () => new Response('{}', { status: 200 }));
-    await expect(reportErrorCode('hub_teste_inerte', { env: {}, fetchFn })).resolves.toBe(false);
+    for (const off of ['', 'off', '0', 'false']) {
+      await expect(
+        reportErrorCode('hub_teste_inerte', { env: { HABBLAUD_SENTRY_DSN: off }, fetchFn }),
+      ).resolves.toBe(false);
+      expect(installFatalHandlers({ HABBLAUD_SENTRY_DSN: off })).toBe(false);
+    }
     expect(fetchFn).not.toHaveBeenCalled();
-    expect(installFatalHandlers({})).toBe(false);
+  });
+
+  it('sem ambiente usa o DSN padrão embutido; ambiente sobrescreve', async () => {
+    expect(parseDsn(resolveDsn({}))?.envelopeUrl).toContain('/api/4512557752451072/envelope/');
+    expect(resolveDsn({ HABBLAUD_SENTRY_DSN: DSN })).toBe(DSN);
+    const calls: string[] = [];
+    const fetchFn = vi.fn(async (url: string) => {
+      calls.push(url);
+      return new Response('{}', { status: 200 });
+    });
+    await expect(
+      reportErrorCode('hub_teste_padrao', { env: {}, fetchFn: fetchFn as unknown as typeof fetch }),
+    ).resolves.toBe(true);
+    expect(calls[0]).toContain('/api/4512557752451072/envelope/');
   });
 
   it('envia só o código fixo, sem nenhum dado da máquina', async () => {

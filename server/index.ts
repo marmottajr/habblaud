@@ -61,7 +61,7 @@ import { DeliveryIndex } from './deliveries/deliveries';
 import { FileFetcher } from './deliveries/fetcher';
 
 setLocale('pt-BR');
-// Erros fatais viram código fixo no Sentry (inerte sem HABBLAUD_SENTRY_DSN).
+// Erros fatais viram código fixo no Sentry (DSN embutido; HABBLAUD_SENTRY_DSN=off desliga).
 installFatalHandlers();
 const config = loadConfig();
 const startedAt = Date.now();

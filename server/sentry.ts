@@ -3,8 +3,26 @@
 //
 // Privacidade por desenho: só códigos fixos sintetizados saem da máquina.
 // A exceção original, mensagens, caminhos, nomes de banca/caso, tokens e
-// conteúdo de conversa NUNCA são enviados. Sem HABBLAUD_SENTRY_DSN no
-// ambiente o reporter é inerte — nenhuma instalação envia nada por padrão.
+// conteúdo de conversa NUNCA são enviados. O DSN padrão da distribuição vai
+// embutido (chave pública de ingestão, decisão do Bruno em 2026-12-12);
+// HABBLAUD_SENTRY_DSN sobrescreve, e vazio/"off" desliga o reporter.
+
+const DEFAULT_DSN =
+  'https://2974ec63bb96d2f4f259cb96f187a038@o4512557746094080.ingest.us.sentry.io/4512557752451072';
+
+/**
+ * Resolve o DSN efetivo: ambiente ausente usa o padrão embutido; ambiente
+ * vazio ou "off"/"0"/"false" desliga; qualquer outro valor sobrescreve.
+ */
+export function resolveDsn(env: NodeJS.ProcessEnv): string | undefined {
+  const fromEnv = env.HABBLAUD_SENTRY_DSN;
+  if (fromEnv === undefined) return DEFAULT_DSN;
+  const normalized = fromEnv.trim().toLowerCase();
+  if (normalized === '' || normalized === 'off' || normalized === '0' || normalized === 'false') {
+    return undefined;
+  }
+  return fromEnv;
+}
 
 export interface SentryTarget {
   envelopeUrl: string;
@@ -42,7 +60,7 @@ export interface ReportOptions {
  */
 export async function reportErrorCode(code: string, options: ReportOptions = {}): Promise<boolean> {
   const env = options.env ?? process.env;
-  const target = parseDsn(env.HABBLAUD_SENTRY_DSN);
+  const target = parseDsn(resolveDsn(env));
   if (!target) return false;
   const now = (options.now ?? Date.now)();
   const previous = lastSent.get(code);
@@ -84,11 +102,12 @@ export async function reportErrorCode(code: string, options: ReportOptions = {})
 
 /**
  * Registra os erros fatais do processo com código fixo e preserva o
- * comportamento padrão do Node (encerrar com código 1). Sem DSN, não
- * registra nada e o comportamento fica exatamente como antes.
+ * comportamento padrão do Node (encerrar com código 1). Com o reporter
+ * desligado (HABBLAUD_SENTRY_DSN vazio/"off"), não registra nada e o
+ * comportamento fica exatamente como antes.
  */
 export function installFatalHandlers(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (!parseDsn(env.HABBLAUD_SENTRY_DSN)) return false;
+  if (!parseDsn(resolveDsn(env))) return false;
   const fatal = (code: string) => {
     void reportErrorCode(code, { env }).finally(() => process.exit(1));
     setTimeout(() => process.exit(1), 3500).unref();
