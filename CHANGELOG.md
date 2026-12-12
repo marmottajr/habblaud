@@ -14,10 +14,10 @@ do meio (0.**3**.0).
 
 - **Novo agente não repete a mesma pasta.** Com o Habblaud no WSL, um projeto do Windows aparecia duas ou três vezes
   (`C:\projeto`, `c:\projeto` e `/mnt/c/projeto`); agora entra uma vez, com o caminho da sessão mais recente.
-  Contribuição de @gabrielphdc.
+  Contribuição de @gabrielphdc (#302).
 - **Codex e Claude Code do Windows na mesma pasta ficam na mesma sala.** Com o Habblaud no WSL ou no Docker, a sessão
   do Codex abria uma sala à parte (`C:/projeto`) ao lado da sala das sessões do Claude Code (`c/projeto`).
-  Contribuição de @gabrielphdc.
+  Contribuição de @gabrielphdc (#302).
 
 ## [1.0.8] - 2026-12-11
 
