@@ -85,9 +85,15 @@ iniciar um agente, pela interface e por chamada direta ao servidor; tudo é recu
 
 ### Functional Requirements
 
-- **FR-001**: O sistema MUST mostrar, num escritório só, as sessões de agentes lidas de várias pastas de sessão da
-  VM central: as do usuário de sistema do Paperclip e as cópias sincronizadas das sessões do OpenBot (Claude Code e
-  Codex).
+- **FR-001**: O sistema MUST mostrar, num escritório só, os agentes do Paperclip, obtidos da API do próprio
+  Paperclip (os agentes dele não gravam sessões do Claude Code em disco: cada execução vai para o log interno do
+  Paperclip), e as sessões do OpenBot, lidas das cópias sincronizadas das pastas de sessão (Claude Code e Codex).
+- **FR-001a**: Cada agente MUST aparecer com o nome e o cargo reais da sua origem: no Paperclip, o nome e o cargo
+  cadastrados nele; no OpenBot, o nome do agente, ligado à pasta de trabalho dele (uma pasta por agente). Nome
+  sorteado só para quem não tiver nome conhecido (por exemplo, subagentes).
+- **FR-001b**: Os agentes do Paperclip MUST ficar numa sala por empresa (ou projeto) do Paperclip, trabalhando
+  quando há execução em andamento e com a tarefa (issue) atual como atividade; os do OpenBot, numa sala com o nome
+  do agente ou da equipe, nunca com o identificador técnico da pasta.
 - **FR-002**: Cada origem de sessões MUST aparecer como uma conta própria e identificável (por exemplo
   "Paperclip", "OpenBot Claude", "OpenBot Codex").
 - **FR-003**: O sistema MUST validar a credencial do login da empresa (assinatura, aplicação de destino, emissor e
@@ -114,7 +120,9 @@ iniciar um agente, pela interface e por chamada direta ao servidor; tudo é recu
 - **Usuário**: pessoa identificada pelo email vindo do login da empresa.
 - **Regra de acesso**: email e a lista de contas que ele vê (ou "todas").
 - **Conta**: uma origem de sessões (uma pasta de sessões de um usuário de sistema numa VM), com nome exibido.
-- **Sessão / agente**: personagem no escritório, sempre pertencente a uma conta.
+- **Sessão / agente**: personagem no escritório, sempre pertencente a uma conta, com nome e cargo.
+- **Cadastro de nomes do OpenBot**: liga a pasta de trabalho de cada agente ao nome e ao cargo dele; fica fora do
+  repositório.
 
 ## Success Criteria *(mandatory)*
 
@@ -126,14 +134,16 @@ iniciar um agente, pela interface e por chamada direta ao servidor; tudo é recu
 - **SC-003**: 100% das requisições sem credencial válida são recusadas sem dado.
 - **SC-004**: 100% das tentativas de terminal, aprovação, mensagem e início de agente no modo central são recusadas.
 - **SC-005**: Com o modo central desligado, a suíte de testes do Habblaud original passa sem alteração.
+- **SC-007**: 100% dos agentes principais do Paperclip e do OpenBot aparecem com o nome e o cargo reais.
 - **SC-006**: Nenhuma instalação nas máquinas dos usuários: acesso só pelo navegador.
 
 ## Assumptions
 
 - O escritório central fica atrás do login da empresa (Cloudflare Access), que já autentica as pessoas; o
   Habblaud só valida a credencial e aplica as permissões.
-- O Habblaud roda na VM que hospeda o Paperclip, como um usuário de serviço com leitura das pastas de sessão do
-  Paperclip.
+- O Habblaud roda na VM que hospeda o Paperclip e lê o Paperclip pela API dele, com uma chave só de leitura
+  (verificado em 2026-12-14: as execuções dos agentes ficam no log interno do Paperclip, não em sessões do Claude
+  Code).
 - As sessões do OpenBot chegam por sincronização de pastas de uma VM para a outra, só de ida, só as pastas de
   sessão (sem configurações nem credenciais). O volume medido em 2026-12-14 é pequeno (dezenas de MB).
 - Usuários previstos: um administrador (vê tudo) e um operador comercial (vê só o Paperclip). Poucos usuários;
