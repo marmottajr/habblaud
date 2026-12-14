@@ -4029,4 +4029,6 @@ export const EN: Readonly<Record<string, string>> = {
   "o agente não tem execução em andamento": "the agent has no execution in progress",
   "o registro de ações está indisponível; nada foi feito": "the action log is unavailable; nothing was done",
   "Vira um comentário na tarefa em andamento do agente. Enter manda; Shift+Enter quebra a linha.": "It becomes a comment on the agent's current task. Enter sends; Shift+Enter adds a line.",
+  "o agente mudou de tarefa; confira e mande de novo": "the agent moved to another task; check and send again",
+  "a execução mudou; confira antes de cancelar": "the execution changed; check before cancelling",
 };

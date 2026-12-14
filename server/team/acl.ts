@@ -112,6 +112,12 @@ export class AclFile {
     return (account && byAccount?.get(account)) || byAccount?.get('*') || 'viewer';
   }
 
+  /** Opera ou administra alguma conta? (independe de quais contas a fonte já leu) */
+  canOperate(email: string): boolean {
+    this.reload();
+    return [...(this.acl.roles.get(email.toLowerCase())?.values() ?? [])].some((r) => r !== 'viewer');
+  }
+
   accountsOf(email: string): AccountSet | undefined {
     this.reload();
     return this.acl.users.get(email.trim().toLowerCase());

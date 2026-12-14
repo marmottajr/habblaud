@@ -13,6 +13,8 @@ export interface AuditEntry {
   target?: string;
   /** O código escrito no texto que foi para o Paperclip. */
   code?: string;
+  /** Decisão tomada numa aprovação. */
+  choice?: string;
   result: 'attempt' | 'ok' | 'denied' | 'failed';
   status: number;
 }

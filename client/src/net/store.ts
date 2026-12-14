@@ -315,9 +315,9 @@ export class OfficeStore {
    * (agente que não recebe mensagens, fila cheia, acesso que não é local...). Sem conexão com o servidor: lança.
    * No ?mock=1 a entrega é fictícia (o simulador põe a atividade no agente).
    */
-  async sendMessage(agentId: string, text: string, attachments: readonly string[] = []): Promise<{ message: OutboxMessage } | { error: string }> {
+  async sendMessage(agentId: string, text: string, attachments: readonly string[] = [], draft?: { ref: string; task?: string }): Promise<{ message: OutboxMessage } | { error: string }> {
     if (this.mock) return this.mockSend(agentId, text);
-    const body0 = JSON.stringify({ agentId, text, ...(attachments.length ? { attachments } : {}) });
+    const body0 = JSON.stringify({ agentId, text, ...(attachments.length ? { attachments } : {}), ...draft });
     const res = await fetch('/api/messages', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body0 });
     let body: unknown;
     try {

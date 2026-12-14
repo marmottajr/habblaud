@@ -8,7 +8,7 @@ Fonte das rotas: o servidor do Paperclip instalado (`@paperclipai/server`, `dist
 | Ação | Rota | Corpo | Observação |
 |---|---|---|---|
 | Listar aprovações pendentes | `GET /api/companies/:companyId/approvals?status=pending` | | leitura, já no modelo da v1 |
-| Aprovar | `POST /api/approvals/:id/approve` | `{ decisionNote? }` | `assertBoard`; devolve `applied` |
+| Aprovar | `POST /api/approvals/:id/approve` | `{ decisionNote? }` | `assertBoard`; devolve a aprovação (com `status`) |
 | Rejeitar | `POST /api/approvals/:id/reject` | `{ decisionNote? }` | `assertBoard` |
 | Pedir revisão | `POST /api/approvals/:id/request-revision` | `{ decisionNote? }` | `assertBoard` |
 | Comentar na aprovação | `POST /api/approvals/:id/comments` | `{ body }` | |
@@ -101,9 +101,9 @@ Por ser maior e independente das ações, US4 é a última fase e pode virar uma
 
 - Comentar numa issue atribuída e criar uma issue atribuída **já acordam o responsável**: o escritório não chama
   `wakeup`. A mensagem só é aceita quando o agente é o responsável atual da issue em execução (lida na hora).
-- `clientRequestId` é guardado para sempre; repetir com texto diferente dá conflito. Cada envio tem uma chave
-  aleatória, guardada em memória enquanto o Paperclip não confirma (reenvio usa a mesma); o código escrito no
-  comentário sai dela e vai no registro. Mesmo texto em menos de 5 s depois de gravado não vira outro comentário.
+- `clientRequestId` é guardado para sempre; repetir com texto diferente dá conflito. A página cria um `ref` por
+  rascunho e o mantém até o envio dar certo; chave = hash de (email, agente, issue, ref, texto), e o código escrito no
+  comentário sai dela. O rascunho também leva a referência opaca da tarefa mostrada; cancelar leva a da execução.
 - Antes de comentar, a execução em andamento é relida: tarefa diferente da que a página mostrava = recusa.
 - Issue nova não tem chave: trava + recusa de repetição (mesmo agente e título) por 5 min, marcada antes da chamada.
 - Trava em memória por (usuário, agente, tipo) enquanto a ação está em andamento.

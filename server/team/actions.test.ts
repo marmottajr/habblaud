@@ -52,6 +52,7 @@ function setup(status = 200) {
     acl: {
       accountsOf: (e) => ACL.users.get(e),
       roleOf: (e, a) => (a && ACL.roles.get(e)?.get(a)) || ACL.roles.get(e)?.get('*') || 'viewer',
+      canOperate: (e) => [...(ACL.roles.get(e)?.values() ?? [])].some((r) => r !== 'viewer'),
     },
     audit: (e) => state.auditOk && audit.push(e) > 0,
     origin: ORIGIN,
@@ -63,7 +64,9 @@ function setup(status = 200) {
     }) as unknown as IncomingMessage;
     return actions.handle(req, actionRoute(path)!, email);
   };
-  return { run, calls, audit, state, actions, release: () => release?.() };
+  const team = () => actions.decorate({ id: 'paperclip:a1' } as unknown as AgentInfo, { id: 'paperclip:a1' } as unknown as AgentInfo, 'adm@example.com').team!;
+  const message = (text: string, extra: Record<string, unknown> = {}) => ({ agentId: 'paperclip:a1', text, ref: 'r-1', task: team().task, ...extra });
+  return { run, calls, audit, state, actions, team, message, release: () => release?.() };
 }
 
 const decide = (id: string) => `/api/permissions/${id}/decision`;
@@ -95,32 +98,32 @@ describe('ações do modo equipe', () => {
     const t = setup();
     expect((await t.run('op@example.com', decide('routine'), { behavior: 'revise', message: 'ajuste' })).status).toBe(200);
     expect((await t.run('adm@example.com', decide('hire'), { behavior: 'allow' })).status).toBe(200);
-    expect((await t.run('adm@example.com', '/api/team/agents/paperclip%3Aa1/cancel', {})).status).toBe(200);
+    expect((await t.run('adm@example.com', '/api/team/agents/paperclip%3Aa1/cancel', { run: 'outra' })).status).toBe(409);
+    expect((await t.run('adm@example.com', '/api/team/agents/paperclip%3Aa1/cancel', { run: t.team().run })).status).toBe(200);
+    expect(t.audit.find((e) => e.kind === 'decision' && e.result === 'ok')?.choice).toBe('request-revision');
     expect(t.calls.map((c) => c.path)).toEqual(['/approvals/routine/request-revision', '/approvals/hire/approve', '/heartbeat-runs/r1/cancel']);
     expect(t.calls[0].body.decisionNote).toContain('ajuste');
     expect(JSON.stringify(t.audit)).not.toContain('ajuste');
   });
 
-  it('mensagem: sem resposta, o reenvio repete chave e corpo; depois de gravada, outro envio é outro comentário', async () => {
-    const t = setup(502);
-    const send = () => t.run('op@example.com', '/api/messages', { agentId: 'paperclip:a1', text: 'continue' });
-    await send();
-    t.state.reply = 201;
+  it('mensagem: o reenvio do mesmo rascunho é o mesmo comentário; rascunho novo é outro', async () => {
+    const t = setup(201);
+    const send = (extra: Record<string, unknown> = {}) => t.run('op@example.com', '/api/messages', t.message('continue', extra));
+    expect((await send()).status).toBe(201);
     t.state.at += 61_000;
     await send();
+    await send({ ref: 'r-2' });
     expect(t.calls[1].body).toEqual(t.calls[0].body);
-    expect(t.audit.at(-1)?.code).toBe(String(t.calls[1].body.clientRequestId).slice(0, 8));
-    await send(); // clique repetido
-    expect(t.calls).toHaveLength(2);
-    t.state.at += 6_000;
-    await send();
-    expect(t.calls[2].body.clientRequestId).not.toBe(t.calls[1].body.clientRequestId);
-    expect(t.calls.every((c) => c.path === '/issues/i1/comments')).toBe(true);
+    expect(t.calls[2].body.clientRequestId).not.toBe(t.calls[0].body.clientRequestId);
+    expect(t.audit.at(-1)?.code).toBe(String(t.calls[2].body.clientRequestId).slice(0, 8));
+    expect((await send({ task: 'de-outra' })).status).toBe(409);
+    expect((await send({ ref: '' })).status).toBe(400);
+    expect(t.calls.map((c) => c.path)).toEqual(['/issues/i1/comments', '/issues/i1/comments', '/issues/i1/comments']);
   });
 
   it('mensagem recusada se a execução mudou de tarefa ou o responsável é outro', async () => {
     const t = setup(201);
-    const send = () => t.run('op@example.com', '/api/messages', { agentId: 'paperclip:a1', text: 'oi' });
+    const send = () => t.run('op@example.com', '/api/messages', t.message('oi'));
     t.state.issue = 'i9';
     expect((await send()).status).toBe(409);
     t.state.issue = 'i1';
@@ -170,7 +173,8 @@ describe('ações do modo equipe', () => {
     // Contratação na frente da fila: o operador vê a aprovação de rotina que vem depois.
     expect(t.actions.decorate(hire, mine, 'op@example.com').permission?.id).toBe('routine');
     expect(t.actions.decorate(hire, mine, 'adm@example.com').permission?.id).toBe('hire');
-    expect(t.actions.decorate(hire, mine, 'op@example.com').team).toEqual({ role: 'operator', paused: false, running: true });
+    expect(t.actions.decorate(hire, mine, 'op@example.com').team).toMatchObject({ role: 'operator', paused: false, running: true });
+    expect(JSON.stringify(t.actions.decorate(hire, mine, 'op@example.com').team)).not.toContain('i1');
   });
 
   it('email repetido com outra caixa derruba o arquivo', () => {

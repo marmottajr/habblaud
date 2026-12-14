@@ -91,6 +91,11 @@ export class TeamHttp {
     return this.clients.size;
   }
 
+  /** A ACL mudou: a página reconecta e relê o que pode fazer. */
+  reconnect(): void {
+    for (const c of this.clients) this.drop(c);
+  }
+
   /** Revalida cada transmissão: fecha as vencidas e as de quem perdeu o acesso; aplica mudanças de ACL. */
   recheck(): void {
     for (const c of this.clients) if (this.live(c)) this.write(c, ': ping\n\n');
@@ -111,7 +116,7 @@ export class TeamHttp {
   pushSnapshot(snap: OfficeSnapshot): void {
     for (const c of this.clients) {
       if (!this.live(c)) continue;
-      const mine = filterSnapshot(snap, c.set, this.extras(c.email, snap));
+      const mine = filterSnapshot(snap, c.set, this.extras(c.email));
       c.visible = new Set(mine.agents.map((a) => a.id));
       this.write(c, frame('snapshot', mine));
     }
@@ -134,12 +139,12 @@ export class TeamHttp {
   }
 
   /** O que o papel do usuário devolve ao recorte; sem ações, nada. */
-  private extras(email: string, snap: OfficeSnapshot): Extras | undefined {
+  private extras(email: string): Extras | undefined {
     const actions = this.deps.actions;
     if (!actions) return undefined;
     return {
       decorate: (original, mine) => actions.decorate(original, mine, email),
-      messages: actions.canAct(email, snap.accounts.map((a) => a.id)),
+      messages: actions.canAct(email),
     };
   }
 
@@ -204,12 +209,12 @@ export class TeamHttp {
 
     const snapshot = () => {
       const snap = this.deps.snapshot();
-      return filterSnapshot(snap, set, this.extras(email, snap));
+      return filterSnapshot(snap, set, this.extras(email));
     };
     if (path === '/api/snapshot') return send(res, 200, snapshot());
     if (path === '/api/access') {
       // remote: true mostra o "Sair" (vai ao logout do Access) e esconde o modo demonstração.
-      const can = !!this.extras(email, this.deps.snapshot())?.messages;
+      const can = !!this.extras(email)?.messages;
       return send(res, 200, { remote: true, local: false, permissions: can, messages: can, terminal: false, spawn: false, world: false });
     }
     if (path === '/api/health') return send(res, 200, { ok: true });
@@ -243,7 +248,7 @@ export class TeamHttp {
       'X-Accel-Buffering': 'no',
     });
     const full = this.deps.snapshot();
-    const snap = filterSnapshot(full, set, this.extras(email, full));
+    const snap = filterSnapshot(full, set, this.extras(email));
     const c: Client = { res, email, set, until, visible: new Set(snap.agents.map((a) => a.id)) };
     res.write('retry: 2000\n\n');
     res.write(frame('snapshot', snap));

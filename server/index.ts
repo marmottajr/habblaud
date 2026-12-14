@@ -162,7 +162,7 @@ const office = new Office({
   accountName: (id) => accounts.find(id)?.detected.name,
   terminal: config.terminal,
   // No modo equipe as aprovações pendentes do Paperclip entram como pedidos (server/sources/paperclip/source.ts).
-  permissions: () => late.paperclip?.permissions() ?? late.permissions?.snapshot() ?? new Map(),
+  permissions: () => new Map([...(late.permissions?.snapshot() ?? []), ...(late.paperclip?.permissions() ?? [])]),
   messages: config.messages ? () => late.messages?.reachable() ?? new Set() : undefined,
   ptys: () => (late.ptys ? { status: late.ptys.status(), list: late.ptys.list() } : { status: { enabled: false, reason: late.ptyOff ?? tr('desligado') }, list: [] }),
   updates: () => updates.status(),
@@ -493,6 +493,7 @@ if (team) {
     warn: (m) => log.warn(m),
   });
   teamHttp = th;
+  acl.onChange(() => th.reconnect());
   hub.onSnapshot((snap) => th.pushSnapshot(snap));
   hub.onFeed((items) => th.pushFeed(items));
   hub.onNotice((n) => th.pushNotice(n));

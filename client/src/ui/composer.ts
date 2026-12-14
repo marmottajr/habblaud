@@ -99,6 +99,8 @@ export class MessageComposer {
   private canDictate = false;
   /** Agente do Paperclip (modo equipe): a mensagem vira comentário na tarefa, sem anexos. */
   private paperclip = false;
+  /** Por agente do Paperclip: identidade do rascunho (reenvio não duplica) e a tarefa para a qual foi escrito. */
+  private draftRefs = new Map<string, { ref: string; task?: string }>();
   /** Menu de comandos de barra: a lista de cada agente (com a hora da busca), o que está na tela e o destaque. */
   private menu: HTMLElement;
   private commandLists = new Map<string, { at: number; list: SessionCommand[] }>();
@@ -127,6 +129,9 @@ export class MessageComposer {
     });
     this.box.addEventListener('input', () => {
       this.drafts.set(this.agentId, this.box.value);
+      // O rascunho nasce preso à tarefa que está na tela (modo equipe).
+      if (!this.box.value) this.draftRefs.delete(this.agentId);
+      else if (this.paperclip) this.draftRef(this.agentId);
       this.resize();
       this.syncButton();
       this.menuClosed = false;
@@ -534,6 +539,15 @@ export class MessageComposer {
     this.ctx.invalidate();
   }
 
+  private draftRef(agentId: string): { ref: string; task?: string } {
+    let ref = this.draftRefs.get(agentId);
+    if (!ref) {
+      ref = { ref: crypto.randomUUID(), task: this.ctx.store.agent(agentId)?.team?.task };
+      this.draftRefs.set(agentId, ref);
+    }
+    return ref;
+  }
+
   private async send(): Promise<void> {
     const agentId = this.agentId;
     const raw = this.box.value;
@@ -554,15 +568,18 @@ export class MessageComposer {
         }
         ids.push(up.id);
       }
-      r = failed ? { error: failed } : await this.ctx.store.sendMessage(agentId, messageText(raw), ids);
+      r = failed ? { error: failed } : await this.ctx.store.sendMessage(agentId, messageText(raw), ids, this.paperclip ? this.draftRef(agentId) : undefined);
     } catch {
       r = { error: OFFLINE_ERROR };
     }
     if ('error' in r) {
-      // Recusada: o texto continua na caixa para tentar de novo.
+      // Recusada: o texto continua na caixa para tentar de novo. A pessoa viu o erro: vale a tarefa de agora.
+      const ref = this.draftRefs.get(agentId);
+      if (ref && r.error !== OFFLINE_ERROR) ref.task = this.ctx.store.agent(agentId)?.team?.task;
       this.setState(agentId, { phase: 'rejected', error: r.error, at: Date.now() });
       return;
     }
+    this.draftRefs.delete(agentId);
     // Na fila: os anexos mandados saem da caixa (os colados enquanto o envio ia ficam para a próxima).
     for (const f of files) this.removeFile(agentId, f);
     // E a caixa esvazia (a não ser que você tenha continuado a escrever enquanto o envio ia).

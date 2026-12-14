@@ -231,7 +231,8 @@ export interface AgentInfo {
   /** Pergunta de fim de turno esperando resposta (ver PendingReply). Responder = mandar uma mensagem. */
   reply?: PendingReply;
   /** Modo equipe: o que este usuário (operador ou admin) pode fazer com um agente do Paperclip. */
-  team?: { role: 'operator' | 'admin'; paused: boolean; running: boolean };
+  /** `task` e `run` são referências opacas da tarefa e da execução mostradas: a ação devolve a que a pessoa viu. */
+  team?: { role: 'operator' | 'admin'; paused: boolean; running: boolean; task?: string; run?: string };
 }
 
 export interface RoomInfo {
