@@ -4037,6 +4037,7 @@ export const ES: Readonly<Record<string, string>> = {
   "Sua conta do Paperclip ainda não está ligada ao escritório. Peça ao administrador.": "Tu cuenta de Paperclip aún no está vinculada a la oficina. Pídelo al administrador.",
   "Suas pendências": "Tus pendientes",
   "Suas pendências: {0}": "Tus pendientes: {0}",
+  "Última leitura: {0}": "Última lectura: {0}",
   "Travada": "Bloqueada",
   "Você": "Tú",
   "Voltar para a lista": "Volver a la lista",

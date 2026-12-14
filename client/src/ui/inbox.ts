@@ -39,6 +39,8 @@ export class Inbox implements UiComponent {
   private loading = false;
   private detail: InboxDetail | null = null;
   private busy = false;
+  /** Identifica o rascunho deste item: o reenvio não duplica o comentário. */
+  private draft = '';
   private started = false;
 
   constructor(private readonly ctx: UiContext) {
@@ -94,15 +96,19 @@ export class Inbox implements UiComponent {
     }).catch(() => {
       throw new Refused(failed, 0);
     });
-    const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-    if (!res.ok) throw new Refused(data.error ?? failed, res.status);
-    return data;
+    const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+    // 200 sem o JSON esperado (ex.: página de login) não é sucesso.
+    const ok = !!data && (body !== undefined ? 'ok' in data : 'items' in data || 'ref' in data);
+    if (!res.ok || !ok) throw new Refused(data?.error ?? failed, res.status);
+    return data as T;
   }
 
   private async load(): Promise<void> {
     try {
       this.list = await this.call<InboxList>('');
       this.error = '';
+      // Conta desligada: a conversa aberta sai da tela.
+      if (!this.list.linked && this.detail) this.back();
     } catch (e) {
       this.error = e instanceof Error ? e.message : String(e);
     }
@@ -118,7 +124,10 @@ export class Inbox implements UiComponent {
     if (this.detail) return this.drawDetail(this.detail);
     const children: Node[] = [];
     for (const text of [this.notice, this.error]) if (text) children.push(h('p', { class: 'ui-inbox__note', role: 'status', text }));
-    if (!this.list) children.push(h('p', { class: 'ui-inbox__note', text: tr('Carregando...') }));
+    if (this.error && this.list) children.push(h('p', { class: 'ui-inbox__note', text: tr('Última leitura: {0}', [formatDateTime(this.list.at)]) }));
+    if (!this.list) {
+      if (!this.error) children.push(h('p', { class: 'ui-inbox__note', text: tr('Carregando...') }));
+    }
     else if (!this.list.linked) children.push(h('p', { class: 'ui-inbox__note', text: tr('Sua conta do Paperclip ainda não está ligada ao escritório. Peça ao administrador.') }));
     else if (!this.list.items.length) children.push(h('p', { class: 'ui-inbox__note', text: tr('Nada esperando por você.') }));
     else for (const item of this.list.items) children.push(this.row(item));
@@ -135,6 +144,7 @@ export class Inbox implements UiComponent {
       { class: 'ui-inbox__item', type: 'button', on: { click: () => void this.open(item.ref) } },
       h('span', { class: 'ui-inbox__title', text: item.title }),
       h('span', { class: 'ui-inbox__meta', text: this.meta(item) }),
+      item.why ? h('span', { class: 'ui-inbox__meta', text: item.why }) : null,
     );
   }
 
@@ -148,6 +158,7 @@ export class Inbox implements UiComponent {
       if (mine !== this.opening) return;
       this.loading = false;
       this.detail = detail;
+      this.draft = crypto.randomUUID();
       this.draw();
     } catch (e) {
       if (mine === this.opening) this.back(e instanceof Error ? e.message : String(e));
@@ -164,16 +175,26 @@ export class Inbox implements UiComponent {
     void this.load();
   }
 
+  /** O que foi escrito e marcado, pelo nome de cada campo. */
+  private typed(): Map<string, string | boolean> {
+    const fields = this.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-key]');
+    return new Map([...fields].map((f) => [f.dataset.key!, f instanceof HTMLInputElement ? f.checked : f.value]));
+  }
+
   /** O item mudou: traz o estado novo sem apagar o que a pessoa escreveu. */
-  private async refresh(ref: string, draft: string, message: string): Promise<void> {
+  private async refresh(ref: string, message: string): Promise<void> {
+    const typed = this.typed();
     const mine = ++this.opening;
     try {
       const detail = await this.call<InboxDetail>(`/${ref}`);
       if (mine !== this.opening) return;
       this.detail = detail;
       this.draw();
-      const field = this.body.querySelector<HTMLTextAreaElement>('textarea.ui-inbox__input');
-      if (field) field.value = draft;
+      for (const f of this.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-key]')) {
+        const v = typed.get(f.dataset.key!);
+        if (typeof v === 'string') f.value = v;
+        else if (v !== undefined && f instanceof HTMLInputElement) f.checked = v;
+      }
       const status = this.body.querySelector('.ui-inbox__status');
       if (status) setText(status, message);
     } catch {
@@ -189,6 +210,7 @@ export class Inbox implements UiComponent {
       h('p', { class: 'ui-inbox__meta', text: this.meta(d) }),
     ];
     if (d.href) children.push(h('a', { class: 'ui-link-btn', text: tr('Abrir no Paperclip'), attrs: { href: d.href, target: '_blank', rel: 'noopener noreferrer' } }));
+    if (d.why) children.push(h('p', { class: 'ui-inbox__note', text: d.why }));
     if (d.description) children.push(h('p', { class: 'ui-inbox__text', text: d.description }));
     for (const c of d.comments) {
       children.push(
@@ -205,14 +227,23 @@ export class Inbox implements UiComponent {
       if (this.busy) return;
       this.busy = true;
       setText(status, tr('Enviando...'));
+      // A pessoa pode abrir outro item enquanto envia: a resposta não mexe nele.
+      const shown = this.opening;
       try {
         await this.call(`/${d.ref}/${verb}`, { rev: d.rev, ...extra });
-        this.back(tr('Feito.'));
+        if (shown === this.opening) this.back(tr('Feito.'));
+        else this.ctx.announce(tr('Feito.'));
       } catch (e) {
         // O texto digitado continua na tela: a pessoa decide se manda de novo.
         const message = e instanceof Error ? e.message : String(e);
-        setText(status, message);
-        if (e instanceof Refused && e.status === 409) await this.refresh(d.ref, this.body.querySelector<HTMLTextAreaElement>('textarea.ui-inbox__input')?.value ?? '', message);
+        const code = e instanceof Refused ? e.status : 0;
+        if (shown !== this.opening) this.ctx.announce(message);
+        // Sumiu ou a pessoa perdeu o acesso: a conversa sai da tela.
+        else if (code === 403 || code === 404) this.back(message);
+        else {
+          setText(status, message);
+          if (code === 409) await this.refresh(d.ref, message);
+        }
       } finally {
         this.busy = false;
       }
@@ -223,7 +254,7 @@ export class Inbox implements UiComponent {
     const actions: Node[] = [];
     let field: HTMLTextAreaElement | null = null;
     if (d.changes || d.comment) {
-      field = h('textarea', { class: 'ui-inbox__input', attrs: { rows: 3, maxlength: 4000, 'aria-label': tr('Seu texto'), placeholder: tr('Seu texto') } });
+      field = h('textarea', { class: 'ui-inbox__input', attrs: { 'data-key': 'comment', rows: 3, maxlength: 4000, 'aria-label': tr('Seu texto'), placeholder: tr('Seu texto') } });
       children.push(field);
       if (d.comment) children.push(h('p', { class: 'ui-inbox__note', text: commentHint(d.comment) }));
     }
@@ -249,7 +280,7 @@ export class Inbox implements UiComponent {
       actions.push(h('button', { class: 'ui-btn', type: 'button', text: tr('Pedir mudanças a {0}', [d.changes]), on: { click: () => (typed() ? void send('changes', { text: typed() }) : field?.focus()) } }));
     }
     if (d.comment) {
-      actions.push(h('button', { class: 'ui-btn', type: 'button', text: tr('Comentar'), on: { click: () => (typed() ? void send('comment', { text: typed() }) : field?.focus()) } }));
+      actions.push(h('button', { class: 'ui-btn', type: 'button', text: tr('Comentar'), on: { click: () => (typed() ? void send('comment', { text: typed(), draft: this.draft }) : field?.focus()) } }));
     }
     if (actions.length) children.push(h('div', { class: 'ui-inbox__actions' }, ...actions));
     children.push(status);
@@ -261,10 +292,10 @@ export class Inbox implements UiComponent {
     const read: (() => Answer)[] = [];
     const fields = questions.map((q, i) => {
       const inputs: HTMLInputElement[] = [];
-      const other = q.allowOther || q.options.some((o) => o.freeText) ? h('textarea', { class: 'ui-inbox__input', attrs: { rows: 2, maxlength: 4000, 'aria-label': tr('Outra resposta'), placeholder: tr('Outra resposta') } }) : null;
+      const other = q.allowOther || q.options.some((o) => o.freeText) ? h('textarea', { class: 'ui-inbox__input', attrs: { 'data-key': `other:${q.id}`, rows: 2, maxlength: 4000, 'aria-label': tr('Outra resposta'), placeholder: tr('Outra resposta') } }) : null;
       const set = h('fieldset', { class: 'ui-inbox__question' }, h('legend', { text: q.prompt }), q.help ? h('p', { class: 'ui-inbox__note', text: q.help }) : null);
       for (const o of q.options) {
-        const input = h('input', { type: q.multi ? 'checkbox' : 'radio', attrs: { name: `inbox-q${i}`, value: o.id } });
+        const input = h('input', { type: q.multi ? 'checkbox' : 'radio', attrs: { 'data-key': `option:${q.id}:${o.id}`, name: `inbox-q${i}`, value: o.id } });
         inputs.push(input);
         set.append(h('label', { class: 'ui-inbox__option' }, input, h('span', { text: o.description ? `${o.label} — ${o.description}` : o.label })));
       }

@@ -90,7 +90,7 @@ describe('pendências de cada pessoa', () => {
     const d = await t.open('ana@example.com');
     expect((await t.act('ana@example.com', d.ref, 'approve', { rev: d.rev })).status).toBe(200);
     expect((await t.act('ana@example.com', d.ref, 'changes', { rev: d.rev, text: 'refaça' })).status).toBe(200);
-    expect((await t.act('ana@example.com', d.ref, 'comment', { rev: d.rev, text: 'oi' })).status).toBe(200);
+    expect((await t.act('ana@example.com', d.ref, 'comment', { rev: d.rev, text: 'oi', draft: 'r1' })).status).toBe(200);
     const q = await t.open('ana@example.com', 1);
     expect(q.comment).toBe('reopens');
     expect((await t.act('ana@example.com', q.ref, 'answer', { rev: q.rev, answers: [{ questionId: 'q', optionIds: ['o1'] }] })).status).toBe(200);
@@ -101,6 +101,13 @@ describe('pendências de cada pessoa', () => {
       ['ana', 'POST', '/issues/i2/interactions/q1/respond'],
     ]);
     expect(t.writes[0].body).toEqual({ status: 'done' });
+    // O reenvio do mesmo rascunho depois de o estado mudar é o mesmo comentário.
+    t.state.issue = { ...t.state.issue, updatedAt: 't9' };
+    const again = await t.open('ana@example.com');
+    await t.act('ana@example.com', again.ref, 'comment', { rev: again.rev, text: 'oi', draft: 'r1' });
+    const ids = t.writes.filter((w) => w.path === '/issues/i1/comments').map((w) => (w.body as { clientRequestId: string }).clientRequestId);
+    expect(new Set(ids).size).toBe(1);
+    t.writes.pop();
     expect(t.writes[1].body).toMatchObject({ status: 'todo', assigneeAgentId: 'a1', assigneeUserId: null });
     expect(JSON.stringify(t.audit)).not.toContain('refaça');
   });
@@ -114,7 +121,7 @@ describe('pendências de cada pessoa', () => {
     t.state.issue = { ...t.state.issue, executionState: { status: 'pending', returnAssignee: { agentId: 'a1' } } };
     const p = await t.open('ana@example.com');
     expect(p.comment).toBeUndefined();
-    expect((await t.act('ana@example.com', p.ref, 'comment', { rev: p.rev, text: 'decision: approved' })).status).toBe(409);
+    expect((await t.act('ana@example.com', p.ref, 'comment', { rev: p.rev, text: 'decision: approved', draft: 'r2' })).status).toBe(409);
     expect((await t.act('ana@example.com', p.ref, 'changes', { rev: p.rev, text: 'não' })).status).toBe(200);
     expect(t.writes).toEqual([{ key: 'ana', method: 'PATCH', path: '/issues/i1', body: expect.objectContaining({ status: 'in_progress' }) }]);
     t.state.reply = 403;

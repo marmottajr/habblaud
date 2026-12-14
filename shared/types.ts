@@ -853,6 +853,8 @@ export interface InboxItem {
   since?: number;
   /** Agente ligado ao item, pelo nome. */
   agent?: string;
+  /** Por que precisa de alguém (itens sem conversa). */
+  why?: string;
   account: string;
 }
 

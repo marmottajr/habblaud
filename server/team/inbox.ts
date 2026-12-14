@@ -152,7 +152,7 @@ export class TeamInbox {
     // A permissão é conferida a cada pedido, também sobre o que está no cache.
     const allowed = (account: string) => !!set && allows(set, account);
     const cached = this.cache.get(email);
-    if (!fresh && cached && cached.me === mine.me && this.now() - cached.at < CACHE_MS) return cached.list.filter((e) => allowed(e.account));
+    if (!fresh && cached && cached.me === mine.me && this.now() - cached.at < CACHE_MS) return cached.list.filter((e) => allowed(e.account) && mine.companies.has(e.companyId));
     const out: Entry[] = [];
     for (const c of this.deps.source.companies()) {
       if (!allowed(c.account) || !mine.companies.has(c.companyId)) continue;
@@ -191,6 +191,8 @@ export class TeamInbox {
     const agentId = str(rec(subject.metadata).assigneeAgentId) ?? str(rec(subject.metadata).createdByAgentId) ?? str(rec(related.metadata).assigneeAgentId);
     const agent = agentId ? this.deps.source.agentName(agentId) : undefined;
     const since = Date.parse(str(raw.activityAt) ?? '');
+    // O motivo, para o que não tem conversa que explique (o texto é do Paperclip).
+    const why = kind === 'review' || kind === 'question' ? undefined : str(raw.whyNow);
     return {
       ref,
       kind,
@@ -207,6 +209,7 @@ export class TeamInbox {
         ...(identifier ? { identifier } : {}),
         ...(agent ? { agent } : {}),
         ...(Number.isFinite(since) ? { since } : {}),
+        ...(why ? { why: shown(why, 300) } : {}),
       },
     };
   }
@@ -392,8 +395,10 @@ export class TeamInbox {
     }
 
     if (!detail.comment) return notAllowed;
-    // Mesmo texto no mesmo estado = mesmo comentário: o reenvio não duplica.
-    const key = stableUuid(email, entry.ref, detail.rev, message);
+    // A chave vem do rascunho (`draft`), não do estado: se a resposta se perder, o reenvio é o mesmo comentário.
+    const draft = text(body.draft, 100);
+    if (!draft) return fail(400, tr('pedido inválido'));
+    const key = stableUuid(email, entry.ref, draft, message);
     return { method: 'POST', path: `${path}/comments`, body: { body: `${message}${mark(key)}`, clientRequestId: key }, code: key.slice(0, 8) };
   }
 }
