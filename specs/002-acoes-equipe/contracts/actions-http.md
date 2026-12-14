@@ -12,4 +12,4 @@ Só existem com `HABBLAUD_PAPERCLIP_ACTIONS_TOKEN_FILE` e `HABBLAUD_TEAM_ORIGIN`
 | `/api/team/agents/:id/cancel` | `{run}` (= `team.run`) | admin |
 
 Respostas: `200`/`201` feito; `400` corpo inválido; `403` origem ou papel; `404` fora do recorte ou pedido já
-respondido; `409` estado não permite ou ação em andamento; `429` limite; `502` o Paperclip recusou ou não respondeu.
+respondido; `409` estado não permite ou ação em andamento (`code: "task-changed"` na mensagem para tarefa que já mudou); `429` limite; `502` o Paperclip recusou ou não respondeu.

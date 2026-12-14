@@ -116,7 +116,7 @@ describe('ações do modo equipe', () => {
     expect(t.calls[1].body).toEqual(t.calls[0].body);
     expect(t.calls[2].body.clientRequestId).not.toBe(t.calls[0].body.clientRequestId);
     expect(t.audit.at(-1)?.code).toBe(String(t.calls[2].body.clientRequestId).slice(0, 8));
-    expect((await send({ task: 'de-outra' })).status).toBe(409);
+    expect(await send({ task: 'de-outra' })).toMatchObject({ status: 409, body: { code: 'task-changed' } });
     expect((await send({ ref: '' })).status).toBe(400);
     expect(t.calls.map((c) => c.path)).toEqual(['/issues/i1/comments', '/issues/i1/comments', '/issues/i1/comments']);
   });

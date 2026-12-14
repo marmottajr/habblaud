@@ -259,7 +259,7 @@ export class TeamActions {
         return fail(409, tr('o agente não está numa tarefa agora: use "Pedir trabalho"'));
       }
       // O rascunho diz para qual tarefa foi escrito: se o agente já passou para outra, a pessoa decide de novo.
-      if (body.task !== opaque(issueId)) return fail(409, tr('o agente mudou de tarefa; confira e mande de novo'));
+      if (body.task !== opaque(issueId)) return { status: 409, body: { error: tr('o agente mudou de tarefa; confira e mande de novo'), code: 'task-changed' } };
       const at = this.now();
       const sent = { status: 201, body: { id: c.actionId, agentId: c.agentId, createdAt: at, updatedAt: at, status: 'delivered' } };
       // A chave vem do rascunho (`ref`): o reenvio dele é o mesmo comentário, mesmo que a resposta tenha se perdido.

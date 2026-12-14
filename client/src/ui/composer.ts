@@ -555,7 +555,9 @@ export class MessageComposer {
     if (this.mode.kind !== 'ready' || !canSend(raw, files.length) || this.states.get(agentId)?.phase === 'sending') return;
     this.providers.set(agentId, this.provider);
     this.setState(agentId, { phase: 'sending', at: Date.now() });
-    let r: { message: OutboxMessage } | { error: string };
+    let r: { message: OutboxMessage } | { error: string; code?: string };
+    // A referência que foi neste envio: um rascunho novo, escrito enquanto ele ia, tem outra.
+    const sent = this.paperclip ? this.draftRef(agentId) : undefined;
     try {
       // Os anexos vão antes, um por vez; a mensagem leva os ids. Um que falhe e nada é mandado.
       const ids: string[] = [];
@@ -568,18 +570,18 @@ export class MessageComposer {
         }
         ids.push(up.id);
       }
-      r = failed ? { error: failed } : await this.ctx.store.sendMessage(agentId, messageText(raw), ids, this.paperclip ? this.draftRef(agentId) : undefined);
+      r = failed ? { error: failed } : await this.ctx.store.sendMessage(agentId, messageText(raw), ids, sent);
     } catch {
       r = { error: OFFLINE_ERROR };
     }
     if ('error' in r) {
-      // Recusada: o texto continua na caixa para tentar de novo. A pessoa viu o erro: vale a tarefa de agora.
+      // Recusada: o texto continua na caixa para tentar de novo. Só o aviso de tarefa trocada passa o rascunho para
+      // a tarefa de agora; qualquer outra falha mantém a tarefa para a qual ele foi escrito.
       const ref = this.draftRefs.get(agentId);
-      if (ref && r.error !== OFFLINE_ERROR) ref.task = this.ctx.store.agent(agentId)?.team?.task;
+      if (ref && r.code === 'task-changed') ref.task = this.ctx.store.agent(agentId)?.team?.task;
       this.setState(agentId, { phase: 'rejected', error: r.error, at: Date.now() });
       return;
     }
-    this.draftRefs.delete(agentId);
     // Na fila: os anexos mandados saem da caixa (os colados enquanto o envio ia ficam para a próxima).
     for (const f of files) this.removeFile(agentId, f);
     // E a caixa esvazia (a não ser que você tenha continuado a escrever enquanto o envio ia).
@@ -590,6 +592,8 @@ export class MessageComposer {
         this.resize();
       }
     }
+    // Sobrou texto na caixa: ele segue preso à tarefa em que foi escrito.
+    if (!this.drafts.has(agentId) && this.draftRefs.get(agentId) === sent) this.draftRefs.delete(agentId);
     const m = r.message;
     this.setState(agentId, { phase: m.status, id: m.id, error: m.error, at: Date.now() });
     if (!isSettled(m.status)) this.poll(agentId, m.id, Date.now());
