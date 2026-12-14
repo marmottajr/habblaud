@@ -389,7 +389,7 @@ export class TeamInbox {
       return done(fail(403, tr('origem recusada')));
     }
     // Só comentário e pedido de mudanças levam arquivos (corpo grande).
-    const heavy = (verb === 'comment' || verb === 'changes') && Number(req.headers['content-length'] ?? 0) > LIGHT_BODY;
+    const heavy = (verb === 'comment' || verb === 'changes') && !(Number(req.headers['content-length'] ?? Infinity) <= LIGHT_BODY);
     if (heavy && this.transfers >= TRANSFERS_MAX) {
       req.resume();
       return done(fail(429, tr('muitas ações em pouco tempo; espere um minuto')));
@@ -432,6 +432,8 @@ export class TeamInbox {
       if (uploads.length && !draft) return fail(400, tr('pedido inválido'));
       const planned = this.plan(verb, body, loaded, email, log.id, uploads);
       if (!('method' in planned)) return planned;
+      // Já gravado (a resposta se perdeu): não sobe os arquivos de novo.
+      if (verb === 'comment' && loaded.comments.some((c) => c.clientRequestId === planned.body.clientRequestId)) return { status: 200, body: { ok: true } };
       log.code = planned.code;
       // Sem registro não há ação: grava a tentativa antes de tocar no Paperclip.
       if (!attempt()) return fail(503, tr('o registro de ações está indisponível; nada foi feito'));
@@ -445,8 +447,10 @@ export class TeamInbox {
           if (refusal) return partial(refusal);
           planned.body.attachmentIds = sent;
           // Os envios demoram: a tarefa pode ter mudado de mãos enquanto isso.
-          const now = rec(await this.get(mine.call, `/issues/${enc(found.issueId!)}`));
-          if (stateOf(now) !== stateOf(loaded.issue)) return partial(fail(409, tr('o item mudou; confira antes de agir')));
+          this.cache.delete(email);
+          const now = await this.load(email, mine, found);
+          const gone = verb === 'comment' ? !now.detail.comment : now.detail.changes !== loaded.detail.changes;
+          if (gone || stateOf(now.issue) !== stateOf(loaded.issue)) return partial(fail(409, tr('o item mudou; confira antes de agir')));
         }
         const r = await mine.call(planned.method, planned.path, planned.body);
         this.cache.delete(email);

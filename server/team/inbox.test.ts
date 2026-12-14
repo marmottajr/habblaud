@@ -196,6 +196,15 @@ describe('pendências de cada pessoa', () => {
     expect(t.writes.map((w) => w.method)).toEqual(['UPLOAD']);
   });
 
+  it('não publica se o envio demorado fez surgir uma pergunta que o comentário cancelaria, nem repete o que já gravou', async () => {
+    const t = setup();
+    const q = await t.open('ana@example.com', 1);
+    const files = [{ name: 'a.txt', type: 'text/plain', data: 'b2k=' }];
+    t.state.during = () => (t.state.supersede = true);
+    expect((await t.act('ana@example.com', q.ref, 'comment', { rev: q.rev, draft: 'r', text: 'oi', files })).status).toBe(409);
+    expect(t.writes.map((w) => w.method)).toEqual(['UPLOAD']);
+  });
+
   it('rotas, link e respostas', () => {
     expect(inboxRoute('/api/team/inbox')).toEqual({ ref: undefined, verb: undefined });
     expect(inboxRoute('/api/team/inbox/0123456789abcdef/approve')).toEqual({ ref: '0123456789abcdef', verb: 'approve' });
