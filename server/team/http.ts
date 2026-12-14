@@ -1,0 +1,212 @@
+// Porta do modo equipe: a única entrada de rede do servidor central (specs/001-modo-central-equipe/contracts/
+// central-http.md). Ordem de toda requisição, antes de qualquer handler do upstream:
+//   1. conexão de um IP liberado (o cloudflared) — senão 403;
+//   2. só GET — senão 405 (HEAD e OPTIONS inclusive);
+//   3. JWT do Cloudflare Access válido — senão 401 sem dado;
+//   4. email com regra na ACL — senão 403 com a página "acesso não liberado";
+//   5. rota na lista fixa — senão 404.
+// As rotas da API são respondidas aqui, com o filtro por usuário (team/filter.ts); o que não é /api vai para os
+// arquivos do cliente (sem dado nenhum).
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { AgentDetail, FeedItem, Notice, OfficeSnapshot } from '../../shared/types';
+import { tr } from '../../shared/i18n';
+import type { AccessVerifier } from './access-jwt';
+import { allows, type AccountSet, type AclFile } from './acl';
+import { filterAgent, filterFeed, filterNotice, filterSnapshot } from './filter';
+import { frame } from '../http/sse';
+import { normalizeIp } from '../http/remote';
+
+const STREAM_MAX_MS = 60 * 60_000;
+const RECHECK_MS = 5_000;
+const MAX_BUFFERED = 8 * 1024 * 1024;
+
+export interface TeamHttpDeps {
+  verifier: Pick<AccessVerifier, 'verify'>;
+  acl: Pick<AclFile, 'accountsOf'>;
+  /** IPs de onde a porta aceita conexão (o cloudflared). Vazio = nenhum. */
+  allowedPeers: ReadonlySet<string>;
+  snapshot: () => OfficeSnapshot;
+  recentFeed: (n: number) => FeedItem[];
+  detail: (id: string) => AgentDetail | undefined;
+  /** O que não é /api: arquivos do cliente. */
+  serveStatic: (req: IncomingMessage, res: ServerResponse, url: URL) => void;
+  warn: (msg: string) => void;
+  now?: () => number;
+}
+
+interface Client {
+  res: ServerResponse;
+  email: string;
+  set: AccountSet;
+  /** Fim da transmissão (epoch ms): o `exp` do token ou 1 h, o que vier antes. */
+  until: number;
+  visible: Set<string>;
+}
+
+function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
+  const data = JSON.stringify(body);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(data),
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    ...headers,
+  });
+  res.end(data);
+}
+
+function sendPage(res: ServerResponse, status: number, text: string): void {
+  const esc = text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const html = `<!doctype html><meta charset="utf-8"><title>Habblaud</title><p style="font:16px system-ui;margin:3em">${esc}</p>`;
+  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.end(html);
+}
+
+export class TeamHttp {
+  private clients = new Set<Client>();
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly now: () => number;
+
+  constructor(private readonly deps: TeamHttpDeps) {
+    this.now = deps.now ?? Date.now;
+  }
+
+  /** Liga a revisão periódica das transmissões (prazo e ACL). */
+  start(): void {
+    this.timer = setInterval(() => this.recheck(), RECHECK_MS);
+    this.timer.unref?.();
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    for (const c of this.clients) c.res.end();
+    this.clients.clear();
+  }
+
+  get size(): number {
+    return this.clients.size;
+  }
+
+  /** Revalida cada transmissão: fecha as vencidas e as de quem perdeu o acesso; aplica mudanças de ACL. */
+  recheck(): void {
+    const t = this.now();
+    for (const c of this.clients) {
+      const set = this.deps.acl.accountsOf(c.email);
+      if (!set || t >= c.until) {
+        this.drop(c);
+        continue;
+      }
+      c.set = set;
+      this.write(c, ': ping\n\n');
+    }
+  }
+
+  /** Snapshot novo do escritório (Hub.onSnapshot): cada cliente recebe o seu recorte. */
+  pushSnapshot(snap: OfficeSnapshot): void {
+    for (const c of this.clients) {
+      const mine = filterSnapshot(snap, c.set);
+      c.visible = new Set(mine.agents.map((a) => a.id));
+      this.write(c, frame('snapshot', mine));
+    }
+  }
+
+  pushFeed(items: readonly FeedItem[]): void {
+    for (const c of this.clients) {
+      const mine = filterFeed(items, c.set);
+      if (mine.length) this.write(c, frame('feed', mine));
+    }
+  }
+
+  pushNotice(n: Notice): void {
+    for (const c of this.clients) {
+      const mine = filterNotice(n, c.visible);
+      if (mine) this.write(c, frame('notice', mine));
+    }
+  }
+
+  private drop(c: Client): void {
+    this.clients.delete(c);
+    c.res.end();
+  }
+
+  private write(c: Client, chunk: string): void {
+    if (c.res.destroyed || c.res.writableEnded) {
+      this.clients.delete(c);
+      return;
+    }
+    if (c.res.writableLength > MAX_BUFFERED) {
+      this.clients.delete(c);
+      c.res.destroy();
+      return;
+    }
+    c.res.write(chunk);
+  }
+
+  /** Atende uma requisição da porta do modo equipe. */
+  async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    const peer = normalizeIp(req.socket.remoteAddress);
+    if (!peer || !this.deps.allowedPeers.has(peer)) {
+      req.resume();
+      return send(res, 403, { error: tr('origem recusada') });
+    }
+    if (req.method !== 'GET') {
+      req.resume();
+      return send(res, 405, { error: tr('método não permitido') }, { Allow: 'GET' });
+    }
+    const path = url.pathname;
+    const isApi = path === '/api' || path.startsWith('/api/');
+    const v = await this.deps.verifier.verify(req.headers['cf-access-jwt-assertion']);
+    if (!v.ok) {
+      this.deps.warn(tr('Modo equipe: acesso recusado ({0}).', [v.reason]));
+      return isApi ? send(res, 401, { error: tr('acesso negado') }) : sendPage(res, 401, tr('Acesso negado.'));
+    }
+    const { email, exp } = v.identity;
+    const set = this.deps.acl.accountsOf(email);
+    if (!set) {
+      this.deps.warn(tr('Modo equipe: {0} sem acesso liberado.', [email]));
+      return isApi ? send(res, 403, { error: tr('acesso não liberado') }) : sendPage(res, 403, tr('Seu acesso a este escritório ainda não foi liberado.'));
+    }
+    if (!isApi) return this.deps.serveStatic(req, res, url);
+
+    if (path === '/api/snapshot') return send(res, 200, filterSnapshot(this.deps.snapshot(), set));
+    if (path === '/api/access') {
+      return send(res, 200, { remote: true, local: false, permissions: false, messages: false, terminal: false, spawn: false, world: false });
+    }
+    if (path === '/api/health') return send(res, 200, { ok: true });
+    if (path === '/api/stream') return this.attach(req, res, email, set, exp);
+    if (path.startsWith('/api/agents/')) {
+      let id: string;
+      try {
+        id = decodeURIComponent(path.slice('/api/agents/'.length));
+      } catch {
+        return send(res, 404, { error: tr('agente não encontrado') });
+      }
+      const d = this.deps.detail(id);
+      if (!d || !allows(set, d.agent.account)) return send(res, 404, { error: tr('agente não encontrado') });
+      return send(res, 200, { agent: filterAgent(d.agent), history: d.history });
+    }
+    return send(res, 404, { error: tr('não encontrado') });
+  }
+
+  private attach(req: IncomingMessage, res: ServerResponse, email: string, set: AccountSet, expS: number): void {
+    req.socket.setTimeout(0);
+    req.socket.setNoDelay(true);
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    const snap = filterSnapshot(this.deps.snapshot(), set);
+    const c: Client = { res, email, set, until: Math.min(expS * 1000, this.now() + STREAM_MAX_MS), visible: new Set(snap.agents.map((a) => a.id)) };
+    res.write('retry: 2000\n\n');
+    res.write(frame('snapshot', snap));
+    res.write(frame('feed', filterFeed(this.deps.recentFeed(50), set)));
+    this.clients.add(c);
+    const drop = () => this.clients.delete(c);
+    req.on('close', drop);
+    res.on('close', drop);
+    res.on('error', drop);
+  }
+}

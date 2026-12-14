@@ -61,6 +61,8 @@ export interface OfficeDeps {
   roomAlias?: (path: string) => string | undefined;
   /** Nomeia a sala com o título da sessão do agente principal quando não há apelido (HABBLAUD_ROOM_TITLES). */
   roomTitles?: boolean;
+  /** Nome e cargo reais pela pasta do agente principal (modo equipe); undefined = o sorteio de sempre. */
+  identity?: (cwd: string) => AgentIdentity | undefined;
   version: string;
   /** Build do cliente servido (ver OfficeSnapshot.meta.build); ausente no modo dev e nos testes. */
   build?: () => string | undefined;
@@ -112,9 +114,17 @@ export interface MainInput {
   sessionId: string;
   cwd: string;
   role: string;
+  /** Nome real do agente (ex.: vindo do orquestrador): substitui o sorteio. Ausente = deps.identity ou o sorteio. */
+  name?: string;
   startedAt: number;
   status: AgentStatus;
   waitingFor?: string;
+}
+
+/** Nome e cargo reais de um agente principal (modo equipe, server/team/identity.ts). */
+export interface AgentIdentity {
+  name: string;
+  role?: string;
 }
 
 export interface SubInput {
@@ -340,19 +350,22 @@ export class Office {
     }
     const roomId = normalizeCwd(p.cwd);
     this.ensureRoom(roomId, now);
-    const chosen = this.roomCharacter(roomId, p.id, p.sessionId);
+    const ident: AgentIdentity | undefined = p.name ? { name: p.name } : this.deps.identity?.(p.cwd);
+    const chosen = ident ? undefined : this.roomCharacter(roomId, p.id, p.sessionId);
     // A mesma sessão retomada noutro processo (ex.: "Assumir aqui") mantém o nome, mesmo com o processo antigo
     // ainda saindo do escritório.
-    const person = chosen ?? this.deps.names.assign(p.sessionId, this.takenNames(undefined, p.sessionId));
+    const person = ident
+      ? { name: uniqueName(ident.name, this.takenNames(p.id)), look: hash32(ident.name) & 1 ? ('f' as const) : ('m' as const) }
+      : (chosen ?? this.deps.names.assign(p.sessionId, this.takenNames(undefined, p.sessionId)));
     // A aparência também é da sessão (e não do processo): reaberta com --resume, a conversa volta com o mesmo visual.
-    const saved = chosen ? undefined : this.deps.names.appearance(p.sessionId);
+    const saved = chosen || ident ? undefined : this.deps.names.appearance(p.sessionId);
     const info: AgentInfo = {
       id: p.id,
       kind: 'main',
       roomId,
       name: person.name,
       look: person.look,
-      role: p.role,
+      role: ident?.role ?? p.role,
       sessionId: p.sessionId,
       account: p.account,
       status: p.status,
@@ -370,7 +383,7 @@ export class Office {
       if (chosen.parts) info.parts = { ...chosen.parts };
     } else if (saved) {
       if (saved.parts) info.parts = { ...saved.parts };
-    } else {
+    } else if (!ident) {
       this.deps.names.setAppearance(p.sessionId, { seed: info.seed });
     }
     if (p.status === 'waiting') info.waitingFor = p.waitingFor ?? tr('responder no terminal');
