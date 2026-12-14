@@ -232,7 +232,10 @@ export class Inbox implements UiComponent {
       try {
         await this.call(`/${d.ref}/${verb}`, { rev: d.rev, ...extra });
         if (shown === this.opening) this.back(tr('Feito.'));
-        else this.ctx.announce(tr('Feito.'));
+        else {
+          this.ctx.announce(tr('Feito.'));
+          void this.load();
+        }
       } catch (e) {
         // O texto digitado continua na tela: a pessoa decide se manda de novo.
         const message = e instanceof Error ? e.message : String(e);

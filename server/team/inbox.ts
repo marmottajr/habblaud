@@ -256,7 +256,10 @@ export class TeamInbox {
     const comments = recs(await this.get(mine.call, `${path}/comments`))
       .filter((c) => !c.deletedAt)
       .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-    const interactions = recs(await this.get(mine.call, `${path}/interactions`));
+    const role = this.deps.acl.roleOf(email, entry.account);
+    const actionable = role !== 'viewer' && (entry.kind === 'review' || entry.kind === 'question');
+    // Só quem vai agir precisa saber das perguntas pendentes; para ler, não.
+    const interactions = actionable ? recs(await this.get(mine.call, `${path}/interactions`)) : [];
     const interaction = entry.interactionId ? interactions.find((i) => i.id === entry.interactionId) : undefined;
     const status = str(issue.status) ?? '';
     const last = [...comments].reverse().find((c) => str(c.authorAgentId));
@@ -278,8 +281,6 @@ export class TeamInbox {
         };
       }),
     };
-    const role = this.deps.acl.roleOf(email, entry.account);
-    const actionable = role !== 'viewer' && (entry.kind === 'review' || entry.kind === 'question');
     if (actionable) {
       // Revisão por política pendente: um comentário pode concluir a tarefa, então só há os botões.
       const policy = rec(issue.executionState).status === 'pending';

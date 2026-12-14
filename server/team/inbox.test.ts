@@ -104,9 +104,10 @@ describe('pendências de cada pessoa', () => {
     // O reenvio do mesmo rascunho depois de o estado mudar é o mesmo comentário.
     t.state.issue = { ...t.state.issue, updatedAt: 't9' };
     const again = await t.open('ana@example.com');
-    await t.act('ana@example.com', again.ref, 'comment', { rev: again.rev, text: 'oi', draft: 'r1' });
+    expect((await t.act('ana@example.com', again.ref, 'comment', { rev: again.rev, text: 'oi', draft: 'r1' })).status).toBe(200);
     const ids = t.writes.filter((w) => w.path === '/issues/i1/comments').map((w) => (w.body as { clientRequestId: string }).clientRequestId);
-    expect(new Set(ids).size).toBe(1);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toBe(ids[0]);
     t.writes.pop();
     expect(t.writes[1].body).toMatchObject({ status: 'todo', assigneeAgentId: 'a1', assigneeUserId: null });
     expect(JSON.stringify(t.audit)).not.toContain('refaça');
