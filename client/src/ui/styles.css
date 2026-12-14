@@ -2783,6 +2783,10 @@
   color: var(--ui-muted);
 }
 
+.ui-set__hint--multiline {
+  white-space: pre-line;
+}
+
 /* Sobre: versão em uso, estado da verificação no GitHub e a versão nova (com o jeito de atualizar). */
 .ui-about {
   scroll-margin: 8px;

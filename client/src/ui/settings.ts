@@ -15,6 +15,13 @@ import { LOCALE_STORAGE_KEY, LOCALES, normalizeLocale, tr, type Locale } from '.
 
 type LanguageChoice = 'auto' | Locale;
 
+function richHint(text: string, labels: string[]): (Node | string)[] {
+  return text.split(/(\{\d+\})/).map((part) => {
+    const match = /^\{(\d+)\}$/.exec(part);
+    return match ? h('strong', { text: labels[Number(match[1])] ?? part }) : part;
+  });
+}
+
 /** Idioma escolhido nas Configurações ("auto" = o do navegador). */
 function savedLanguage(): LanguageChoice {
   try {
@@ -155,10 +162,11 @@ export class SettingsPopover implements UiComponent {
     );
     this.theme.row.append(h('span', { class: 'ui-set__hint', text: tr('Automático: Halloween em outubro e Natal de 1º de novembro a 26 de dezembro; no resto do ano, o visual original. Nenhum: sempre o original.') }));
     this.coreLayout = segmented<UiPrefs['coreLayout']>(
-      tr('Salas comuns'),
+      tr('Layout do escritório'),
       [
-        ['full', tr('Completas')],
-        ['compact', tr('Compactas')],
+        ['full', tr('Completo')],
+        ['compact', tr('Compacto')],
+        ['individual', tr('Individual')],
       ],
       (v) => {
         if (v === ctx.prefs.coreLayout) return;
@@ -168,7 +176,7 @@ export class SettingsPopover implements UiComponent {
       },
     );
     this.coreLayout.row.append(
-      h('span', { class: 'ui-set__hint', text: tr('Compactas: só a recepção e um lounge com copa, sem banheiros, deixando mais espaço para as salas de projeto. A página recarrega.') }),
+      h('span', { class: 'ui-set__hint ui-set__hint--multiline' }, ...richHint(tr('{0}: mantém todas as áreas comuns. {1}: recepção e lounge com copa. {2}: mantém todas as áreas comuns e divide a sala de projetos em três cubículos.\nAo mudar o layout, a página será recarregada.'), [tr('Completo'), tr('Compacto'), tr('Individual')])),
     );
     this.soundGroup = new SoundSettingsGroup(ctx, sound);
     // Notificações com o Habblaud fechado (Web Push): a seção se esconde sozinha sem PushManager ou sem /api/push.
