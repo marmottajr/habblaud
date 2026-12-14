@@ -73,16 +73,16 @@ export function actionRoute(path: string): { kind: Kind; id?: string } | undefin
   return undefined;
 }
 
-export function readJson(req: IncomingMessage): Promise<Rec | undefined> {
+export function readJson(req: IncomingMessage, max = BODY_MAX): Promise<Rec | undefined> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
     req.on('data', (c: Buffer) => {
       size += c.length;
-      if (size <= BODY_MAX) chunks.push(c);
+      if (size <= max) chunks.push(c);
     });
     req.on('end', () => {
-      if (size > BODY_MAX) return resolve(undefined);
+      if (size > max) return resolve(undefined);
       try {
         const j = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as unknown;
         resolve(j && typeof j === 'object' && !Array.isArray(j) ? (j as Rec) : undefined);

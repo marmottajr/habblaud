@@ -102,4 +102,16 @@ Quando o agente fez uma pergunta com opções na tarefa, a pessoa escolhe e envi
 
 - Tarefas já concluídas (o resultado de um pedido que terminou sem pedir nada) não são pendência e ficam fora desta
   versão. Candidata a uma seção "Minhas tarefas", com o que a pessoa criou ou comentou.
-- Criar ou reatribuir tarefas, anexos e documentos.
+- Criar ou reatribuir tarefas e documentos (anexos entraram depois: ver o acréscimo no fim).
+
+## Acréscimo: anexos (2026-12-14)
+
+**História 4 (P2)**: ao abrir um item, a pessoa vê os arquivos da tarefa (os anexados a ela e os citados na conversa) e
+pode abrir ou baixar cada um. Ao comentar ou pedir mudanças, pode anexar arquivos.
+
+- FR-008: só se baixa arquivo que aparece no item da própria pessoa, sempre com a chave dela.
+- FR-009: arquivo vindo do Paperclip nunca é executado como página do escritório: fora imagem, PDF, áudio e vídeo,
+  é sempre baixado.
+- FR-010: até 5 arquivos por envio, 10 MB cada, 20 MB no total; o limite de tipos é o do Paperclip.
+- FR-011: reenviar o mesmo rascunho não duplica comentário nem arquivo.
+- Anexar não se aplica a aprovar nem a responder perguntas.

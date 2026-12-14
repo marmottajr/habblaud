@@ -3,10 +3,14 @@ import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import type { InboxDetail, InboxList } from '../../shared/types';
 import { parseAcl } from './acl';
+import { fileHeaders } from './inbox-files';
 import type { AuditEntry } from './audit';
 import { answersFor, inboxRoute, taskLink, TeamInbox, type InboxVerb } from './inbox';
 
 const ORIGIN = 'https://office.example.com';
+const ID_PNG = '11111111-1111-1111-1111-111111111111';
+const ID_HTML = '22222222-2222-2222-2222-222222222222';
+const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
 const ACL = parseAcl(
   JSON.stringify({
     users: {
@@ -41,7 +45,8 @@ function setup() {
       }
       if (path === '/cli-auth/me') return ok({ user: { id: `u-${key}` }, companyIds: ['co'] });
       if (path.includes('/attention')) return ok({ items: [item('review', 'i1', `u-${key}`), item('review', 'i9', 'u-outro'), item('approval', 'p1', `u-${key}`), item('issue_thread_interaction', 'q1', `u-${key}`, 'interaction')] });
-      if (path.endsWith('/comments')) return ok([{ id: 'm1', authorAgentId: 'a1', body: 'pronto', createdAt: '2026-01-02T03:00:00.000Z' }]);
+      if (path.endsWith('/attachments')) return ok([{ id: ID_PNG, originalFilename: 'arte.png', contentType: 'image/png', byteSize: 8 }]);
+      if (path.endsWith('/comments')) return ok([{ id: 'm1', authorAgentId: 'a1', body: `pronto [relatório](/api/attachments/${ID_HTML}/content)`, createdAt: '2026-01-02T03:00:00.000Z' }]);
       if (path.endsWith('/interactions')) return ok([{ id: 'q1', kind: 'ask_user_questions', status: 'pending', payload: { supersedeOnUserComment: state.supersede, questions: [{ id: 'q', prompt: 'Qual?', selectionMode: 'single', required: true, options: [{ id: 'o1', label: 'um' }] }] } }]);
       return ok(path.endsWith('/i2') ? { status: 'blocked', assigneeAgentId: 'a1', updatedAt: 't1' } : state.issue);
     },
@@ -50,6 +55,10 @@ function setup() {
       roleOf: (e, a) => (a && ACL.roles.get(e)?.get(a)) || 'viewer',
       keyFile: (e) => ACL.keys.get(e),
     },
+    files: (file) => ({
+      download: async (id) => ({ status: 200, type: id === ID_HTML ? 'text/html' : 'image/png', bytes: PNG }),
+      upload: async (_company, issueId, f) => (writes.push({ key: file.split('/').pop()!, method: 'UPLOAD', path: issueId, body: f.name }), { status: 201, id: 'novo' }),
+    }),
     audit: (e) => audit.push(e) > 0,
     origin: ORIGIN,
     publicUrl: 'https://paperclip.example.com',
@@ -137,6 +146,42 @@ describe('pendências de cada pessoa', () => {
     expect(q.questions).toHaveLength(1);
     expect((await t.act('ana@example.com', q.ref, 'comment', { rev: q.rev, text: 'oi', draft: 'r' })).status).toBe(409);
     expect(t.writes).toEqual([]);
+  });
+
+  it('lista os anexos, também os citados, e só baixa o que aparece no item da pessoa', async () => {
+    const t = setup();
+    const d = await t.open('ana@example.com');
+    expect(d.files?.map((f) => [f.id, f.name, f.open])).toEqual([[ID_PNG, 'arte.png', true], [ID_HTML, 'relatório', false]]);
+    expect(d.comments[0].body).toBe('pronto relatório');
+    expect((await t.inbox.file('ana@example.com', d.ref, ID_PNG)).file?.bytes).toEqual(PNG);
+    expect((await t.inbox.file('ana@example.com', d.ref, '33333333-3333-3333-3333-333333333333')).status).toBe(404);
+    expect((await t.inbox.file('fora@example.com', d.ref, ID_PNG)).status).toBe(404);
+    expect(inboxRoute(`/api/team/inbox/${d.ref}/files/${ID_PNG}`)?.file).toBe(ID_PNG);
+  });
+
+  it('nunca entrega como página o que não é o que diz ser', () => {
+    expect(fileHeaders('a.png', 'image/png', PNG, false)).toMatchObject({ 'Content-Type': 'image/png', 'Content-Security-Policy': "sandbox; default-src 'none'" });
+    for (const [type, bytes] of [['text/html', PNG], ['image/png', Buffer.from('<script>')], ['image/svg+xml', PNG]] as const) {
+      expect(fileHeaders('x', type, bytes, false)['Content-Type']).toBe('application/octet-stream');
+      expect(fileHeaders('x', type, bytes, false)['Content-Disposition']).toMatch(/^attachment/);
+    }
+    expect(fileHeaders('a"\r\n.png', 'image/png', PNG, true)['Content-Disposition']).toBe("attachment; filename*=UTF-8''a.png");
+  });
+
+  it('envia os arquivos antes do comentário, sem duplicar no reenvio, dentro dos limites', async () => {
+    const t = setup();
+    const d = await t.open('ana@example.com');
+    const body = { rev: d.rev, draft: 'r', files: [{ name: '../nota.txt', type: 'text/plain', data: Buffer.from('oi').toString('base64') }] };
+    expect((await t.act('ana@example.com', d.ref, 'comment', body)).status).toBe(200);
+    expect((await t.act('ana@example.com', d.ref, 'comment', body)).status).toBe(200);
+    expect(t.writes.map((w) => w.method)).toEqual(['UPLOAD', 'POST', 'POST']);
+    expect(t.writes[0].body).toBe('nota.txt');
+    expect(t.writes[1].body).toMatchObject({ attachmentIds: ['novo'], body: expect.stringContaining('Segue anexo.') });
+    const many = Array.from({ length: 6 }, () => body.files[0]);
+    expect((await t.act('ana@example.com', d.ref, 'comment', { ...body, files: many })).status).toBe(400);
+    const v = await t.open('vera@example.com');
+    expect((await t.act('vera@example.com', v.ref, 'comment', { ...body, rev: v.rev })).status).toBe(403);
+    expect(t.writes).toHaveLength(3);
   });
 
   it('rotas, link e respostas', () => {

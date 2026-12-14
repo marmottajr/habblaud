@@ -882,6 +882,8 @@ export interface InboxDetail extends InboxItem {
   comments: { author: string; mine: boolean; at: number; body: string }[];
   /** Tarefa no Paperclip (quando há endereço público configurado). */
   href?: string;
+  /** Arquivos da tarefa e os citados na conversa. `open`: o navegador mostra; os outros só baixam. */
+  files?: { id: string; name: string; size?: number; open: boolean }[];
   /** Estado em que a pessoa leu: a ação leva de volta, e o que mudou é recusado. */
   rev: string;
   approve?: boolean;

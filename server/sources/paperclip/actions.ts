@@ -66,3 +66,46 @@ export class PaperclipActions {
     return this.post(`/heartbeat-runs/${enc(runId)}/cancel`, {});
   }
 }
+
+/** Teto do que se baixa de um anexo (o Paperclip aceita 10 MB por padrão). */
+const FILE_MAX = 25 * 1024 * 1024;
+const FILE_TIMEOUT_MS = 60_000;
+
+export interface PaperclipFiles {
+  download(attachmentId: string): Promise<{ status: number; type?: string; bytes?: Buffer }>;
+  upload(companyId: string, issueId: string, file: { name: string; type: string; bytes: Buffer }): Promise<{ status: number; id?: string }>;
+}
+
+export function createPaperclipFiles(base: string, token: string): PaperclipFiles {
+  const request = async <T>(path: string, init: RequestInit, read: (res: Response) => Promise<T>): Promise<T> => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), FILE_TIMEOUT_MS);
+    try {
+      return await read(await fetch(`${base}/api${path}`, { ...init, headers: { Authorization: `Bearer ${token}` }, signal: ctl.signal, redirect: 'error' }));
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  return {
+    download: (id) =>
+      request(`/attachments/${encodeURIComponent(id)}/content`, {}, async (res) => {
+        if (!res.ok || !res.body) return { status: res.status };
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        for await (const chunk of res.body) {
+          size += chunk.length;
+          if (size > FILE_MAX) return { status: 413 };
+          chunks.push(chunk);
+        }
+        return { status: res.status, type: res.headers.get('content-type') ?? undefined, bytes: Buffer.concat(chunks) };
+      }),
+    upload: (companyId, issueId, file) => {
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(file.bytes)], { type: file.type }), file.name);
+      return request(`/companies/${encodeURIComponent(companyId)}/issues/${encodeURIComponent(issueId)}/attachments`, { method: 'POST', body: form }, async (res) => {
+        const data = (await res.json().catch(() => null)) as { id?: unknown } | null;
+        return { status: res.status, ...(typeof data?.id === 'string' ? { id: data.id } : {}) };
+      });
+    },
+  };
+}

@@ -50,7 +50,7 @@ import { GrokSource } from './sources/grok/source';
 import { OpenCodeSource } from './sources/opencode/source';
 import { ExternalSource } from './sources/external/source';
 import { createPaperclipGet, PaperclipSource } from './sources/paperclip/source';
-import { createPaperclipCall, createPaperclipPost, PaperclipActions } from './sources/paperclip/actions';
+import { createPaperclipCall, createPaperclipFiles, createPaperclipPost, PaperclipActions } from './sources/paperclip/actions';
 import { TeamActions } from './team/actions';
 import { TeamInbox } from './team/inbox';
 import { createAudit } from './team/audit';
@@ -490,6 +490,10 @@ if (team) {
           paperclip: (keyFile) => {
             const token = keyOf(keyFile);
             return token ? createPaperclipCall(paperclipUrl, token) : undefined;
+          },
+          files: (keyFile) => {
+            const token = keyOf(keyFile);
+            return token ? createPaperclipFiles(paperclipUrl, token) : undefined;
           },
           acl,
           audit,

@@ -11928,3 +11928,28 @@ html.is-replay #world {
     width: auto;
   }
 }
+
+.ui-inbox__files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+}
+
+.ui-inbox__files li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 2px 0;
+}
+
+.ui-inbox__file {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.ui-inbox__picker {
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--ui-muted);
+}

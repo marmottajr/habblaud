@@ -45,3 +45,16 @@ Node/TS, sem dependência nova. Constituição: sem segredo nem endereço no rep
 Unidade no servidor: recorte por pessoa (duas pessoas, contas diferentes), sem chave, `rev` velho, papel `viewer`,
 cada chamada da tabela, texto que vira aprovação, `href` inválido. Página: modelo (rótulos e o que aparece) em teste
 puro.
+
+## Anexos
+
+- Lista: `GET /issues/:id/attachments` mais os ids de links `/api/attachments/<uuid>/content` da descrição e dos
+  comentários.
+- Download: `GET /api/team/inbox/:ref/files/:uuid`. O uuid precisa estar na lista do item; o servidor baixa com a chave
+  da pessoa (até 25 MB) e responde com `nosniff`. Só png, jpeg, gif, webp, pdf, mp4, webm, mpeg/mp4/ogg/wav de áudio são
+  `inline`; o resto é `attachment` com `application/octet-stream`. Fora PDF, também vai `Content-Security-Policy:
+  sandbox; default-src 'none'`.
+- Envio: os arquivos vão em base64 no mesmo pedido de `comment` ou `changes` (`files: [{name, type, data}]`), para
+  conferir o `rev` antes de tocar no Paperclip. O servidor envia cada um em
+  `POST /companies/:companyId/issues/:issueId/attachments` (campo `file`) e põe os ids em `attachmentIds`. Os ids
+  enviados ficam em memória por rascunho e conteúdo, para o reenvio não duplicar.

@@ -13,6 +13,7 @@ import { tr } from '../../shared/i18n';
 import type { AccessVerifier } from './access-jwt';
 import { actionRoute, type TeamActions } from './actions';
 import { inboxRoute, type TeamInbox } from './inbox';
+import { fileHeaders } from './inbox-files';
 import { allows, type AccountSet, type AclFile } from './acl';
 import { filterAgent, filterFeed, filterNotice, filterSnapshot, type Extras } from './filter';
 import { frame } from '../http/sse';
@@ -209,6 +210,13 @@ export class TeamHttp {
     if (action) {
       const reply = await this.deps.actions!.handle(req, action, email);
       return send(res, reply.status, reply.body);
+    }
+
+    if (inbox?.file && req.method === 'GET') {
+      const reply = await this.deps.inbox!.file(email, inbox.ref!, inbox.file);
+      if (!reply.file) return send(res, reply.status, reply.body);
+      res.writeHead(200, fileHeaders(reply.file.name, reply.file.type, reply.file.bytes, url.searchParams.has('download')));
+      return void res.end(reply.file.bytes);
     }
 
     if (inbox) {

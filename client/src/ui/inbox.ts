@@ -2,6 +2,7 @@
 // item e o que dá para fazer. Os dados são só da própria pessoa e vêm por pedidos próprios, fora do snapshot.
 // Texto do Paperclip entra sempre como texto (textContent), nunca como HTML.
 import { tr } from '../../../shared/i18n';
+import { FILE_BYTES_MAX, FILES_BYTES_MAX, FILES_MAX } from '../../../shared/inbox-files';
 import type { InboxDetail, InboxItem, InboxList, InboxQuestion } from '../../../shared/types';
 import { access } from '../net/access';
 import type { UiComponent, UiContext } from './context';
@@ -16,6 +17,18 @@ const INBOX_ICON =
   '<path fill="currentColor" d="M1 1h8v1H1zM0 2h1v7H0zM9 2h1v7H9zM1 8h8v1H1zM1 5h2v1h1v1h2V6h1V5h2v1H7v1H6v1H4V7H3V6H1z"/></svg>';
 
 type Answer = ReturnType<typeof answerOf>;
+
+const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+
+/** O arquivo como o servidor o recebe (base64). */
+function encode(file: File): Promise<{ name: string; type: string; data: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name: file.name, type: file.type, data: String(reader.result).split(',')[1] ?? '' });
+    reader.onerror = () => reject(new Error(tr('não deu para ler o arquivo {0}', [file.name])));
+    reader.readAsDataURL(file);
+  });
+}
 
 class Refused extends Error {
   constructor(
@@ -41,6 +54,8 @@ export class Inbox implements UiComponent {
   private busy = false;
   /** Identifica o rascunho deste item: o reenvio não duplica o comentário. */
   private draft = '';
+  /** Arquivos escolhidos para o envio: ficam aqui para sobreviver ao redesenho. */
+  private picked: File[] = [];
   private started = false;
 
   constructor(private readonly ctx: UiContext) {
@@ -159,6 +174,7 @@ export class Inbox implements UiComponent {
       this.loading = false;
       this.detail = detail;
       this.draft = crypto.randomUUID();
+      this.picked = [];
       this.draw();
     } catch (e) {
       if (mine === this.opening) this.back(e instanceof Error ? e.message : String(e));
@@ -209,6 +225,7 @@ export class Inbox implements UiComponent {
       h('h3', { class: 'ui-inbox__heading', text: d.title }),
       h('p', { class: 'ui-inbox__meta', text: this.meta(d) }),
     ];
+    const files = d.files ? this.fileList(d.ref, d.files) : null;
     if (d.href) children.push(h('a', { class: 'ui-link-btn', text: tr('Abrir no Paperclip'), attrs: { href: d.href, target: '_blank', rel: 'noopener noreferrer' } }));
     if (d.why) children.push(h('p', { class: 'ui-inbox__note', text: d.why }));
     if (d.description) children.push(h('p', { class: 'ui-inbox__text', text: d.description }));
@@ -223,6 +240,8 @@ export class Inbox implements UiComponent {
       );
     }
 
+    if (files) children.push(files);
+
     const send = async (verb: string, extra: Record<string, unknown>) => {
       if (this.busy) return;
       this.busy = true;
@@ -230,7 +249,8 @@ export class Inbox implements UiComponent {
       // A pessoa pode abrir outro item enquanto envia: a resposta não mexe nele.
       const shown = this.opening;
       try {
-        await this.call(`/${d.ref}/${verb}`, { rev: d.rev, ...extra });
+        const attach = verb === 'comment' || verb === 'changes' ? { files: await Promise.all(this.picked.map(encode)), draft: this.draft } : {};
+        await this.call(`/${d.ref}/${verb}`, { rev: d.rev, ...attach, ...extra });
         if (shown === this.opening) this.back(tr('Feito.'));
         else {
           this.ctx.announce(tr('Feito.'));
@@ -258,7 +278,7 @@ export class Inbox implements UiComponent {
     let field: HTMLTextAreaElement | null = null;
     if (d.changes || d.comment) {
       field = h('textarea', { class: 'ui-inbox__input', attrs: { 'data-key': 'comment', rows: 3, maxlength: 4000, 'aria-label': tr('Seu texto'), placeholder: tr('Seu texto') } });
-      children.push(field);
+      children.push(field, this.picker(status));
       if (d.comment) children.push(h('p', { class: 'ui-inbox__note', text: commentHint(d.comment) }));
     }
     const typed = () => field?.value.trim() ?? '';
@@ -283,12 +303,64 @@ export class Inbox implements UiComponent {
       actions.push(h('button', { class: 'ui-btn', type: 'button', text: tr('Pedir mudanças a {0}', [d.changes]), on: { click: () => (typed() ? void send('changes', { text: typed() }) : field?.focus()) } }));
     }
     if (d.comment) {
-      actions.push(h('button', { class: 'ui-btn', type: 'button', text: tr('Comentar'), on: { click: () => (typed() ? void send('comment', { text: typed(), draft: this.draft }) : field?.focus()) } }));
+      actions.push(h('button', { class: 'ui-btn', type: 'button', text: tr('Comentar'), on: { click: () => (typed() || this.picked.length ? void send('comment', { text: typed() }) : field?.focus()) } }));
     }
     if (actions.length) children.push(h('div', { class: 'ui-inbox__actions' }, ...actions));
     children.push(status);
     this.body.replaceChildren(...children);
     this.body.scrollTop = 0;
+  }
+
+  private fileList(ref: string, files: NonNullable<InboxDetail['files']>): HTMLElement {
+    const list = h('ul', { class: 'ui-inbox__files', attrs: { 'aria-label': tr('Anexos') } });
+    for (const f of files) {
+      const url = `/api/team/inbox/${ref}/files/${f.id}`;
+      list.append(
+        h(
+          'li',
+          {},
+          h('span', { class: 'ui-inbox__file', text: f.size ? `${f.name} (${size(f.size)})` : f.name }),
+          f.open ? h('a', { class: 'ui-link-btn', text: tr('Abrir'), attrs: { href: url, target: '_blank', rel: 'noopener noreferrer' } }) : null,
+          h('a', { class: 'ui-link-btn', text: tr('Baixar'), attrs: { href: `${url}?download=1`, download: '' } }),
+        ),
+      );
+    }
+    return list;
+  }
+
+  /** O campo de arquivos, com o que já foi escolhido e como tirar. */
+  private picker(status: HTMLElement): HTMLElement {
+    const chosen = h('ul', { class: 'ui-inbox__files' });
+    const show = () => {
+      chosen.replaceChildren(
+        ...this.picked.map((f) =>
+          h(
+            'li',
+            {},
+            h('span', { class: 'ui-inbox__file', text: `${f.name} (${size(f.size)})` }),
+            h('button', { class: 'ui-link-btn', type: 'button', text: tr('Tirar'), on: { click: () => ((this.picked = this.picked.filter((x) => x !== f)), show()) } }),
+          ),
+        ),
+      );
+    };
+    const input = h('input', {
+      type: 'file',
+      class: 'ui-inbox__picker',
+      attrs: { multiple: '', 'aria-label': tr('Anexar arquivos') },
+      on: {
+        change: () => {
+          const next = [...this.picked, ...(input.files ?? [])];
+          input.value = '';
+          const tooBig = next.length > FILES_MAX || next.some((f) => f.size > FILE_BYTES_MAX) || next.reduce((n, f) => n + f.size, 0) > FILES_BYTES_MAX;
+          if (tooBig) return setText(status, tr('arquivos demais ou grandes demais (até 5, 10 MB cada, 20 MB no total)'));
+          this.picked = next;
+          setText(status, '');
+          show();
+        },
+      },
+    });
+    show();
+    return h('div', { class: 'ui-inbox__attach' }, input, chosen);
   }
 
   private form(questions: InboxQuestion[], submit: (answers: Answer[]) => void): HTMLElement {
