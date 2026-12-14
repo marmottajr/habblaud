@@ -6,6 +6,7 @@ import { roomTheme } from '../art';
 import { createAvatarPlaceholder, updateAvatar } from './avatar';
 import { CharacterEditor } from './character-editor';
 import { MessageComposer } from './composer';
+import { TeamControls } from './team-controls';
 import type { UiComponent, UiContext } from './context';
 import { copyText, h, iconButton, KeyedList, setAttr, setHidden, setStyleVar, setText, setTitle, setVariant } from './dom';
 import {
@@ -238,6 +239,8 @@ class AgentView {
   private actDetail: HTMLElement;
   /** Mandar mensagem ao agente principal pelo Habblaud (plugin habblaud-mensagens). */
   private composer: MessageComposer;
+  private controls: TeamControls;
+  private workSec: ReturnType<typeof section>;
   private msgSec: ReturnType<typeof section>;
   /** Pergunta de fim de turno com os botões de resposta (ui/reply.ts), acima da caixa de mensagem. */
   private reply: ReplyCard;
@@ -372,6 +375,8 @@ class AgentView {
     this.msgSec.el.classList.add('ui-sec--msg');
     this.social = new SocialSection(ctx);
     this.perm = new PermissionCard(ctx);
+    this.controls = new TeamControls();
+    this.workSec = section(tr('Trabalho'), this.controls.el);
 
     this.tasksBar = createProgress(tr('Progresso das tarefas'));
     const tasksList = h('ul', { class: 'ui-tasks' });
@@ -438,6 +443,7 @@ class AgentView {
       this.shellsSec.el,
       nowSec.el,
       this.msgSec.el,
+      this.workSec.el,
       this.social.el,
       this.tasksSec.el,
       this.teamSec.el,
@@ -654,6 +660,7 @@ class AgentView {
     setHidden(this.msgSec.el, this.composer.render(live, this.id) === 'off');
     // Depois da caixa: os botões só valem quando ela está pronta para mandar.
     this.reply.render(live ? a : undefined);
+    setHidden(this.workSec.el, !this.controls.render(live ? a : undefined));
 
     // Vida social (personalidade, carteira, rodas): só de quem está no escritório.
     if (live) this.social.render(a.id, now);

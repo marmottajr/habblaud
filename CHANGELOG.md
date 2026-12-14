@@ -10,6 +10,14 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Modo equipe:** um Habblaud central, atrás do Cloudflare Access, com o que cada pessoa vê definido por email e conta
+  (`HABBLAUD_TEAM=1`), e os agentes do Paperclip no escritório, uma conta por empresa.
+- **Ações sobre o Paperclip no modo equipe:** com a chave de ações configurada, quem tem papel de operador ou
+  administrador aprova, rejeita ou pede revisão, manda mensagem na tarefa em andamento e pede trabalho novo;
+  administrador também pausa, retoma e cancela execução. Cada ação fica registrada.
+
 ## [1.0.9] - 2026-12-14
 
 ### Adicionado

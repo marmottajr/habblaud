@@ -8,11 +8,17 @@ import { tr } from '../../shared/i18n';
 
 export type AccountSet = '*' | ReadonlySet<string>;
 
+/** O que dá para fazer numa conta: só ver; responder e mandar mensagem; ou também pausar e cancelar. */
+export type Role = 'viewer' | 'operator' | 'admin';
+const ROLES: readonly string[] = ['viewer', 'operator', 'admin'];
+
 export interface Acl {
   users: ReadonlyMap<string, AccountSet>;
+  /** email -> conta (ou "*") -> papel; só existe no formato {"accounts": {"conta": "papel"}}. */
+  roles: ReadonlyMap<string, ReadonlyMap<string, Role>>;
 }
 
-const EMPTY: Acl = { users: new Map() };
+const EMPTY: Acl = { users: new Map(), roles: new Map() };
 
 /** Valida o conteúdo do arquivo; undefined = formato inválido (nada vale). */
 export function parseAcl(text: string): Acl | undefined {
@@ -25,15 +31,24 @@ export function parseAcl(text: string): Acl | undefined {
   const users = (j as Record<string, unknown> | null)?.users;
   if (!users || typeof users !== 'object' || Array.isArray(users)) return undefined;
   const out = new Map<string, AccountSet>();
+  const roles = new Map<string, Map<string, Role>>();
   for (const [rawEmail, rule] of Object.entries(users)) {
     const email = rawEmail.trim().toLowerCase();
     if (!email.includes('@')) return undefined;
     const accounts = (rule as Record<string, unknown> | null)?.accounts;
     if (accounts === '*') out.set(email, '*');
     else if (Array.isArray(accounts) && accounts.every((a) => typeof a === 'string' && a.trim())) out.set(email, new Set(accounts.map((a: string) => a.trim())));
-    else return undefined;
+    else if (accounts && typeof accounts === 'object' && !Array.isArray(accounts)) {
+      const byAccount = new Map<string, Role>();
+      for (const [account, role] of Object.entries(accounts)) {
+        if (!account.trim() || typeof role !== 'string' || !ROLES.includes(role)) return undefined;
+        byAccount.set(account.trim(), role as Role);
+      }
+      roles.set(email, byAccount);
+      out.set(email, byAccount.has('*') ? '*' : new Set(byAccount.keys()));
+    } else return undefined;
   }
-  return { users: out };
+  return { users: out, roles };
 }
 
 /** Uma conta está liberada no conjunto? */
@@ -90,6 +105,12 @@ export class AclFile {
   }
 
   /** Contas liberadas para o email; undefined = sem regra (sem acesso). */
+  roleOf(email: string, account: string | undefined): Role {
+    this.reload();
+    const byAccount = this.acl.roles.get(email.toLowerCase());
+    return (account && byAccount?.get(account)) || byAccount?.get('*') || 'viewer';
+  }
+
   accountsOf(email: string): AccountSet | undefined {
     this.reload();
     return this.acl.users.get(email.trim().toLowerCase());

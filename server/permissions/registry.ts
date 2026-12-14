@@ -454,6 +454,8 @@ export class PermissionRegistry {
    * 'parallel'). Promise só num pedido 'parallel' de verdade: a decisão vai ao app-server (ParallelSink.decide).
    */
   decide(id: string, d: PermissionDecision): DecideResult | Promise<DecideResult> {
+    // "Pedir revisão" só existe nas aprovações do Paperclip (modo equipe), que não passam por aqui.
+    if (d.behavior === 'revise') return 'unsupported';
     const p = this.pending.get(id);
     if (!p) {
       const demo = this.opts.demoDetail?.(id);

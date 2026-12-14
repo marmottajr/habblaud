@@ -97,19 +97,17 @@ Rotação mensal pelo nome do arquivo; sem limpeza automática na v2.
 
 Por ser maior e independente das ações, US4 é a última fase e pode virar uma entrega separada.
 
-## R8. Idempotência (revista após a revisão)
+## R8. Idempotência (conferida no código do Paperclip instalado)
 
-- Uma trava em memória por (usuário, agente, tipo de ação) enquanto a ação está em andamento: o segundo pedido
-  simultâneo recebe `409` (o servidor é um processo só, então o `Map` é atômico).
-- Comentário e wakeup levam chaves derivadas do conteúdo: `uuid(sha256(email|agente|issue|texto))` como
-  `clientRequestId` e `idempotencyKey`. Repetir o mesmo envio (retry após timeout, clique duplo) dá a mesma chave e o
-  Paperclip deduplica [a validar: janela de deduplicação do Paperclip].
-- Issue nova não tem chave no Paperclip: trava + recusa de repetição (mesmo agente e título) por 5 min.
-- Comentar com `resume: true` pode acordar o agente na mesma chamada [a validar]; se valer, a mensagem é uma chamada
-  só. Se não, comentário e wakeup são duas etapas; falha na segunda devolve "comentário criado, agente não acordou"
-  com um botão que só acorda.
-- Decisão de aprovação: o Paperclip responde à segunda decisão como já resolvida [a validar: código devolvido]; o
-  escritório confere `status: pending` no cache antes de chamar.
+- Comentar numa issue atribuída e criar uma issue atribuída **já acordam o responsável**: o escritório não chama
+  `wakeup`. A mensagem só é aceita quando o agente é o responsável atual da issue em execução (lida na hora).
+- `clientRequestId` é guardado para sempre; repetir com texto diferente dá conflito. Chave =
+  `sha256(email|agente|issue|texto|minuto)`, e o código escrito no comentário sai dela: reenvio no mesmo minuto é o
+  mesmo comentário; o mesmo texto mais tarde é outro.
+- Issue nova não tem chave: trava + recusa de repetição (mesmo agente e título) por 5 min.
+- Trava em memória por (usuário, agente, tipo) enquanto a ação está em andamento.
+- Aprovação: o escritório só decide o que a última leitura deu como pendente; decisão repetida ou conflitante é
+  resolvida pelo Paperclip.
 
 ## R9. Alvos resolvidos no servidor
 
@@ -120,5 +118,11 @@ aprovação, issue e execução a partir do estado da fonte do Paperclip, nunca 
 ## R10. Política por tipo de aprovação
 
 `operator` decide os tipos de rotina (lista fechada, ex.: estratégia, revisão de tarefa); tipos de alto impacto
-(contratar ou desligar agente, orçamento) e tipos desconhecidos exigem `admin` [a validar: lista dos `type` de
-aprovação da versão instalada].
+(contratar ou desligar agente, orçamento) e tipos desconhecidos exigem `admin` na versão instalada: `hire_agent`, `approve_ceo_strategy`,
+`budget_override_required`, `request_board_approval`.
+
+## Limites conhecidos
+
+- Aprovação sem agente solicitante (ex.: estouro de orçamento aberto pelo sistema) não aparece: não há personagem
+  para o cartão. Responde-se no Paperclip.
+- O comentário da decisão vai em rejeitar e pedir revisão; aprovar é um clique, sem comentário.

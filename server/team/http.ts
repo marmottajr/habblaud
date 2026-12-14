@@ -1,7 +1,7 @@
 // Porta do modo equipe: a única entrada de rede do servidor central (specs/001-modo-central-equipe/contracts/
 // central-http.md). Ordem de toda requisição, antes de qualquer handler do upstream:
 //   1. conexão de um IP liberado (o cloudflared) — senão 403;
-//   2. só GET — senão 405 (HEAD e OPTIONS inclusive);
+//   2. só GET, ou POST numa rota de ação quando as ações estão ligadas — senão 405 (HEAD e OPTIONS inclusive);
 //   3. JWT do Cloudflare Access válido — senão 401 sem dado;
 //   4. email com regra na ACL — senão 403 com a página "acesso não liberado";
 //   5. rota na lista fixa — senão 404.
@@ -11,8 +11,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AgentDetail, FeedItem, Notice, OfficeSnapshot } from '../../shared/types';
 import { tr } from '../../shared/i18n';
 import type { AccessVerifier } from './access-jwt';
+import { actionRoute, type TeamActions } from './actions';
 import { allows, type AccountSet, type AclFile } from './acl';
-import { filterAgent, filterFeed, filterNotice, filterSnapshot } from './filter';
+import { filterAgent, filterFeed, filterNotice, filterSnapshot, type Extras } from './filter';
 import { frame } from '../http/sse';
 import { normalizeIp } from '../http/remote';
 
@@ -32,6 +33,8 @@ export interface TeamHttpDeps {
   serveStatic: (req: IncomingMessage, res: ServerResponse, url: URL) => void;
   warn: (msg: string) => void;
   now?: () => number;
+  /** Ausente = modo equipe só de leitura. */
+  actions?: TeamActions;
 }
 
 interface Client {
@@ -108,7 +111,7 @@ export class TeamHttp {
   pushSnapshot(snap: OfficeSnapshot): void {
     for (const c of this.clients) {
       if (!this.live(c)) continue;
-      const mine = filterSnapshot(snap, c.set);
+      const mine = filterSnapshot(snap, c.set, this.extras(c.email, snap));
       c.visible = new Set(mine.agents.map((a) => a.id));
       this.write(c, frame('snapshot', mine));
     }
@@ -128,6 +131,16 @@ export class TeamHttp {
       const mine = filterNotice(n, c.visible);
       if (mine) this.write(c, frame('notice', mine));
     }
+  }
+
+  /** O que o papel do usuário devolve ao recorte; sem ações, nada. */
+  private extras(email: string, snap: OfficeSnapshot): Extras | undefined {
+    const actions = this.deps.actions;
+    if (!actions) return undefined;
+    return {
+      decorate: (original, mine) => actions.decorate(original, mine, email),
+      messages: actions.canAct(email, snap.accounts.map((a) => a.id)),
+    };
   }
 
   private drop(c: Client): void {
@@ -166,7 +179,8 @@ export class TeamHttp {
       res.writeHead(302, { Location: '/cdn-cgi/access/logout', 'Cache-Control': 'no-store' });
       return void res.end();
     }
-    if (req.method !== 'GET') {
+    const action = req.method === 'POST' && this.deps.actions ? actionRoute(path) : undefined;
+    if (req.method !== 'GET' && !action) {
       req.resume();
       return send(res, 405, { error: tr('método não permitido') }, { Allow: 'GET' });
     }
@@ -183,11 +197,20 @@ export class TeamHttp {
       return isApi ? send(res, 403, { error: tr('acesso não liberado') }) : sendPage(res, 403, tr('Seu acesso a este escritório ainda não foi liberado.'));
     }
     if (!isApi) return this.deps.serveStatic(req, res, url);
+    if (action) {
+      const reply = await this.deps.actions!.handle(req, action, email);
+      return send(res, reply.status, reply.body);
+    }
 
-    if (path === '/api/snapshot') return send(res, 200, filterSnapshot(this.deps.snapshot(), set));
+    const snapshot = () => {
+      const snap = this.deps.snapshot();
+      return filterSnapshot(snap, set, this.extras(email, snap));
+    };
+    if (path === '/api/snapshot') return send(res, 200, snapshot());
     if (path === '/api/access') {
       // remote: true mostra o "Sair" (vai ao logout do Access) e esconde o modo demonstração.
-      return send(res, 200, { remote: true, local: false, permissions: false, messages: false, terminal: false, spawn: false, world: false });
+      const can = !!this.extras(email, this.deps.snapshot())?.messages;
+      return send(res, 200, { remote: true, local: false, permissions: can, messages: can, terminal: false, spawn: false, world: false });
     }
     if (path === '/api/health') return send(res, 200, { ok: true });
     if (path === '/api/stream') return this.attach(req, res, email, set, exp);
@@ -200,8 +223,11 @@ export class TeamHttp {
       }
       const d = this.deps.detail(id);
       if (!d || !allows(set, d.agent.account)) return send(res, 404, { error: tr('agente não encontrado') });
-      return send(res, 200, { agent: filterAgent(d.agent), history: d.history });
+      const mine = filterAgent(d.agent);
+      return send(res, 200, { agent: this.deps.actions?.decorate(d.agent, mine, email) ?? mine, history: d.history });
     }
+    // A caixa de mensagem pede os comandos de barra da sessão: agente do Paperclip não tem.
+    if (this.deps.actions && path.startsWith('/api/messages/commands/')) return send(res, 200, { commands: [] });
     return send(res, 404, { error: tr('não encontrado') });
   }
 
@@ -216,7 +242,8 @@ export class TeamHttp {
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
-    const snap = filterSnapshot(this.deps.snapshot(), set);
+    const full = this.deps.snapshot();
+    const snap = filterSnapshot(full, set, this.extras(email, full));
     const c: Client = { res, email, set, until, visible: new Set(snap.agents.map((a) => a.id)) };
     res.write('retry: 2000\n\n');
     res.write(frame('snapshot', snap));

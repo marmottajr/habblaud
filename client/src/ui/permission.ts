@@ -78,6 +78,7 @@ export interface PermissionOptions {
 }
 
 export function permissionOptions(p: Pick<PermissionRequestInfo, 'provider' | 'suggestions'>, agent: Pick<AgentInfo, 'kind' | 'background'>): PermissionOptions {
+  if (p.provider === 'external') return { always: false, interrupt: false, reasonRequired: false, seconds: false, note: tr('Aprovação do Paperclip: a resposta vai para o quadro de aprovações dele.') };
   if (p.provider === 'codex') return { always: false, interrupt: false, reasonRequired: true, seconds: true, note: CODEX_PERMISSION_NOTE };
   // Subagente em segundo plano: o Claude Code só mostra o diálogo depois que o hook responde.
   const blocking = agent.kind === 'sub' && !!agent.background;
@@ -251,7 +252,10 @@ interface AskRefs {
   text: HTMLInputElement;
 }
 
-const DONE: Record<PermissionDecision['behavior'], string> = { allow: tr('Aprovado'), deny: tr('Recusado'), answer: tr('Respondido'), terminal: tr('Devolvido ao terminal') };
+const DONE: Record<PermissionDecision['behavior'], string> = { allow: tr('Aprovado'), deny: tr('Recusado'), answer: tr('Respondido'), terminal: tr('Devolvido ao terminal'), revise: tr('Revisão pedida') };
+
+/** Aprovação do Paperclip (modo equipe): não há terminal nem prazo, e dá para pedir revisão. */
+const isPaperclip = (p: Pick<PermissionRequestInfo, 'tool'>): boolean => p.tool.startsWith('paperclip:');
 
 /**
  * Cartão "Pede permissão" (ou "Pergunta para você", no AskUserQuestion) na gaveta do agente. Some quando o
@@ -288,6 +292,7 @@ export class PermissionCard {
   private sessionBtn: HTMLButtonElement;
   private denyBtn: HTMLButtonElement;
   private terminalBtn: HTMLButtonElement;
+  private reviseBtn: HTMLButtonElement;
   private always: HTMLElement;
   private suggestions: KeyedList<PermissionSuggestionInfo, HTMLButtonElement>;
   private denyForm: HTMLFormElement;
@@ -383,12 +388,28 @@ export class PermissionCard {
     this.interrupt = h('input', { type: 'checkbox', class: 'ui-perm__check' });
     this.interruptRow = h('label', { class: 'ui-perm__check-row' }, this.interrupt, h('span', { text: tr('Interromper o agente (ele para e espera você)') }));
     this.denySubmit = h('button', { class: 'ui-btn ui-perm__btn ui-perm__btn--deny', type: 'submit' }, tr('Recusar'));
+    this.reviseBtn = h(
+      'button',
+      {
+        class: 'ui-btn ui-perm__btn',
+        type: 'button',
+        hidden: true,
+        on: {
+          click: () => {
+            const message = this.reason.value.trim().slice(0, MESSAGE_MAX);
+            if (!message) return this.reason.focus();
+            void this.send({ behavior: 'revise', message });
+          },
+        },
+      },
+      tr('↺ Pedir revisão'),
+    );
     this.denyForm = h(
       'form',
       { class: 'ui-perm__deny', hidden: true },
       this.reason,
       this.interruptRow,
-      h('div', { class: 'ui-perm__actions' }, this.denySubmit, h('button', { class: 'ui-btn ui-perm__btn', type: 'button', on: { click: () => this.toggleDeny(false) } }, tr('Cancelar'))),
+      h('div', { class: 'ui-perm__actions' }, this.denySubmit, this.reviseBtn, h('button', { class: 'ui-btn ui-perm__btn', type: 'button', on: { click: () => this.toggleDeny(false) } }, tr('Cancelar'))),
     );
     // Codex: recusar só com motivo (o botão acende quando há texto).
     this.reason.addEventListener('input', () => this.syncDeny());
@@ -483,7 +504,8 @@ export class PermissionCard {
       setTitle(this.plainWhat, plain.refined ? tr('Explicação refinada pelo Claude Code deste computador (HABBLAUD_EXPLICAR=claude)') : tr('Explicação automática do Habblaud, sem modelo de IA'));
     }
     // Canal paralelo: sem prazo (o pedido espera aqui e no terminal ao mesmo tempo).
-    setHidden(this.timer, !!par);
+    setHidden(this.timer, !!par || isPaperclip(p));
+    setHidden(this.reviseBtn, !isPaperclip(p));
     if (!par) {
       setText(this.timer, expiryText(p.expiresAt, now, opts.seconds));
       setTitle(
@@ -530,7 +552,7 @@ export class PermissionCard {
     setHidden(this.sessionBtn, !par?.session);
     setHidden(this.answerBtn, !ask);
     setHidden(this.denyBtn, !!par && !par.deny);
-    setHidden(this.terminalBtn, !!par);
+    setHidden(this.terminalBtn, !!par || isPaperclip(p));
     for (const b of [this.approveBtn, this.sessionBtn, this.denyBtn, this.terminalBtn]) b.disabled = busy;
     for (const el of this.askForm.querySelectorAll('input')) el.disabled = busy;
     if (ask) this.syncAnswer();

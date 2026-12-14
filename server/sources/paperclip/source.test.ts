@@ -54,6 +54,7 @@ const BASE = {
     { id: 'a2', name: 'CMO', role: 'cmo', status: 'active' },
     { id: 'a3', name: 'Antigo', role: 'x', status: 'terminated' },
   ],
+  '/companies/c1/approvals?status=pending': [],
   '/companies/c1/live-runs': [{ id: 'r1', agentId: 'a2', issueId: 'i9', status: 'running' }],
   '/issues/i9': { id: 'i9', title: 'Planejar campanha de dezembro' },
 };
@@ -101,11 +102,33 @@ describe('PaperclipSource', () => {
       '/companies': [...BASE['/companies'], { id: 'c2', name: 'Vendas' }],
       '/companies/c2/agents': [{ id: 'b1', name: 'SDR', role: 'sdr', status: 'idle' }],
       '/companies/c2/live-runs': [],
+      '/companies/c2/approvals?status=pending': [],
     });
     await t.source.start();
     t.source.stop();
     expect(t.office.get('paperclip:b1')?.account).toBe('paperclip-c2');
     expect(t.office.get('paperclip:a1')?.account).toBe('paperclip-exp');
+  });
+
+  it('aprovação pendente vira pedido do agente, um no cartão e o resto na fila', async () => {
+    const t = setup({ ...BASE });
+    t.api['/companies/c1/approvals?status=pending'] = [
+      { id: 'p2', type: 'request_board_approval', requestedByAgentId: 'a1', status: 'pending', createdAt: '2027-01-02T00:00:00Z', payload: {} },
+      { id: 'p1', type: 'hire_agent', requestedByAgentId: 'a1', status: 'pending', createdAt: '2027-01-01T00:00:00Z', payload: { name: 'Novo SDR', apiKey: 'sk-ant-api03-SEGREDO-SEGREDO-SEGREDO' } },
+      { id: 'p3', type: 'hire_agent', requestedByAgentId: null, status: 'pending', createdAt: '2027-01-03T00:00:00Z', payload: {} },
+    ];
+    await t.source.start();
+    t.source.stop();
+    const p = t.source.permissions().get('paperclip:a1')!;
+    expect(p).toMatchObject({ id: 'p1', tool: 'paperclip:hire_agent', queued: 1 });
+    expect(p.input).not.toContain('SEGREDO');
+    expect(t.office.get('paperclip:a1')?.status).toBe('waiting');
+    expect(t.source.approval('p2')?.agentKey).toBe('paperclip:a1');
+    expect(t.source.approval('p3')).toBeUndefined();
+    t.api['/companies/c1/approvals?status=pending'] = [];
+    await t.source.poll();
+    expect(t.source.permissions().size).toBe(0);
+    expect(t.office.get('paperclip:a1')?.status).toBe('idle');
   });
 
   it('pausado sai; resposta que não é lista não esvazia o escritório', async () => {

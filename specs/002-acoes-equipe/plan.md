@@ -55,8 +55,8 @@ client/src/ui/        # cartão: botão "pedir revisão"; detalhe: trabalho novo
    revisão" no cartão. Testes com API simulada, incluindo "já resolvida".
 3. **US2 mensagem e trabalho**: `canMessage` para agentes do Paperclip quando o usuário é operator;
    `POST /api/messages` -> comentário na issue em andamento + wakeup; sem issue, `409` com a oferta de criar;
-   `POST /api/team/paperclip/:agentId/issues` -> issue atribuída + wakeup. Idempotência (R8).
-4. **US3 controle**: `POST /api/team/paperclip/:agentId/{pause,resume}` e `.../runs/:runId/cancel`, só admin.
+   `POST /api/team/agents/:id/issues` -> issue atribuída + wakeup. Idempotência (R8).
+4. **US3 controle**: `POST /api/team/agents/:id/{pause,resume}` e `.../cancel`, só admin.
 5. **US4 por usuário** (pode virar entrega separada): "Meu dia", Timelapse e push com recorte (R7).
 
 Cada fase: typecheck, i18n, testes focados; suíte inteira no fim; revisão do Codex antes do PR.

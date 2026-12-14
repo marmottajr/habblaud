@@ -36,8 +36,15 @@ export function filterAgent(a: AgentInfo): AgentInfo {
   return rest;
 }
 
-export function filterSnapshot(snap: OfficeSnapshot, set: AccountSet): OfficeSnapshot {
-  const agents = snap.agents.filter((a) => allows(set, a.account)).map(filterAgent);
+/** O que o papel do usuário devolve ao recorte (server/team/actions.ts). */
+export interface Extras {
+  decorate(original: AgentInfo, mine: AgentInfo): AgentInfo;
+  /** Alguma conta em que ele age: liga a caixa de mensagem da página. */
+  messages: boolean;
+}
+
+export function filterSnapshot(snap: OfficeSnapshot, set: AccountSet, extras?: Extras): OfficeSnapshot {
+  const agents = snap.agents.filter((a) => allows(set, a.account)).map((a) => (extras ? extras.decorate(a, filterAgent(a)) : filterAgent(a)));
   const roomIds = new Set(agents.map((a) => a.roomId));
   return {
     rev: snap.rev,
@@ -49,6 +56,7 @@ export function filterSnapshot(snap: OfficeSnapshot, set: AccountSet): OfficeSna
       demo: false,
       sources: [],
       startedAt: snap.meta.startedAt,
+      ...(extras?.messages ? { messages: true } : {}),
       version: snap.meta.version,
       ...(snap.meta.build ? { build: snap.meta.build } : {}),
     },

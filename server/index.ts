@@ -49,6 +49,9 @@ import { GrokSource } from './sources/grok/source';
 import { OpenCodeSource } from './sources/opencode/source';
 import { ExternalSource } from './sources/external/source';
 import { createPaperclipGet, PaperclipSource } from './sources/paperclip/source';
+import { createPaperclipPost, PaperclipActions } from './sources/paperclip/actions';
+import { TeamActions } from './team/actions';
+import { createAudit } from './team/audit';
 import { parseTeamConfig } from './team/config';
 import { AccessVerifier } from './team/access-jwt';
 import { AclFile } from './team/acl';
@@ -101,7 +104,7 @@ const roomAliases = new RoomAliases(join(config.dataDir, 'rooms.json'));
 roomAliases.load();
 
 // Office, contas e fontes de agentes se referenciam (avisos de mudança / fontes): ligação tardia.
-const late: { office?: Office; agents?: SourceSet; permissions?: PermissionRegistry; messages?: MessageRegistry; codexAppServer?: CodexAppServerService; ptys?: PtyManager; ptyOff?: string } = {};
+const late: { office?: Office; agents?: SourceSet; permissions?: PermissionRegistry; messages?: MessageRegistry; codexAppServer?: CodexAppServerService; ptys?: PtyManager; ptyOff?: string; paperclip?: PaperclipSource } = {};
 // Versão nova: consulta a release mais recente no GitHub a cada 6 h (HABBLAUD_UPDATE_CHECK=0 desliga).
 const updates = new UpdateChecker({
   current: config.version,
@@ -158,7 +161,8 @@ const office = new Office({
   sources: () => late.agents?.sources() ?? [],
   accountName: (id) => accounts.find(id)?.detected.name,
   terminal: config.terminal,
-  permissions: () => late.permissions?.snapshot() ?? new Map(),
+  // No modo equipe as aprovações pendentes do Paperclip entram como pedidos (server/sources/paperclip/source.ts).
+  permissions: () => late.paperclip?.permissions() ?? late.permissions?.snapshot() ?? new Map(),
   messages: config.messages ? () => late.messages?.reachable() ?? new Set() : undefined,
   ptys: () => (late.ptys ? { status: late.ptys.status(), list: late.ptys.list() } : { status: { enabled: false, reason: late.ptyOff ?? tr('desligado') }, list: [] }),
   updates: () => updates.status(),
@@ -194,17 +198,18 @@ const codexLive: CodexLive | undefined = codex;
 const external = config.external ? new ExternalSource({ accounts, office, ttlMin: config.externalTtlMin }) : undefined;
 if (external) agents.add(external);
 // Agentes do Paperclip (modo equipe): pela API dele, só leitura (sources/paperclip/source.ts).
-if (team?.paperclip) {
-  agents.add(
-    new PaperclipSource({
+const paperclip = team?.paperclip
+  ? new PaperclipSource({
       accounts,
       office,
       get: createPaperclipGet(team.paperclip.url, team.paperclip.token),
       nameRoom: (path, name) => roomAliases.setDefault(path, name),
       warn: (m) => log.warn(m),
-    }),
-  );
-}
+      showPaused: !!team.actions,
+    })
+  : undefined;
+if (paperclip) agents.add(paperclip);
+late.paperclip = paperclip;
 // Chave local do hook do Codex (codex/key.ts), só com o Codex no escritório: a prova das chamadas do hook que não vêm
 // pelo loopback (no Docker, todas). Fora do Docker, ~/.habblaud/codex-hook.key (a pasta do codex-hook.json que o hook lê),
 // criada se faltar, depois da migração do ~/.codetown lá em cima; no Docker, só lida do arquivo que o docker:up monta
@@ -465,7 +470,19 @@ let teamHttp: TeamHttp | undefined;
 if (team) {
   const acl = new AclFile(team.aclFile, (m) => log.warn(m));
   const serveTeamStatic = createStaticHandler(join(config.rootDir, 'dist', 'client'));
+  // Ações sobre os agentes do Paperclip (specs/002-acoes-equipe/): só com a chave de ações configurada.
+  const actions =
+    team.actions && team.paperclip && paperclip
+      ? new TeamActions({
+          source: paperclip,
+          paperclip: new PaperclipActions(createPaperclipPost(team.paperclip.url, team.actions.token)),
+          acl,
+          audit: createAudit(config.dataDir, (m) => log.warn(m)),
+          origin: team.actions.origin,
+        })
+      : undefined;
   const th = new TeamHttp({
+    actions,
     verifier: new AccessVerifier({ teamDomain: team.accessTeam, aud: team.accessAud }),
     acl,
     allowedPeers: team.allowedPeers,
