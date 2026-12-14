@@ -17,8 +17,8 @@ export interface TeamConfig {
   /** Pasta com as cópias de Agents/agent-<uuid>/AGENTS.md do OpenBot; ausente = sem nomes do OpenBot. */
   openbotAgents?: string;
   paperclip?: { url: string; token: string };
-  /** Ações sobre os agentes do Paperclip (specs/002-acoes-equipe/): chave com escrita + endereço do escritório. */
-  actions?: { token: string; origin: string };
+  /** Ações sobre os agentes do Paperclip (specs/002-acoes-equipe/); a chave é a de cada pessoa, na ACL. */
+  actions?: { origin: string };
 }
 
 /** O que do servidor o modo equipe confere antes de ligar. */
@@ -75,19 +75,11 @@ export function parseTeamConfig(
     if (!/^https?:\/\/[^/]+$/.test(url.replace(/\/+$/, ''))) return { error: tr('modo equipe: HABBLAUD_PAPERCLIP_URL precisa ser só o endereço base (ex.: http://127.0.0.1:3100)') };
     config.paperclip = { url: url.replace(/\/+$/, ''), token };
   }
-  const actionsFile = need('HABBLAUD_PAPERCLIP_ACTIONS_TOKEN_FILE');
-  if (actionsFile) {
+  if (need('HABBLAUD_PAPERCLIP_ACTIONS') === '1') {
     if (!config.paperclip) return { error: tr('modo equipe: as ações precisam de HABBLAUD_PAPERCLIP_URL') };
     const origin = need('HABBLAUD_TEAM_ORIGIN')?.replace(/\/+$/, '');
     if (!origin || !/^https:\/\/[^/]+$/.test(origin)) return { error: tr('modo equipe: as ações precisam de HABBLAUD_TEAM_ORIGIN (ex.: https://escritorio.example.com)') };
-    let token = '';
-    try {
-      token = read(actionsFile).trim();
-    } catch {
-      token = '';
-    }
-    if (!token) return { error: tr('modo equipe: não consegui ler a chave de ações em HABBLAUD_PAPERCLIP_ACTIONS_TOKEN_FILE') };
-    config.actions = { token, origin };
+    config.actions = { origin };
   }
   return { config };
 }

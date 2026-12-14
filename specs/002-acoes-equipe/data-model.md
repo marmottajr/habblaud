@@ -2,6 +2,7 @@
 
 ## Permissões (arquivo de ACL)
 
+`users.<email>.paperclipKey` (opcional): caminho absoluto do arquivo com a chave do Paperclip da pessoa; sem ele, só vê.
 `users.<email>.accounts`: `"*"` ou lista (v1, só leitura), ou objeto conta -> `viewer` | `operator` | `admin`, com
 `"*"` valendo para as contas não listadas. Valor inválido invalida o arquivo inteiro.
 

@@ -127,3 +127,7 @@ aprovação, issue e execução a partir do estado da fonte do Paperclip, nunca 
 - Aprovação sem agente solicitante (ex.: estouro de orçamento aberto pelo sistema) não aparece: não há personagem
   para o cartão. Responde-se no Paperclip.
 - O comentário da decisão vai em rejeitar e pedir revisão; aprovar é um clique, sem comentário.
+
+**Restrição da chave de cada pessoa (2026-12-14)**: quem restringe é `companyId` no corpo de `POST /board-api-keys`
+(`requestedCompanyId` sozinho não restringe); a chave restrita recebe 403 em `GET /board-api-keys`, o que o
+`scripts/paperclip-link.ts` usa como conferência.

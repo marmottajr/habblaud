@@ -3,6 +3,7 @@
 //   npm run dev    -> tsx server/index.ts --dev (Vite em middleware mode, HMR no mesmo servidor)
 //   npm run demo   -> idem, com --demo (simulador ligado, como HABBLAUD_DEMO=1)
 //   npm start      -> node dist/server/index.js (serve dist/client)
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { basename, dirname, join } from 'node:path';
 import { codexDirsRefused, isDefaultDir } from './accounts/detect';
@@ -471,11 +472,19 @@ if (team) {
   const acl = new AclFile(team.aclFile, (m) => log.warn(m));
   const serveTeamStatic = createStaticHandler(join(config.rootDir, 'dist', 'client'));
   // Ações sobre os agentes do Paperclip (specs/002-acoes-equipe/): só com a chave de ações configurada.
+  const paperclipUrl = team.paperclip?.url ?? '';
   const actions =
     team.actions && team.paperclip && paperclip
       ? new TeamActions({
           source: paperclip,
-          paperclip: new PaperclipActions(createPaperclipPost(team.paperclip.url, team.actions.token)),
+          paperclip: (keyFile) => {
+            try {
+              const token = readFileSync(keyFile, 'utf8').trim();
+              return token ? new PaperclipActions(createPaperclipPost(paperclipUrl, token)) : undefined;
+            } catch {
+              return undefined;
+            }
+          },
           acl,
           audit: createAudit(config.dataDir, (m) => log.warn(m)),
           origin: team.actions.origin,
@@ -510,7 +519,7 @@ if (team) {
     log.error(tr('Modo equipe: não deu para escutar na porta {0} ({1}).', [team.port, errMsg(err)]));
     process.exit(1);
   });
-  teamListener.listen(team.port, team.host, () => log.info(tr('   Modo equipe: porta {0} ({1}), só leitura, atrás do Cloudflare Access.', [team.port, team.host])));
+  teamListener.listen(team.port, team.host, () => log.info(tr('   Modo equipe: porta {0} ({1}), atrás do Cloudflare Access.', [team.port, team.host])));
 }
 if (timeline) {
   timeline.start();

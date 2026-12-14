@@ -31,10 +31,10 @@ const APPROVALS: Record<string, { agentKey: string; type: string }> = {
 };
 
 function setup(status = 200) {
-  const calls: Array<{ path: string; body: Record<string, unknown> }> = [];
+  const calls: Array<{ path: string; body: Record<string, unknown>; keyFile: string }> = [];
   const audit: AuditEntry[] = [];
   let release: (() => void) | undefined;
-  const state = { hold: false, assignee: 'a1' as string, issue: 'i1' as string, at: 1_000_000, reply: status, data: {} as unknown, auditOk: true };
+  const state = { hold: false, assignee: 'a1' as string, issue: 'i1' as string, at: 1_000_000, reply: status, data: {} as unknown, auditOk: true, keys: {} as Record<string, string | undefined> };
   const actions = new TeamActions({
     source: {
       target: (id) => TARGETS[id],
@@ -44,8 +44,8 @@ function setup(status = 200) {
       pendingFor: (id) => Object.entries(APPROVALS).filter(([k, v]) => v.agentKey === id && k !== 'odd').sort(([a]) => (a === 'hire' ? -1 : 1)).map(([k]) => ({ id: k }) as never),
       poll: async () => undefined,
     },
-    paperclip: new PaperclipActions(async (path, body) => {
-      calls.push({ path, body: body as Record<string, unknown> });
+    paperclip: (keyFile) => keyFile === '/keys/broken' ? undefined : new PaperclipActions(async (path, body) => {
+      calls.push({ path, body: body as Record<string, unknown>, keyFile });
       if (state.hold) await new Promise<void>((r) => (release = r));
       return { status: state.reply, data: state.data };
     }),
@@ -53,6 +53,7 @@ function setup(status = 200) {
       accountsOf: (e) => ACL.users.get(e),
       roleOf: (e, a) => (a && ACL.roles.get(e)?.get(a)) || ACL.roles.get(e)?.get('*') || 'viewer',
       canOperate: (e) => [...(ACL.roles.get(e)?.values() ?? [])].some((r) => r !== 'viewer'),
+      keyFile: (e) => (e in state.keys ? state.keys[e] : `/keys/${e}`),
     },
     audit: (e) => state.auditOk && audit.push(e) > 0,
     origin: ORIGIN,
@@ -92,6 +93,24 @@ describe('ações do modo equipe', () => {
     for (const [email, path, body, headers] of cases) expect((await t.run(email, path, body, headers)).status, `${email} ${path}`).toBeGreaterThanOrEqual(400);
     expect(t.calls).toEqual([]);
     expect(t.audit.filter((e) => e.result !== 'attempt')).toHaveLength(cases.length);
+  });
+
+  it('cada pessoa age com a própria chave; sem chave não age nem vê o que faria', async () => {
+    const t = setup();
+    await t.run('op@example.com', decide('routine'), { behavior: 'allow' });
+    await t.run('adm@example.com', decide('hire'), { behavior: 'allow' });
+    expect(t.calls.map((c) => c.keyFile)).toEqual(['/keys/op@example.com', '/keys/adm@example.com']);
+    for (const file of [undefined, '/keys/broken']) {
+      t.state.keys['op@example.com'] = file;
+      expect((await t.run('op@example.com', decide('routine'), { behavior: 'allow' })).status).toBe(403);
+    }
+    expect(t.calls).toHaveLength(2);
+    const bare = { id: 'paperclip:a1' } as unknown as AgentInfo;
+    for (const file of [undefined, '/keys/broken']) {
+      t.state.keys['op@example.com'] = file;
+      expect(t.actions.decorate(bare, bare, 'op@example.com').team).toBeUndefined();
+      expect(t.actions.canAct('op@example.com')).toBe(false);
+    }
   });
 
   it('operador decide o de rotina; admin decide contratação e controla', async () => {

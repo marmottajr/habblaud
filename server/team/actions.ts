@@ -39,8 +39,14 @@ export interface ActionSource {
 
 export interface ActionDeps {
   source: ActionSource;
-  paperclip: PaperclipActions;
-  acl: { accountsOf(email: string): AccountSet | undefined; roleOf(email: string, account: string | undefined): Role; canOperate(email: string): boolean };
+  /** As ações com a chave que está no arquivo; undefined = arquivo ilegível ou vazio. Lido a cada ação. */
+  paperclip(keyFile: string): PaperclipActions | undefined;
+  acl: {
+    accountsOf(email: string): AccountSet | undefined;
+    roleOf(email: string, account: string | undefined): Role;
+    canOperate(email: string): boolean;
+    keyFile(email: string): string | undefined;
+  };
   audit: Audit;
   /** Endereço público do escritório (ex.: https://office.example.com), sem barra final. */
   origin: string;
@@ -106,7 +112,13 @@ export class TeamActions {
 
   /** A pessoa age em alguma conta? (liga o cartão e a caixa de mensagem na página) */
   canAct(email: string): boolean {
-    return this.deps.acl.canOperate(email);
+    return !!this.client(email) && this.deps.acl.canOperate(email);
+  }
+
+  /** As ações com a chave da própria pessoa, lida na hora: apagar o arquivo revoga. */
+  private client(email: string): PaperclipActions | undefined {
+    const file = this.deps.acl.keyFile(email);
+    return file ? this.deps.paperclip(file) : undefined;
   }
 
   /**
@@ -117,7 +129,8 @@ export class TeamActions {
     const t = this.deps.source.target(original.id);
     if (!t) return mine;
     const role = this.deps.acl.roleOf(email, t.account);
-    if (role === 'viewer') return mine;
+    // Sem a própria chave do Paperclip a pessoa só vê: a ação dela não sairia em nome de ninguém.
+    if (role === 'viewer' || !this.client(email)) return mine;
     const out: AgentInfo = { ...mine, team: { role, paused: t.paused, running: !!t.runId, ...(t.issueId ? { task: opaque(t.issueId) } : {}), ...(t.runId ? { run: opaque(t.runId) } : {}) } };
     if (t.issueId && !t.paused) out.canMessage = true;
     if (original.permission) {
@@ -196,6 +209,10 @@ export class TeamActions {
     const needsAdmin = route.kind === 'pause' || route.kind === 'resume' || route.kind === 'cancel' || (!!approval && approvalNeedsAdmin(approval.type));
     if (role === 'viewer' || (needsAdmin && role !== 'admin')) return done(fail(403, tr('seu papel não permite esta ação')));
 
+    // Sempre a chave da própria pessoa: o Paperclip registra quem pediu e roda o agente com a conta de IA dela.
+    const paperclip = this.client(email);
+    if (!paperclip) return done(fail(403, tr('sua conta do Paperclip ainda não está ligada ao escritório')));
+
     const lock = `${email}|${agentId}|${route.kind}`;
     if (this.busy.has(lock)) return done(fail(409, tr('essa ação já está em andamento')));
     if (this.limited(`a|${agentId}`, AGENT_PER_MIN)) return done(fail(429, tr('muitas ações em pouco tempo; espere um minuto')));
@@ -207,7 +224,7 @@ export class TeamActions {
         code = f.code ?? code;
         choice = f.choice ?? choice;
       };
-      const reply = await this.run(route.kind, body, { email, actionId, agentId: agentId as string, agent, approvalId: target, note });
+      const reply = await this.run(paperclip, route.kind, body, { email, actionId, agentId: agentId as string, agent, approvalId: target, note });
       void this.deps.source.poll();
       return done(reply);
     } catch {
@@ -218,12 +235,16 @@ export class TeamActions {
   }
 
   private async run(
+    p: PaperclipActions,
     kind: Kind,
     body: Rec,
     c: { email: string; actionId: string; agentId: string; agent: PaperclipTarget; approvalId?: string; note: (f: { code?: string; choice?: string }) => void },
   ): Promise<ActionReply> {
-    const p = this.deps.paperclip;
-    const refused = (status: number) => fail(status === 409 || status === 422 ? 409 : 502, tr('o Paperclip recusou a ação (HTTP {0})', [status]));
+    const refused = (status: number) => {
+      if (status === 401) return fail(403, tr('sua chave do Paperclip não vale mais: ligue a conta de novo'));
+      if (status === 403) return fail(403, tr('sua conta do Paperclip não tem permissão para isto'));
+      return fail(status === 409 || status === 422 ? 409 : 502, tr('o Paperclip recusou a ação (HTTP {0})', [status]));
+    };
     const ok = (status: number) => status >= 200 && status < 300;
     // O código liga o texto no Paperclip ao registro; tem de ser o mesmo num reenvio (senão o Paperclip recusa).
     const mark = (id: string) => {

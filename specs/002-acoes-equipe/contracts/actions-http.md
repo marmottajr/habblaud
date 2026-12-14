@@ -1,6 +1,7 @@
 # Rotas de ação (porta do modo equipe)
 
-Só existem com `HABBLAUD_PAPERCLIP_ACTIONS_TOKEN_FILE` e `HABBLAUD_TEAM_ORIGIN`. Toda uma exige o JWT do Access,
+Só existem com `HABBLAUD_PAPERCLIP_ACTIONS=1` e `HABBLAUD_TEAM_ORIGIN`; a ação usa a chave do Paperclip da própria
+pessoa (403 se ela não ligou a conta, ou se o Paperclip a recusar). Toda uma exige o JWT do Access,
 `Content-Type: application/json`, `Origin` igual ao do escritório e papel na conta do agente.
 
 | Rota (POST) | Corpo | Papel |

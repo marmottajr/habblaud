@@ -183,13 +183,12 @@ avisos de "precisa de você" desses agentes.
 ## Assumptions
 
 - O Paperclip roda na mesma VM do escritório e aceita, pela API, decidir aprovações, comentar em aprovações e
-  issues, criar issues, acordar, pausar e retomar agentes e cancelar execuções, com uma chave do conselho com
-  permissão de escrita guardada só na VM.
-- No Paperclip, as ações aparecem como feitas pela chave do escritório; o código da ação no texto (FR-010) liga
-  cada uma ao registro do escritório, que diz quem fez.
-
-## Out of Scope
-
+  issues, criar issues, acordar, pausar e retomar agentes e cancelar execuções, com uma chave do conselho por pessoa,
+  com permissão de escrita guardada só na VM.
+- Cada pessoa age com a chave do Paperclip da própria conta: lá aparece o nome dela, o agente roda com a conta de IA
+  dela e as permissões do Paperclip também valem. Quem não ligou a conta só vê. A chave que só lê é outra, de um
+  usuário Viewer. (Decisão de 2026-12-14: uma chave única do escritório escondia o autor e o Paperclip parava a tarefa
+  por não haver conta de IA para aquele usuário.)
 - Ações em agentes do OpenBot (ficam para uma versão própria).
 - Terminal, "assumir" sessão e encerrar processo: os agentes rodam dentro do Paperclip.
 - Criar ou apagar agentes, mudar instruções, permissões, modelo ou orçamento dos agentes.

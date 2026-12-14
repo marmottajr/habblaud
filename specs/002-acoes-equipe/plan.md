@@ -86,14 +86,15 @@ Não adotado:
 
 - **Chave com escrita no servidor central**: quem tomar a VM decide aprovações. Mitigação: chave só com as ações de
   R1 se o Paperclip permitir escopo (R2), arquivo 600 do usuário do serviço, rotação documentada.
-- **Autoria no Paperclip**: tudo aparece como a chave do escritório. Mitigação: FR-010 (autor no texto) e R6.
+- **Autoria no Paperclip**: cada ação sai com a chave da própria pessoa (`paperclipKey` na ACL), lida do arquivo a
+  cada ação (apagar o arquivo revoga). Sem chave, a pessoa só vê; não há chave compartilhada de reserva.
+- **Chave de dono no servidor**: criar sempre com restrição (`companyId`), o que tira o poder de administrador da
+  instância, e com validade (`scripts/paperclip-link.ts`).
 - **Mudança na API do Paperclip**: rotas internas da versão instalada. Mitigação: chamadas isoladas em
   `sources/paperclip/actions.ts`, testes de contrato com a resposta real gravada, versão anotada no research.
 - **CSRF**: R4. O Access também exige o cookie dele; sem ele nada chega ao escritório.
 - **Registro só na VM**: quem tomar a VM pode apagá-lo.
-- **Chave vê todas as empresas**: a separação entre empresas é do escritório (conta por empresa e papel por conta);
-  a chave de ações do Paperclip vale para todas. Se o Paperclip permitir chave por empresa (`requestedCompanyId`),
-  uma chave por empresa reduz o alcance [a validar].
+- **Várias empresas**: a chave restrita vale para uma; com mais de uma, decidir a restrição antes de ligar a conta.
 
 ## Complexity Tracking
 
