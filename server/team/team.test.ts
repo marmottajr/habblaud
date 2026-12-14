@@ -300,6 +300,9 @@ describe('porta do modo equipe', () => {
   it('só GET; rota fora da lista = 404', async () => {
     const { get } = await start();
     expect((await get('/api/messages', { ...auth(), method: 'POST' })).status).toBe(405);
+    expect((await get('/api/remote/logout', { method: 'POST' })).status).toBe(200);
+    const login = await get('/login', { redirect: 'manual' });
+    expect([login.status, login.headers.get('location')]).toEqual([302, '/cdn-cgi/access/logout']);
     expect((await get('/api/snapshot', { ...auth(), method: 'HEAD' })).status).toBe(405);
     for (const p of ['/api/stats', '/api/timeline/days', '/api/sessions/x', '/api/pty', '/api/permissions', '/api/world', '/api/projects']) {
       expect((await get(p, auth())).status, p).toBe(404);
@@ -313,7 +316,7 @@ describe('porta do modo equipe', () => {
     expect((await get('/api/agents/o1', auth())).status).toBe(404);
     expect((await get('/api/agents/p1', auth())).status).toBe(200);
     const access = await (await get('/api/access', auth())).json();
-    expect(Object.values(access).filter((v) => v === true)).toEqual([]);
+    expect(Object.values(access).filter((v) => v === true)).toEqual([true]);
     expect((await get('/', auth())).status).toBe(200);
   });
 
@@ -339,5 +342,20 @@ describe('porta do modo equipe', () => {
     clock += 11 * 60_000;
     th.recheck();
     expect(th.size).toBe(0);
+  });
+});
+
+describe('registro sincronizado parado', () => {
+  it('maxAgeMs ignora registro velho', async () => {
+    const { RegistryReader } = await import('../sources/registry');
+    const dir = mkdtempSync(join(tmpdir(), 'reg-'));
+    mkdirSync(join(dir, 'sessions'));
+    const f = join(dir, 'sessions', '123.json');
+    writeFileSync(f, JSON.stringify({ pid: 123, sessionId: 's', cwd: '/x' }));
+    const r = new RegistryReader(dir, { checkPid: false, maxAgeMs: 60_000 });
+    expect(r.poll().entries).toHaveLength(1);
+    const old = new Date(Date.now() - 120_000);
+    utimesSync(f, old, old);
+    expect(r.poll().entries).toHaveLength(0);
   });
 });

@@ -155,11 +155,21 @@ export class TeamHttp {
       req.resume();
       return send(res, 403, { error: tr('origem recusada') });
     }
+    const path = url.pathname;
+    // "Sair" da página (o da porta remota): POST /api/remote/logout e depois /login. Aqui não há sessão própria para
+    // encerrar; /login manda ao logout do Cloudflare Access. Nenhum dos dois devolve dado.
+    if (req.method === 'POST' && path === '/api/remote/logout') {
+      req.resume();
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === 'GET' && path === '/login') {
+      res.writeHead(302, { Location: '/cdn-cgi/access/logout', 'Cache-Control': 'no-store' });
+      return void res.end();
+    }
     if (req.method !== 'GET') {
       req.resume();
       return send(res, 405, { error: tr('método não permitido') }, { Allow: 'GET' });
     }
-    const path = url.pathname;
     const isApi = path === '/api' || path.startsWith('/api/');
     const v = await this.deps.verifier.verify(req.headers['cf-access-jwt-assertion']);
     if (!v.ok) {
@@ -176,8 +186,8 @@ export class TeamHttp {
 
     if (path === '/api/snapshot') return send(res, 200, filterSnapshot(this.deps.snapshot(), set));
     if (path === '/api/access') {
-      // remote: false esconde o "Sair" da porta remota (o logout aqui é o do Access, /cdn-cgi/access/logout).
-      return send(res, 200, { remote: false, local: false, permissions: false, messages: false, terminal: false, spawn: false, world: false });
+      // remote: true mostra o "Sair" (vai ao logout do Access) e esconde o modo demonstração.
+      return send(res, 200, { remote: true, local: false, permissions: false, messages: false, terminal: false, spawn: false, world: false });
     }
     if (path === '/api/health') return send(res, 200, { ok: true });
     if (path === '/api/stream') return this.attach(req, res, email, set, exp);

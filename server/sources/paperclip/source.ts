@@ -58,7 +58,7 @@ export function createPaperclipGet(base: string, token: string): PaperclipGet {
 
 /** Resposta tem de ser lista: outra coisa (ex.: objeto de erro com HTTP 200) derruba a rodada em vez de esvaziar o escritório. */
 function list(v: unknown, path: string): Rec[] {
-  if (!Array.isArray(v)) throw new Error(`resposta inesperada em ${path}`);
+  if (!Array.isArray(v)) throw new Error(tr('resposta inesperada em {0}', [path]));
   return v.filter((x): x is Rec => !!x && typeof x === 'object');
 }
 
@@ -72,7 +72,9 @@ interface AgentState {
   status: AgentStatus;
   name: string;
   role?: string;
-  /** Execução cuja issue já virou atividade (com título). Sem título, tenta de novo na rodada seguinte. */
+  /** Execução em andamento agora. */
+  liveRun?: string;
+  /** Execução que já virou atividade. */
   runId?: string;
 }
 
@@ -80,6 +82,8 @@ export class PaperclipSource implements AgentSource {
   readonly provider = 'external' as const;
   private readonly agents = new Map<string, AgentState>();
   private readonly issueTitles = new Map<string, string>();
+  private readonly inflight = new Set<string>();
+  private readonly retryAt = new Map<string, number>();
   private readonly warned = new Set<string>();
   private account = PAPERCLIP_ACCOUNT;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -148,7 +152,7 @@ export class PaperclipSource implements AgentSource {
           if (!agentId || !name || GONE.has(str(a.status) ?? '')) continue;
           const key = `paperclip:${agentId}`;
           seen.add(key);
-          await this.sync(key, companyId, roomPath, name, str(a.title) ?? str(a.role), liveByAgent.get(agentId));
+          this.sync(key, companyId, roomPath, name, str(a.title) ?? str(a.role), liveByAgent.get(agentId));
         }
       }
       for (const [key] of [...this.agents]) {
@@ -167,7 +171,7 @@ export class PaperclipSource implements AgentSource {
     }
   }
 
-  private async sync(key: string, companyId: string, roomPath: string, name: string, role: string | undefined, run: Rec | undefined): Promise<void> {
+  private sync(key: string, companyId: string, roomPath: string, name: string, role: string | undefined, run: Rec | undefined): void {
     const office = this.opts.office;
     let s = this.agents.get(key);
     const status: AgentStatus = run ? 'working' : 'idle';
@@ -176,51 +180,49 @@ export class PaperclipSource implements AgentSource {
     if (!s || !office.has(key)) {
       s = { key, companyId, status, name, role };
       this.agents.set(key, s);
-      office.addMain({
-        id: key,
-        provider: 'external',
-        account: this.account,
-        sessionId: key,
-        cwd: roomPath,
-        role,
-        name,
-        startedAt: this.now(),
-        status,
-      });
+      office.addMain({ id: key, provider: 'external', account: this.account, sessionId: key, cwd: roomPath, role, name, startedAt: this.now(), status });
+      // Personagem ainda saindo é reaproveitado pelo addMain só com o status novo: o nome e o cargo vão à parte.
+      office.setIdentity(key, { name, role });
     } else if (s.name !== name || s.role !== role) {
       s.name = name;
       s.role = role;
       office.setIdentity(key, { name, role });
     }
-    const runId = run ? str(run.id) : undefined;
-    if (runId && runId !== s.runId) {
-      const issueId = str(run?.issueId);
-      const title = await this.issueTitle(companyId, issueId);
-      office.addActivity(key, { id: `${key}#${runId}`, at: this.now(), kind: 'plan', icon: '🗒️', text: truncate(title ?? tr('trabalhando'), 46) }, true, { replace: true });
-      // Sem issue não há título a buscar; com issue e sem título (API falhou), tenta de novo na próxima rodada.
-      if (title || !issueId) s.runId = runId;
-    } else if (!runId) s.runId = undefined;
+    s.liveRun = run ? str(run.id) : undefined;
+    if (s.liveRun && s.liveRun !== s.runId) this.describeRun(s, companyId, s.liveRun, str(run?.issueId));
     if (s.status !== status) {
       s.status = status;
       office.setStatus(key, status);
     }
   }
 
-  private async issueTitle(companyId: string, issueId: string | undefined): Promise<string | undefined> {
-    if (!issueId) return undefined;
+  /**
+   * A execução vira atividade com o título da issue. A consulta da issue roda em segundo plano (não segura a rodada);
+   * se falhar, tenta de novo depois de 1 min, enquanto a execução continuar a mesma.
+   */
+  private describeRun(s: AgentState, companyId: string, runId: string, issueId: string | undefined): void {
+    const add = (text: string) => {
+      if (this.agents.get(s.key) !== s || s.liveRun !== runId || s.runId === runId) return;
+      s.runId = runId;
+      this.opts.office.addActivity(s.key, { id: `${s.key}#${runId}`, at: this.now(), kind: 'plan', icon: '🗒️', text: truncate(text, 46) }, true);
+    };
+    if (!issueId) return add(tr('trabalhando'));
     const k = `${companyId}:${issueId}`;
     const hit = this.issueTitles.get(k);
-    if (hit) return hit;
-    try {
-      const issue = (await this.opts.get(`/issues/${encodeURIComponent(issueId)}`)) as Rec | null;
-      const title = str(issue?.title);
-      if (title) {
+    if (hit) return add(hit);
+    if (this.inflight.has(k) || (this.retryAt.get(k) ?? 0) > this.now()) return;
+    this.inflight.add(k);
+    this.opts
+      .get(`/issues/${encodeURIComponent(issueId)}`)
+      .then((issue) => {
+        const title = str((issue as Rec | null)?.title);
+        if (!title) throw new Error('sem título');
         if (this.issueTitles.size > 500) this.issueTitles.clear();
         this.issueTitles.set(k, title);
-      }
-      return title;
-    } catch {
-      return undefined;
-    }
+        this.retryAt.delete(k);
+        add(title);
+      })
+      .catch(() => this.retryAt.set(k, this.now() + 60_000))
+      .finally(() => this.inflight.delete(k));
   }
 }

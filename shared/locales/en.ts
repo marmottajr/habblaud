@@ -3965,6 +3965,7 @@ export const EN: Readonly<Record<string, string>> = {
   "  Codex {0} ({1}): {2}{3}": "  Codex {0} ({1}): {2}{3}",
 
   // server/team, server/sources/paperclip (fork de equipe)
+  "resposta inesperada em {0}": "unexpected response at {0}",
   "   Modo equipe: porta {0} ({1}), só leitura, atrás do Cloudflare Access.": "   Team mode: port {0} ({1}), read-only, behind Cloudflare Access.",
   "Acesso negado.": "Access denied.",
   "Agente do Paperclip": "Paperclip agent",

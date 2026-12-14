@@ -127,6 +127,8 @@ export interface RegistryReaderOptions {
   readProc?: (pid: number) => Promise<ProcInfo | undefined>;
   /** Plataforma desta máquina. Os testes do WSL passam 'linux' mesmo quando o runner é Windows. */
   platform?: NodeJS.Platform;
+  /** Ignora registro não gravado há mais que isto (pastas sincronizadas de outra máquina, sem PID para conferir). */
+  maxAgeMs?: number;
 }
 
 export interface RegistryPoll {
@@ -232,6 +234,7 @@ export class RegistryReader {
       const key = `${e.pid}:${e.procStart ?? e.startedAt ?? ''}`;
       keys.add(key);
       if (this.opts.checkPid && !this.alive(e, key)) continue;
+      if (this.opts.maxAgeMs && Date.now() - st.mtimeMs > this.opts.maxAgeMs) continue;
       entries.push(e);
     }
     for (const file of [...this.cache.keys()]) if (!seen.has(file)) this.cache.delete(file);

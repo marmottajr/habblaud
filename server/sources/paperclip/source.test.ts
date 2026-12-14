@@ -9,8 +9,10 @@ import { PaperclipSource } from './source';
 
 setQuiet(true);
 
+const tick = () => new Promise((r) => setImmediate(r));
+
 function setup(api: Record<string, unknown>, identity?: (cwd: string) => AgentIdentity | undefined) {
-  const clock = 1_800_000_000_000;
+  let clock = 1_800_000_000_000;
   const now = () => clock;
   const late: { office?: Office } = {};
   const accounts = new AccountsService({ dirs: [], home: '/home/x', env: {}, now, onChange: () => late.office?.markDirty() });
@@ -42,7 +44,7 @@ function setup(api: Record<string, unknown>, identity?: (cwd: string) => AgentId
     now,
     poll: false,
   });
-  return { office, source, calls, warns, api };
+  return { office, source, calls, warns, api, advance: (ms: number) => (clock += ms) };
 }
 
 const BASE = {
@@ -61,6 +63,7 @@ describe('PaperclipSource', () => {
     const { office, source } = setup({ ...BASE });
     await source.start();
     source.stop();
+    await tick();
     const snap = office.commit().snapshot;
     const ceo = snap.agents.find((a) => a.id === 'paperclip:a1')!;
     const cmo = snap.agents.find((a) => a.id === 'paperclip:a2')!;
@@ -87,6 +90,7 @@ describe('PaperclipSource', () => {
     await t.source.start();
     t.source.stop();
     await t.source.poll();
+    await tick();
     expect(t.calls.filter((c) => c === '/issues/i9')).toHaveLength(1);
     expect(new Set(t.calls)).toEqual(new Set(Object.keys(BASE)));
   });
@@ -108,10 +112,16 @@ describe('PaperclipSource', () => {
     delete t.api['/issues/i9'];
     await t.source.start();
     t.source.stop();
-    expect(t.office.get('paperclip:a2')?.activity?.text).not.toContain('Planejar');
+    await tick();
+    expect(t.office.get('paperclip:a2')?.activity?.text ?? '').not.toContain('Planejar');
     t.api['/issues/i9'] = BASE['/issues/i9'];
     t.api['/companies/c1/agents'] = [{ ...BASE['/companies/c1/agents'][0], name: 'Chefe', title: 'Presidente' }, BASE['/companies/c1/agents'][1]];
     await t.source.poll();
+    await tick();
+    expect(t.office.get('paperclip:a2')?.activity?.text ?? '').not.toContain('Planejar');
+    t.advance(61_000);
+    await t.source.poll();
+    await tick();
     expect(t.office.get('paperclip:a2')?.activity?.text).toContain('Planejar');
     expect(t.office.get('paperclip:a1')).toMatchObject({ name: 'Chefe', role: 'Presidente' });
   });

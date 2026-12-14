@@ -52,6 +52,8 @@ export interface WatcherOptions {
   accounts: AccountsService;
   office: Office;
   inDocker: boolean;
+  /** Registro mais velho que isto sai do escritório (modo equipe: pastas de outra VM, sem PID local). */
+  registryMaxAgeMs?: number;
   now?: () => number;
   pollMs?: number;
   /** Quanto do fim de cada transcript é lido ao abrir a sessão (padrão 1 MB). */
@@ -285,7 +287,7 @@ export class ClaudeWatcher implements AgentSource {
     for (const acc of this.opts.accounts.entries()) {
       let reader = this.readers.get(acc.dir);
       if (!reader) {
-        reader = new RegistryReader(acc.dir, { checkPid: !this.opts.inDocker, isAlive: this.opts.isAlive, isWindowsAlive: this.opts.isWindowsAlive, platform: this.opts.platform });
+        reader = new RegistryReader(acc.dir, { checkPid: !this.opts.inDocker, isAlive: this.opts.isAlive, isWindowsAlive: this.opts.isWindowsAlive, platform: this.opts.platform, maxAgeMs: this.opts.registryMaxAgeMs });
         this.readers.set(acc.dir, reader);
         this.watchDir(join(acc.dir, 'sessions'));
       }

@@ -168,8 +168,9 @@ const office = new Office({
 // pastas do Codex; HABBLAUD_CODEX=0 desliga), com o histórico dela no HistorySet abaixo e as contas registradas por
 // ela mesma (accounts.setProviderAccounts). `codex` também recebe os eventos dos hooks do Codex (CodexLive).
 // Modo equipe: as pastas do Claude Code vêm de outra VM (Syncthing) e os PIDs delas não existem aqui; sem conferir o
-// PID, como no Docker (o registro some quando a sessão fecha).
-const claude = new ClaudeWatcher({ accounts, office, inDocker: config.inDocker || !!team });
+// PID, como no Docker (o registro some quando a sessão fecha). Registro parado há 12 h sai (origem caiu sem apagar).
+// ponytail: idade do arquivo; sessão ociosa por mais de 12 h some também. Batimento da origem se isso incomodar.
+const claude = new ClaudeWatcher({ accounts, office, inDocker: config.inDocker || !!team, registryMaxAgeMs: team ? 12 * 3_600_000 : undefined });
 const agents = new SourceSet([claude]);
 const codexDirs = config.codex ? discoverCodexDirs(process.env, config.home) : [];
 // O turno de cada thread vai ao canal paralelo (criado mais abaixo, só com ele ligado), que solta a thread de um TUI
