@@ -104,7 +104,8 @@ iniciar um agente, pela interface e por chamada direta ao servidor; tudo é recu
 - **FR-005**: O sistema MUST ler as permissões de um arquivo fora do repositório que liga cada email às contas
   que ele vê, com a opção "todas".
 - **FR-006**: O sistema MUST filtrar no servidor, antes de enviar, tudo o que pertence a contas não liberadas:
-  salas, agentes, atividades, linha do tempo, estatísticas, uso das contas e atualizações ao vivo.
+  salas, agentes, atividades, detalhes do agente, uso das contas e atualizações ao vivo. Na v1, estatísticas do dia
+  e linha do tempo gravada ficam indisponíveis no modo central (misturam todas as contas).
 - **FR-007**: Email sem regra, arquivo de permissões ausente ou inválido MUST resultar em nenhum dado.
 - **FR-008**: Mudanças no arquivo de permissões MUST valer no próximo carregamento da página, sem reiniciar.
 - **FR-009**: No modo central, terminal, aprovação de permissões, envio de mensagens, início de agentes e a cidade
