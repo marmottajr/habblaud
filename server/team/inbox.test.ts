@@ -154,7 +154,7 @@ describe('pendências de cada pessoa', () => {
   it('lista os anexos, também os citados, e só baixa o que aparece no item da pessoa', async () => {
     const t = setup();
     const d = await t.open('ana@example.com');
-    expect(d.files?.map((f) => [f.id, f.name, f.open])).toEqual([[ID_PNG, 'arte.png', true], [ID_HTML, 'relatório', false]]);
+    expect(d.files?.map((f) => [f.id, f.name, f.open])).toEqual([[ID_PNG, 'arte.png', true], [ID_HTML, 'relatório', true]]);
     expect(d.comments[0].body).toBe('pronto relatório');
     expect((await t.inbox.file('ana@example.com', d.ref, ID_PNG)).file?.bytes).toEqual(PNG);
     expect((await t.inbox.file('ana@example.com', d.ref, '33333333-3333-3333-3333-333333333333')).status).toBe(404);

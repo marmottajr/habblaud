@@ -293,12 +293,12 @@ export class TeamInbox {
       const size = typeof a.byteSize === 'number' ? a.byteSize : undefined;
       files.set(id, { id, name: shown(cleanName(a.originalFilename), 200), ...(size ? { size } : {}), open: opensInBrowser(str(a.contentType)) });
     }
-    // Citado de outra tarefa: o nome é o do link e o tipo só se sabe ao baixar.
+    // Citado de outra tarefa: o nome é o do link e o tipo só se sabe ao baixar; o que não dá para mostrar baixa.
     // O link não diz de que empresa é: só vale quando tudo o que a chave alcança está liberado para a pessoa.
     const set = this.deps.acl.accountsOf(email);
     const reach = this.deps.source.companies();
     const trusted = !!set && [...mine.companies].every((id) => reach.some((c) => c.companyId === id && allows(set, c.account)));
-    for (const [id, label] of trusted ? linked : []) if (!files.has(id)) files.set(id, { id, name: shown(cleanName(label), 200), open: /\.(png|jpe?g|gif|webp|pdf|mp4|webm|mp3|wav|ogg)$/i.test(label) });
+    for (const [id, label] of trusted ? linked : []) if (!files.has(id)) files.set(id, { id, name: shown(cleanName(label), 200), open: true });
     const last = [...comments].reverse().find((c) => str(c.authorAgentId));
     const returnTo = str(rec(issue.executionState).returnAssignee ? rec(rec(issue.executionState).returnAssignee).agentId : undefined) ?? str(last?.authorAgentId) ?? str(issue.createdByAgentId);
     const rev = hash(status, String(issue.assigneeAgentId), String(issue.assigneeUserId), String(issue.updatedAt), String(comments.at(-1)?.id), String(interaction?.status)).slice(0, 16);
