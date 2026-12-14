@@ -50,8 +50,9 @@ import { GrokSource } from './sources/grok/source';
 import { OpenCodeSource } from './sources/opencode/source';
 import { ExternalSource } from './sources/external/source';
 import { createPaperclipGet, PaperclipSource } from './sources/paperclip/source';
-import { createPaperclipPost, PaperclipActions } from './sources/paperclip/actions';
+import { createPaperclipCall, createPaperclipPost, PaperclipActions } from './sources/paperclip/actions';
 import { TeamActions } from './team/actions';
+import { TeamInbox } from './team/inbox';
 import { createAudit } from './team/audit';
 import { parseTeamConfig } from './team/config';
 import { AccessVerifier } from './team/access-jwt';
@@ -473,25 +474,45 @@ if (team) {
   const serveTeamStatic = createStaticHandler(join(config.rootDir, 'dist', 'client'));
   // Ações sobre os agentes do Paperclip (specs/002-acoes-equipe/): só com a chave de ações configurada.
   const paperclipUrl = team.paperclip?.url ?? '';
+  // A chave de cada pessoa é lida na hora: apagar o arquivo revoga.
+  const keyOf = (keyFile: string): string | undefined => {
+    try {
+      return readFileSync(keyFile, 'utf8').trim() || undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const audit = createAudit(config.dataDir, (m) => log.warn(m));
+  const inbox =
+    team.actions && team.paperclip && paperclip
+      ? new TeamInbox({
+          source: paperclip,
+          paperclip: (keyFile) => {
+            const token = keyOf(keyFile);
+            return token ? createPaperclipCall(paperclipUrl, token) : undefined;
+          },
+          acl,
+          audit,
+          origin: team.actions.origin,
+          publicUrl: team.actions.publicUrl,
+        })
+      : undefined;
   const actions =
     team.actions && team.paperclip && paperclip
       ? new TeamActions({
           source: paperclip,
           paperclip: (keyFile) => {
-            try {
-              const token = readFileSync(keyFile, 'utf8').trim();
-              return token ? new PaperclipActions(createPaperclipPost(paperclipUrl, token)) : undefined;
-            } catch {
-              return undefined;
-            }
+            const token = keyOf(keyFile);
+            return token ? new PaperclipActions(createPaperclipPost(paperclipUrl, token)) : undefined;
           },
           acl,
-          audit: createAudit(config.dataDir, (m) => log.warn(m)),
+          audit,
           origin: team.actions.origin,
         })
       : undefined;
   const th = new TeamHttp({
     actions,
+    inbox,
     verifier: new AccessVerifier({ teamDomain: team.accessTeam, aud: team.accessAud }),
     acl,
     allowedPeers: team.allowedPeers,

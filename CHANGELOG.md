@@ -14,6 +14,8 @@ do meio (0.**3**.0).
 
 - **Modo equipe:** um Habblaud central, atrás do Cloudflare Access, com o que cada pessoa vê definido por email e conta
   (`HABBLAUD_TEAM=1`), e os agentes do Paperclip no escritório, uma conta por empresa.
+- **Suas pendências no modo equipe:** um botão mostra o que está esperando por você no Paperclip, com a conversa da
+  tarefa; dá para aprovar, pedir mudanças, comentar e responder perguntas do agente, em seu nome.
 - **Ações sobre o Paperclip no modo equipe:** com as ações ligadas, quem ligou a própria conta do Paperclip e tem papel de operador ou
   administrador aprova, rejeita ou pede revisão, manda mensagem na tarefa em andamento e pede trabalho novo;
   administrador também pausa, retoma e cancela execução. No Paperclip a ação aparece em nome da pessoa. Cada ação fica

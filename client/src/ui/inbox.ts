@@ -1,0 +1,278 @@
+// "Suas pendências" (modo equipe, specs/003-pendencias/): o botão com o total e a janela com a lista, a conversa de cada
+// item e o que dá para fazer. Os dados são só da própria pessoa e vêm por pedidos próprios, fora do snapshot.
+// Texto do Paperclip entra sempre como texto (textContent), nunca como HTML.
+import { tr } from '../../../shared/i18n';
+import type { InboxDetail, InboxItem, InboxList, InboxQuestion } from '../../../shared/types';
+import { access } from '../net/access';
+import type { UiComponent, UiContext } from './context';
+import { h, iconButton, setAttr, setText } from './dom';
+import { formatDateTime } from './format';
+import { ICONS } from './icons';
+import { answerOf, commentHint, kindLabel } from './inbox-model';
+
+const POLL_MS = 60_000;
+const INBOX_ICON =
+  '<svg class="ui-px-icon" width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true" focusable="false">' +
+  '<path fill="currentColor" d="M1 1h8v1H1zM0 2h1v7H0zM9 2h1v7H9zM1 8h8v1H1zM1 5h2v1h1v1h2V6h1V5h2v1H7v1H6v1H4V7H3V6H1z"/></svg>';
+
+type Answer = ReturnType<typeof answerOf>;
+
+class Refused extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+export class Inbox implements UiComponent {
+  readonly button: HTMLButtonElement;
+  readonly el: HTMLElement;
+  private readonly badge = h('span', { class: 'ui-inbox__badge', hidden: true });
+  private readonly body = h('div', { class: 'ui-inbox__body' });
+  private list: InboxList | null = null;
+  private error = '';
+  private notice = '';
+  /** Pedido de item em andamento: resposta de um anterior é ignorada. */
+  private opening = 0;
+  private loading = false;
+  private detail: InboxDetail | null = null;
+  private busy = false;
+  private started = false;
+
+  constructor(private readonly ctx: UiContext) {
+    this.button = iconButton(INBOX_ICON, tr('Suas pendências'), () => this.toggle(), 'ui-btn-inbox');
+    this.button.setAttribute('aria-haspopup', 'dialog');
+    this.button.append(this.badge);
+    this.button.hidden = true;
+    const close = iconButton(ICONS.close, tr('Fechar pendências'), () => this.hide(), 'ui-icon-btn--sm');
+    this.el = h(
+      'div',
+      { class: 'ui-popover ui-inbox', role: 'dialog', tabIndex: -1, attrs: { 'aria-label': tr('Suas pendências'), popover: 'auto' } },
+      h('div', { class: 'ui-popover__head' }, h('h2', { text: tr('Suas pendências') }), close),
+      this.body,
+    );
+  }
+
+  render(): void {
+    const on = !!access().inbox;
+    this.button.hidden = !on;
+    if (!on || this.started) return;
+    this.started = true;
+    void this.load();
+    setInterval(() => {
+      if (document.visibilityState === 'visible') void this.load();
+    }, POLL_MS);
+  }
+
+  private get isOpen(): boolean {
+    return this.el.matches(':popover-open');
+  }
+
+  private hide(): void {
+    if (this.isOpen) this.el.hidePopover();
+  }
+
+  private toggle(): void {
+    if (this.isOpen) return this.hide();
+    const r = this.button.getBoundingClientRect();
+    this.el.style.top = `${Math.round(r.bottom + 8)}px`;
+    this.el.style.right = `${Math.max(8, Math.round(innerWidth - r.right - 4))}px`;
+    this.el.showPopover();
+    this.draw();
+    this.el.focus();
+    void this.load();
+  }
+
+  private async call<T>(path: string, body?: unknown): Promise<T> {
+    const failed = tr('o Paperclip não respondeu; confira lá antes de repetir');
+    const res = await fetch(`/api/team/inbox${path}`, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    }).catch(() => {
+      throw new Refused(failed, 0);
+    });
+    const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok) throw new Refused(data.error ?? failed, res.status);
+    return data;
+  }
+
+  private async load(): Promise<void> {
+    try {
+      this.list = await this.call<InboxList>('');
+      this.error = '';
+    } catch (e) {
+      this.error = e instanceof Error ? e.message : String(e);
+    }
+    const n = this.list?.items.length ?? 0;
+    setText(this.badge, String(n));
+    this.badge.hidden = n === 0;
+    setAttr(this.button, 'aria-label', n ? tr('Suas pendências: {0}', [n]) : tr('Suas pendências'));
+    // Com um item aberto a janela não é redesenhada: não apaga o que a pessoa está escrevendo.
+    if (this.isOpen && !this.detail && !this.loading) this.draw();
+  }
+
+  private draw(): void {
+    if (this.detail) return this.drawDetail(this.detail);
+    const children: Node[] = [];
+    for (const text of [this.notice, this.error]) if (text) children.push(h('p', { class: 'ui-inbox__note', role: 'status', text }));
+    if (!this.list) children.push(h('p', { class: 'ui-inbox__note', text: tr('Carregando...') }));
+    else if (!this.list.linked) children.push(h('p', { class: 'ui-inbox__note', text: tr('Sua conta do Paperclip ainda não está ligada ao escritório. Peça ao administrador.') }));
+    else if (!this.list.items.length) children.push(h('p', { class: 'ui-inbox__note', text: tr('Nada esperando por você.') }));
+    else for (const item of this.list.items) children.push(this.row(item));
+    this.body.replaceChildren(...children);
+  }
+
+  private meta(item: InboxItem): string {
+    return [kindLabel(item.kind), item.identifier, item.agent, item.since ? formatDateTime(item.since) : ''].filter(Boolean).join(' · ');
+  }
+
+  private row(item: InboxItem): HTMLElement {
+    return h(
+      'button',
+      { class: 'ui-inbox__item', type: 'button', on: { click: () => void this.open(item.ref) } },
+      h('span', { class: 'ui-inbox__title', text: item.title }),
+      h('span', { class: 'ui-inbox__meta', text: this.meta(item) }),
+    );
+  }
+
+  private async open(ref: string): Promise<void> {
+    const mine = ++this.opening;
+    this.loading = true;
+    this.notice = '';
+    this.body.replaceChildren(h('p', { class: 'ui-inbox__note', text: tr('Carregando...') }));
+    try {
+      const detail = await this.call<InboxDetail>(`/${ref}`);
+      if (mine !== this.opening) return;
+      this.loading = false;
+      this.detail = detail;
+      this.draw();
+    } catch (e) {
+      if (mine === this.opening) this.back(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  private back(message = ''): void {
+    this.opening++;
+    this.loading = false;
+    this.detail = null;
+    this.notice = message;
+    this.draw();
+    if (message) this.ctx.announce(message);
+    void this.load();
+  }
+
+  /** O item mudou: traz o estado novo sem apagar o que a pessoa escreveu. */
+  private async refresh(ref: string, draft: string, message: string): Promise<void> {
+    const mine = ++this.opening;
+    try {
+      const detail = await this.call<InboxDetail>(`/${ref}`);
+      if (mine !== this.opening) return;
+      this.detail = detail;
+      this.draw();
+      const field = this.body.querySelector<HTMLTextAreaElement>('textarea.ui-inbox__input');
+      if (field) field.value = draft;
+      const status = this.body.querySelector('.ui-inbox__status');
+      if (status) setText(status, message);
+    } catch {
+      if (mine === this.opening) this.back(message);
+    }
+  }
+
+  private drawDetail(d: InboxDetail): void {
+    const status = h('p', { class: 'ui-inbox__note ui-inbox__status', role: 'status' });
+    const children: Node[] = [
+      h('button', { class: 'ui-link-btn ui-inbox__back', type: 'button', text: tr('Voltar para a lista'), on: { click: () => this.back() } }),
+      h('h3', { class: 'ui-inbox__heading', text: d.title }),
+      h('p', { class: 'ui-inbox__meta', text: this.meta(d) }),
+    ];
+    if (d.href) children.push(h('a', { class: 'ui-link-btn', text: tr('Abrir no Paperclip'), attrs: { href: d.href, target: '_blank', rel: 'noopener noreferrer' } }));
+    if (d.description) children.push(h('p', { class: 'ui-inbox__text', text: d.description }));
+    for (const c of d.comments) {
+      children.push(
+        h(
+          'div',
+          { class: `ui-inbox__comment${c.mine ? ' is-mine' : ''}` },
+          h('p', { class: 'ui-inbox__meta', text: `${c.mine ? tr('Você') : c.author} · ${formatDateTime(c.at)}` }),
+          h('p', { class: 'ui-inbox__text', text: c.body }),
+        ),
+      );
+    }
+
+    const send = async (verb: string, extra: Record<string, unknown>) => {
+      if (this.busy) return;
+      this.busy = true;
+      setText(status, tr('Enviando...'));
+      try {
+        await this.call(`/${d.ref}/${verb}`, { rev: d.rev, ...extra });
+        this.back(tr('Feito.'));
+      } catch (e) {
+        // O texto digitado continua na tela: a pessoa decide se manda de novo.
+        const message = e instanceof Error ? e.message : String(e);
+        setText(status, message);
+        if (e instanceof Refused && e.status === 409) await this.refresh(d.ref, this.body.querySelector<HTMLTextAreaElement>('textarea.ui-inbox__input')?.value ?? '', message);
+      } finally {
+        this.busy = false;
+      }
+    };
+
+    if (d.questions) children.push(this.form(d.questions, (answers) => void send('answer', { answers })));
+
+    const actions: Node[] = [];
+    let field: HTMLTextAreaElement | null = null;
+    if (d.changes || d.comment) {
+      field = h('textarea', { class: 'ui-inbox__input', attrs: { rows: 3, maxlength: 4000, 'aria-label': tr('Seu texto'), placeholder: tr('Seu texto') } });
+      children.push(field);
+      if (d.comment) children.push(h('p', { class: 'ui-inbox__note', text: commentHint(d.comment) }));
+    }
+    const typed = () => field?.value.trim() ?? '';
+    if (d.approve) {
+      // Dois cliques: aprovar conclui a tarefa.
+      let armed = false;
+      const approve = h('button', {
+        class: 'ui-btn',
+        type: 'button',
+        text: tr('Aprovar'),
+        on: {
+          click: () => {
+            if (armed) return void send('approve', {});
+            armed = true;
+            approve.textContent = tr('Confirmar aprovação');
+          },
+        },
+      });
+      actions.push(approve);
+    }
+    if (d.changes) {
+      actions.push(h('button', { class: 'ui-btn', type: 'button', text: tr('Pedir mudanças a {0}', [d.changes]), on: { click: () => (typed() ? void send('changes', { text: typed() }) : field?.focus()) } }));
+    }
+    if (d.comment) {
+      actions.push(h('button', { class: 'ui-btn', type: 'button', text: tr('Comentar'), on: { click: () => (typed() ? void send('comment', { text: typed() }) : field?.focus()) } }));
+    }
+    if (actions.length) children.push(h('div', { class: 'ui-inbox__actions' }, ...actions));
+    children.push(status);
+    this.body.replaceChildren(...children);
+    this.body.scrollTop = 0;
+  }
+
+  private form(questions: InboxQuestion[], submit: (answers: Answer[]) => void): HTMLElement {
+    const read: (() => Answer)[] = [];
+    const fields = questions.map((q, i) => {
+      const inputs: HTMLInputElement[] = [];
+      const other = q.allowOther || q.options.some((o) => o.freeText) ? h('textarea', { class: 'ui-inbox__input', attrs: { rows: 2, maxlength: 4000, 'aria-label': tr('Outra resposta'), placeholder: tr('Outra resposta') } }) : null;
+      const set = h('fieldset', { class: 'ui-inbox__question' }, h('legend', { text: q.prompt }), q.help ? h('p', { class: 'ui-inbox__note', text: q.help }) : null);
+      for (const o of q.options) {
+        const input = h('input', { type: q.multi ? 'checkbox' : 'radio', attrs: { name: `inbox-q${i}`, value: o.id } });
+        inputs.push(input);
+        set.append(h('label', { class: 'ui-inbox__option' }, input, h('span', { text: o.description ? `${o.label} — ${o.description}` : o.label })));
+      }
+      if (other) set.append(other);
+      read.push(() => answerOf(q, inputs.filter((x) => x.checked).map((x) => x.value), other?.value ?? ''));
+      return set;
+    });
+    const button = h('button', { class: 'ui-btn', type: 'button', text: tr('Enviar respostas'), on: { click: () => submit(read.map((r) => r())) } });
+    return h('div', { class: 'ui-inbox__form' }, ...fields, button);
+  }
+}

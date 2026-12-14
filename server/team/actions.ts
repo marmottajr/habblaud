@@ -18,11 +18,11 @@ const TITLE_MAX = 200;
 const USER_PER_MIN = 30;
 const AGENT_PER_MIN = 10;
 const ISSUE_REPEAT_MS = 5 * 60_000;
-const hash = (...parts: string[]) => createHash('sha256').update(parts.join('\u0000')).digest('hex');
+export const hash = (...parts: string[]) => createHash('sha256').update(parts.join('\u0000')).digest('hex');
 /** Referência opaca (o id do Paperclip não vai à página). */
-const opaque = (id: string) => hash(id).slice(0, 16);
+export const opaque = (id: string) => hash(id).slice(0, 16);
 /** uuid estável para o mesmo envio: o reenvio não duplica no Paperclip (ele guarda a chave). */
-function stableUuid(...parts: string[]): string {
+export function stableUuid(...parts: string[]): string {
   const h = hash(...parts);
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
@@ -73,7 +73,7 @@ export function actionRoute(path: string): { kind: Kind; id?: string } | undefin
   return undefined;
 }
 
-function readJson(req: IncomingMessage): Promise<Rec | undefined> {
+export function readJson(req: IncomingMessage): Promise<Rec | undefined> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -94,10 +94,17 @@ function readJson(req: IncomingMessage): Promise<Rec | undefined> {
   });
 }
 
-function text(v: unknown, max: number): string | undefined {
+export function text(v: unknown, max: number): string | undefined {
   if (typeof v !== 'string') return undefined;
   const t = v.trim();
   return t && t.length <= max ? t : undefined;
+}
+
+/** Requisição de outro site: form não manda JSON, e o navegador sempre manda o Origin num POST. */
+export function forged(req: IncomingMessage, origin: string): boolean {
+  const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+  const site = req.headers['sec-fetch-site'];
+  return type !== 'application/json' || req.headers.origin !== origin || (site !== undefined && site !== 'same-origin');
 }
 
 export class TeamActions {
@@ -153,13 +160,6 @@ export class TeamActions {
     return false;
   }
 
-  /** Requisição de outro site: form não manda JSON, e o navegador sempre manda o Origin num POST. */
-  private forged(req: IncomingMessage): boolean {
-    const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
-    const site = req.headers['sec-fetch-site'];
-    return type !== 'application/json' || req.headers.origin !== this.deps.origin || (site !== undefined && site !== 'same-origin');
-  }
-
   async handle(req: IncomingMessage, route: { kind: Kind; id?: string }, email: string): Promise<ActionReply> {
     // Antes de tudo (e sem registro): pedidos recusados em laço não podem encher o registro.
     if (this.limited(`u|${email}`, USER_PER_MIN)) {
@@ -180,7 +180,7 @@ export class TeamActions {
       return r;
     };
 
-    if (this.forged(req)) {
+    if (forged(req, this.deps.origin)) {
       req.resume();
       return done(fail(403, tr('origem recusada')));
     }

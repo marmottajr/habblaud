@@ -300,6 +300,15 @@ export class PaperclipSource implements AgentSource {
     };
   }
 
+  /** Empresas lidas e a conta de cada uma (as pendências são por empresa). */
+  companies(): { companyId: string; account: string }[] {
+    return [...this.accountOf].map(([companyId, account]) => ({ companyId, account }));
+  }
+
+  agentName(agentId: string): string | undefined {
+    return this.agents.get(`paperclip:${agentId}`)?.name;
+  }
+
   /** Uma conta por empresa; só regrava no AccountsService quando a lista muda. */
   private syncAccounts(companies: Rec[]): void {
     const wanted = companies.map((c) => {
