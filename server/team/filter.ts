@@ -13,7 +13,7 @@ import { allows, type AccountSet } from './acl';
 
 function room(r: RoomInfo): RoomInfo {
   const out: RoomInfo = { id: r.id, name: r.name, path: r.path, slot: r.slot, seed: r.seed, createdAt: r.createdAt };
-  if (r.effect) out.effect = r.effect;
+  // ponytail: efeito de sala (ex.: evento do GitHub) não vai no modo equipe: não dá para atribuí-lo a uma conta.
   return out;
 }
 

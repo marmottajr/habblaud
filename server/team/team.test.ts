@@ -162,7 +162,7 @@ function snapshot(): OfficeSnapshot {
     rev: 7,
     serverTime: NOW,
     rooms: [
-      { id: '/paperclip/c1', name: 'Empresa', path: '/paperclip/c1', slot: 0, seed: 1, createdAt: 0 },
+      { id: '/paperclip/c1', name: 'Empresa', path: '/paperclip/c1', slot: 0, seed: 1, createdAt: 0, effect: { kind: 'CANARIO-EFEITO' } as never },
       { id: '/srv/CANARIO-SALA', name: 'CANARIO-SALA', path: '/srv/CANARIO-SALA', slot: 1, seed: 2, createdAt: 0 },
       { id: '/vazia', name: 'CANARIO-VAZIA', path: '/vazia', slot: 2, seed: 3, createdAt: 0 },
     ],
@@ -313,7 +313,7 @@ describe('porta do modo equipe', () => {
     expect((await get('/api/agents/o1', auth())).status).toBe(404);
     expect((await get('/api/agents/p1', auth())).status).toBe(200);
     const access = await (await get('/api/access', auth())).json();
-    expect(Object.values(access).filter((v) => v === true)).toEqual([true]);
+    expect(Object.values(access).filter((v) => v === true)).toEqual([]);
     expect((await get('/', auth())).status).toBe(200);
   });
 
@@ -326,7 +326,7 @@ describe('porta do modo equipe', () => {
     expect(first).not.toContain('CANARIO');
     expect(th.size).toBe(1);
     delete acl['ana@example.com'];
-    th.recheck();
+    th.pushSnapshot(snapshot());
     expect(th.size).toBe(0);
     await reader.cancel();
   });

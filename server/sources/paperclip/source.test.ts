@@ -91,6 +91,31 @@ describe('PaperclipSource', () => {
     expect(new Set(t.calls)).toEqual(new Set(Object.keys(BASE)));
   });
 
+  it('pausado sai; resposta que não é lista não esvazia o escritório', async () => {
+    const t = setup({ ...BASE });
+    await t.source.start();
+    t.source.stop();
+    t.api['/companies/c1/agents'] = { error: 'x' };
+    await t.source.poll();
+    expect(t.office.get('paperclip:a1')?.status).toBe('idle');
+    t.api['/companies/c1/agents'] = [{ ...BASE['/companies/c1/agents'][0], status: 'paused' }];
+    await t.source.poll();
+    expect(t.office.get('paperclip:a1')?.status).toBe('offline');
+  });
+
+  it('título da issue: tenta de novo se a API falhou; renomear na origem atualiza', async () => {
+    const t = setup({ ...BASE, '/issues/i9': undefined });
+    delete t.api['/issues/i9'];
+    await t.source.start();
+    t.source.stop();
+    expect(t.office.get('paperclip:a2')?.activity?.text).not.toContain('Planejar');
+    t.api['/issues/i9'] = BASE['/issues/i9'];
+    t.api['/companies/c1/agents'] = [{ ...BASE['/companies/c1/agents'][0], name: 'Chefe', title: 'Presidente' }, BASE['/companies/c1/agents'][1]];
+    await t.source.poll();
+    expect(t.office.get('paperclip:a2')?.activity?.text).toContain('Planejar');
+    expect(t.office.get('paperclip:a1')).toMatchObject({ name: 'Chefe', role: 'Presidente' });
+  });
+
   it('falha da API: avisa uma vez e não derruba', async () => {
     const t = setup({});
     await t.source.start();

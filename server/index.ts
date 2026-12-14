@@ -148,7 +148,8 @@ const office = new Office({
   names,
   roomAlias: (path) => roomAliases.get(path) ?? openbotIdentity?.resolve(path)?.name,
   identity: openbotIdentity ? (cwd) => openbotIdentity.resolve(cwd) : undefined,
-  roomTitles: config.roomTitles,
+  // Modo equipe: título de sessão vira nome de sala e vazaria entre contas na mesma pasta.
+  roomTitles: team ? false : config.roomTitles,
   version: config.version,
   // No modo dev o Vite serve o cliente direto do código-fonte: não há build para comparar.
   build: config.dev ? undefined : createBuildReader(config.rootDir),
@@ -166,7 +167,9 @@ const office = new Office({
 // Fontes de agentes, uma por ferramenta (sources/source.ts): a do Claude Code e, depois dela, a do Codex (quando há
 // pastas do Codex; HABBLAUD_CODEX=0 desliga), com o histórico dela no HistorySet abaixo e as contas registradas por
 // ela mesma (accounts.setProviderAccounts). `codex` também recebe os eventos dos hooks do Codex (CodexLive).
-const claude = new ClaudeWatcher({ accounts, office, inDocker: config.inDocker });
+// Modo equipe: as pastas do Claude Code vêm de outra VM (Syncthing) e os PIDs delas não existem aqui; sem conferir o
+// PID, como no Docker (o registro some quando a sessão fecha).
+const claude = new ClaudeWatcher({ accounts, office, inDocker: config.inDocker || !!team });
 const agents = new SourceSet([claude]);
 const codexDirs = config.codex ? discoverCodexDirs(process.env, config.home) : [];
 // O turno de cada thread vai ao canal paralelo (criado mais abaixo, só com ele ligado), que solta a thread de um TUI
@@ -484,7 +487,10 @@ if (team) {
       else res.destroy();
     });
   });
-  teamListener.on('error', (err) => log.error(tr('Modo equipe: não deu para escutar na porta {0} ({1}).', [team.port, errMsg(err)])));
+  teamListener.on('error', (err) => {
+    log.error(tr('Modo equipe: não deu para escutar na porta {0} ({1}).', [team.port, errMsg(err)]));
+    process.exit(1);
+  });
   teamListener.listen(team.port, team.host, () => log.info(tr('   Modo equipe: porta {0} ({1}), só leitura, atrás do Cloudflare Access.', [team.port, team.host])));
 }
 if (timeline) {
@@ -509,7 +515,8 @@ const projectSizes = createProjectSizes();
 // Notificações push (server/push/): a identidade VAPID vem de HABBLAUD_PUSH_VAPID_PRIVATE ou de
 // <dataDir>/push-vapid.json, gerado na primeira vez a 600. HABBLAUD_PUSH=0 devolve undefined: nenhuma rota
 // /api/push/* existe e a página não mostra a seção.
-const push = createPushService({ dataDir: config.dataDir, env: process.env, log: (msg) => log.info(msg) });
+// Modo equipe: sem push (o aviso iria a quem assinou, sem passar pela ACL).
+const push = team ? undefined : createPushService({ dataDir: config.dataDir, env: process.env, log: (msg) => log.info(msg) });
 if (push) {
   // Único tipo do Habblaud: alguém precisa de você. Extensões registram os seus com push.registerType.
   push.registerType({ id: NEEDS_YOU, label: tr('Alguém precisa de você'), enabled: true, ttlS: 600, urgency: 'high' });

@@ -67,7 +67,7 @@ export class AclFile {
     let stamp: string;
     try {
       const st = statSync(this.file);
-      stamp = `${st.mtimeMs}:${st.size}:${st.ino}`;
+      stamp = `${st.mtimeMs}:${st.ctimeMs}:${st.size}:${st.ino}:${st.mode}`;
     } catch {
       stamp = 'ausente';
     }

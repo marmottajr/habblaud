@@ -19,7 +19,7 @@ export const PAPERCLIP_ACCOUNT = 'paperclip';
 const POLL_MS = 10_000;
 const TIMEOUT_MS = 5_000;
 const MAX_BYTES = 2 * 1024 * 1024;
-const GONE = new Set(['terminated', 'archived', 'deleted']);
+const GONE = new Set(['terminated', 'archived', 'deleted', 'paused']);
 
 type Rec = Record<string, unknown>;
 export type PaperclipGet = (path: string) => Promise<unknown>;
@@ -56,8 +56,10 @@ export function createPaperclipGet(base: string, token: string): PaperclipGet {
   };
 }
 
-function list(v: unknown): Rec[] {
-  return Array.isArray(v) ? v.filter((x): x is Rec => !!x && typeof x === 'object') : [];
+/** Resposta tem de ser lista: outra coisa (ex.: objeto de erro com HTTP 200) derruba a rodada em vez de esvaziar o escritório. */
+function list(v: unknown, path: string): Rec[] {
+  if (!Array.isArray(v)) throw new Error(`resposta inesperada em ${path}`);
+  return v.filter((x): x is Rec => !!x && typeof x === 'object');
 }
 
 function str(v: unknown): string | undefined {
@@ -68,6 +70,9 @@ interface AgentState {
   key: string;
   companyId: string;
   status: AgentStatus;
+  name: string;
+  role?: string;
+  /** Execução cuja issue já virou atividade (com título). Sem título, tenta de novo na rodada seguinte. */
   runId?: string;
 }
 
@@ -123,7 +128,7 @@ export class PaperclipSource implements AgentSource {
     this.running = true;
     try {
       const seen = new Set<string>();
-      for (const company of list(await this.opts.get('/companies'))) {
+      for (const company of list(await this.opts.get('/companies'), '/companies')) {
         const companyId = str(company.id);
         if (!companyId) continue;
         const roomPath = `/paperclip/${companyId}`;
@@ -133,11 +138,11 @@ export class PaperclipSource implements AgentSource {
           this.opts.get(`/companies/${encodeURIComponent(companyId)}/live-runs`),
         ]);
         const liveByAgent = new Map<string, Rec>();
-        for (const run of list(runs)) {
+        for (const run of list(runs, '/live-runs')) {
           const agentId = str(run.agentId);
           if (agentId && (str(run.status) ?? 'running') === 'running') liveByAgent.set(agentId, run);
         }
-        for (const a of list(agents)) {
+        for (const a of list(agents, '/agents')) {
           const agentId = str(a.id);
           const name = str(a.name);
           if (!agentId || !name || GONE.has(str(a.status) ?? '')) continue;
@@ -166,8 +171,10 @@ export class PaperclipSource implements AgentSource {
     const office = this.opts.office;
     let s = this.agents.get(key);
     const status: AgentStatus = run ? 'working' : 'idle';
+    name = truncate(name, 40);
+    role = truncate(role ?? tr('Agente do Paperclip'), 60);
     if (!s || !office.has(key)) {
-      s = { key, companyId, status };
+      s = { key, companyId, status, name, role };
       this.agents.set(key, s);
       office.addMain({
         id: key,
@@ -175,19 +182,24 @@ export class PaperclipSource implements AgentSource {
         account: this.account,
         sessionId: key,
         cwd: roomPath,
-        role: truncate(role ?? tr('Agente do Paperclip'), 60),
-        name: truncate(name, 40),
+        role,
+        name,
         startedAt: this.now(),
         status,
       });
+    } else if (s.name !== name || s.role !== role) {
+      s.name = name;
+      s.role = role;
+      office.setIdentity(key, { name, role });
     }
     const runId = run ? str(run.id) : undefined;
     if (runId && runId !== s.runId) {
-      const title = await this.issueTitle(companyId, str(run?.issueId));
-      const now = this.now();
-      office.addActivity(key, { id: `${key}#${runId}`, at: now, kind: 'plan', icon: '🗒️', text: truncate(title ?? tr('trabalhando'), 46) }, true);
-    }
-    s.runId = runId;
+      const issueId = str(run?.issueId);
+      const title = await this.issueTitle(companyId, issueId);
+      office.addActivity(key, { id: `${key}#${runId}`, at: this.now(), kind: 'plan', icon: '🗒️', text: truncate(title ?? tr('trabalhando'), 46) }, true, { replace: true });
+      // Sem issue não há título a buscar; com issue e sem título (API falhou), tenta de novo na próxima rodada.
+      if (title || !issueId) s.runId = runId;
+    } else if (!runId) s.runId = undefined;
     if (s.status !== status) {
       s.status = status;
       office.setStatus(key, status);

@@ -339,6 +339,17 @@ export class Office {
 
   // ---------------------------------------------------------------- agentes principais
 
+  /** Nome e cargo vindos da origem mudaram (modo equipe): atualiza sem recriar o personagem. */
+  setIdentity(id: string, ident: AgentIdentity): void {
+    const info = this.agents.get(id)?.info;
+    if (!info) return;
+    const name = info.name === ident.name ? info.name : uniqueName(ident.name, this.takenNames(id));
+    if (name === info.name && (ident.role ?? info.role) === info.role) return;
+    info.name = name;
+    if (ident.role) info.role = ident.role;
+    this.markDirty();
+  }
+
   addMain(p: MainInput): void {
     const now = this.now();
     const existing = this.agents.get(p.id);

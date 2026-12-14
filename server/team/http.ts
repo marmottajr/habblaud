@@ -90,21 +90,24 @@ export class TeamHttp {
 
   /** Revalida cada transmissão: fecha as vencidas e as de quem perdeu o acesso; aplica mudanças de ACL. */
   recheck(): void {
-    const t = this.now();
-    for (const c of this.clients) {
-      const set = this.deps.acl.accountsOf(c.email);
-      if (!set || t >= c.until) {
-        this.drop(c);
-        continue;
-      }
-      c.set = set;
-      this.write(c, ': ping\n\n');
+    for (const c of this.clients) if (this.live(c)) this.write(c, ': ping\n\n');
+  }
+
+  /** O cliente ainda pode receber? Relê a ACL (recarga barata, no máximo 1 por segundo) e o prazo do token. */
+  private live(c: Client): boolean {
+    const set = this.deps.acl.accountsOf(c.email);
+    if (!set || this.now() >= c.until) {
+      this.drop(c);
+      return false;
     }
+    c.set = set;
+    return true;
   }
 
   /** Snapshot novo do escritório (Hub.onSnapshot): cada cliente recebe o seu recorte. */
   pushSnapshot(snap: OfficeSnapshot): void {
     for (const c of this.clients) {
+      if (!this.live(c)) continue;
       const mine = filterSnapshot(snap, c.set);
       c.visible = new Set(mine.agents.map((a) => a.id));
       this.write(c, frame('snapshot', mine));
@@ -113,6 +116,7 @@ export class TeamHttp {
 
   pushFeed(items: readonly FeedItem[]): void {
     for (const c of this.clients) {
+      if (!this.live(c)) continue;
       const mine = filterFeed(items, c.set);
       if (mine.length) this.write(c, frame('feed', mine));
     }
@@ -120,6 +124,7 @@ export class TeamHttp {
 
   pushNotice(n: Notice): void {
     for (const c of this.clients) {
+      if (!this.live(c)) continue;
       const mine = filterNotice(n, c.visible);
       if (mine) this.write(c, frame('notice', mine));
     }
@@ -171,7 +176,8 @@ export class TeamHttp {
 
     if (path === '/api/snapshot') return send(res, 200, filterSnapshot(this.deps.snapshot(), set));
     if (path === '/api/access') {
-      return send(res, 200, { remote: true, local: false, permissions: false, messages: false, terminal: false, spawn: false, world: false });
+      // remote: false esconde o "Sair" da porta remota (o logout aqui é o do Access, /cdn-cgi/access/logout).
+      return send(res, 200, { remote: false, local: false, permissions: false, messages: false, terminal: false, spawn: false, world: false });
     }
     if (path === '/api/health') return send(res, 200, { ok: true });
     if (path === '/api/stream') return this.attach(req, res, email, set, exp);
@@ -190,6 +196,8 @@ export class TeamHttp {
   }
 
   private attach(req: IncomingMessage, res: ServerResponse, email: string, set: AccountSet, expS: number): void {
+    const until = Math.min(expS * 1000, this.now() + STREAM_MAX_MS);
+    if (this.now() >= until) return send(res, 401, { error: tr('acesso negado') });
     req.socket.setTimeout(0);
     req.socket.setNoDelay(true);
     res.writeHead(200, {
@@ -199,7 +207,7 @@ export class TeamHttp {
       'X-Accel-Buffering': 'no',
     });
     const snap = filterSnapshot(this.deps.snapshot(), set);
-    const c: Client = { res, email, set, until: Math.min(expS * 1000, this.now() + STREAM_MAX_MS), visible: new Set(snap.agents.map((a) => a.id)) };
+    const c: Client = { res, email, set, until, visible: new Set(snap.agents.map((a) => a.id)) };
     res.write('retry: 2000\n\n');
     res.write(frame('snapshot', snap));
     res.write(frame('feed', filterFeed(this.deps.recentFeed(50), set)));
