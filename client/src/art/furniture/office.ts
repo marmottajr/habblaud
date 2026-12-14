@@ -596,13 +596,15 @@ export function glassPartition(variant: string | undefined): BufFurniture {
   const b = s.buf;
   const wall = ramp('#f1f1ee', 0.045);
   const metal = ramp('#c3cad4', 0.06);
-  if (v === 'v') {
+  if (v === 'v' || v === 'vtop') {
     // Corre norte-sul: de cima vemos uma faixa uniforme (topo branco da meia-parede com o vidro e o
     // trilho no meio). Sem contorno automático para os segmentos emendarem sem costura.
     const cols = ['#aab2be', '#fbfbf9', '#f0f0ec', '#dce9f3', 'rgba(130,190,230,0.75)', '#e1e1dc', '#d0d0cb', '#9aa2ae'];
-    cols.forEach((c, i) => b.vline(4 + i, -16, 15, c));
-    for (let y = -16; y < 16; y += 7) b.set(8, y, 'rgba(255,255,255,0.8)');
-    underRect(b, 12, -16, 2, 32, 'rgba(30,34,52,0.12)');
+    const y0 = v === 'vtop' ? 0 : -16;
+    const height = v === 'vtop' ? 16 : 32;
+    cols.forEach((c, i) => b.vline(4 + i, y0, y0 + height - 1, c));
+    for (let y = y0; y < y0 + height; y += 7) b.set(8, y, 'rgba(255,255,255,0.8)');
+    underRect(b, 12, y0, 2, height, 'rgba(30,34,52,0.12)');
     return { base: s };
   }
   if (v === 'end') {
