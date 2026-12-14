@@ -685,6 +685,16 @@ As sessões do Codex (CLI ou app) aparecem como as do Claude Code: personagem, s
 subagentes, terminal e histórico, uso das janelas do plano e o **Meu dia** (só tokens: o Codex não informa custo). O
 chip da conta do Codex é vazado e leva o selo **CODEX**.
 
+O nome do perfil tem prioridade sobre o nome do personagem na lista, nos detalhes e nas etiquetas. Se o Codex
+omitir o perfil do agente principal, você pode escrever `Habblaud-Agent: Revisão` na primeira linha do corpo do
+`.agent.md`, depois do cabeçalho YAML. Use até 40 caracteres, começando por letra ou número. O nome aceita
+letras, números, espaços, ponto, hífen e sublinhado. O perfil aparece quando o Codex registra essas instruções
+em `developer_instructions` nas configurações do turno.
+
+O Habblaud também reconhece instruções que mencionam `developer_instructions` e apontam para um único perfil,
+como `[perfil Revisão](../../.codex/agents/revisao.toml)`. A linha `Habblaud-Agent` tem prioridade sobre o link.
+O Habblaud usa o texto do link sem abrir o arquivo TOML. O personagem da sala mantém o nome salvo.
+
 - **Sem instalar nada**, o Habblaud lê os arquivos que o próprio Codex grava (as conversas em `~/.codex/sessions`, as
   travas das sessões abertas em `~/.codex/thread-writer-locks` e os nomes das conversas em
   `~/.codex/session_index.jsonl`). Só que o Codex grava cada passo **depois** que ele termina e nunca grava "esperando

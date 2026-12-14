@@ -657,6 +657,25 @@ describe('fonte do Codex: sondagem da trava, leitura até a fronteira e mtime fo
 });
 
 describe('fonte do Codex: nome do perfil principal', () => {
+  it('exibe o perfil TOML indicado pelo VS Code sem trocar o nome do personagem', () => {
+    const ctx = setup();
+    const at = ctx.now() - LOCK_SETTLE_MS - 1_000;
+    const path = ctx.home.rollout(T, [R.meta(T, { at }), R.taskStarted('t1', at)]);
+    ctx.home.lock(T, at);
+    ctx.source.boot();
+    const name = ctx.agent()?.name;
+    expect(name).toBeTruthy();
+
+    const settings = { developer_instructions: 'Siga developer_instructions do [perfil Revisão](../../.codex/agents/revisao.toml).' };
+    ctx.home.append(path, [JSON.stringify({
+      timestamp: new Date(ctx.now()).toISOString(),
+      type: 'event_msg',
+      payload: { type: 'thread_settings_applied', thread_settings: { collaboration_mode: { settings } } },
+    })]);
+    ctx.poll();
+    expect(ctx.agent()).toMatchObject({ name, codexProfileName: 'Revisão' });
+  });
+
   it.each([undefined, 'Connect Monitor'])('publica o perfil da sessão quando o Codex informa %s', (agentRole) => {
     const ctx = setup();
     const at = ctx.now() - LOCK_SETTLE_MS - 1_000;

@@ -689,6 +689,16 @@ l'accès local, c'est-à-dire avec Habblaud accessible uniquement depuis l'ordin
 
 ### Codex
 
+Le nom du profil prime sur celui du personnage dans la liste, les détails et les étiquettes du bureau. Si Codex omet
+le profil de l’agent principal, ajoutez `Habblaud-Agent: Révision` sur la première ligne du corps du fichier
+`.agent.md`, après l’en-tête YAML. Utilisez jusqu’à 40 caractères en commençant par une lettre ou un chiffre.
+Les lettres, chiffres, espaces, points, traits d’union et tirets bas sont acceptés. Le profil apparaît lorsque
+Codex enregistre les instructions dans le champ `developer_instructions` des paramètres du tour.
+
+Habblaud reconnaît aussi les instructions qui mentionnent `developer_instructions` et renvoient à un seul profil,
+comme `[profil Révision](../../.codex/agents/revision.toml)`. La ligne `Habblaud-Agent` prime sur le lien.
+Habblaud utilise le texte du lien sans ouvrir le fichier TOML. Le personnage de la salle conserve son nom enregistré.
+
 Les sessions Codex (CLI ou app) apparaissent comme celles de Claude Code : personnage, salle du projet, activité,
 tâches, sous-agents, terminal et historique, utilisation des fenêtres du forfait, et **Ma journée** (tokens
 seulement : Codex n'indique pas le coût). La pastille du compte Codex est évidée et porte le badge **CODEX**.

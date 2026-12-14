@@ -664,6 +664,15 @@ is, with Habblaud reachable only from the computer it runs on and opened through
 
 ### Codex
 
+The profile name takes precedence over the character name in the list, details and office labels. If Codex omits
+the main agent's profile, put `Habblaud-Agent: Reviewer` on the first line of the `.agent.md` body after the YAML
+header. Use up to 40 characters, starting with a letter or digit. Letters, digits, spaces, periods, hyphens and
+underscores are allowed. The label appears when Codex records the instructions in the turn's `developer_instructions`.
+
+Habblaud also recognizes instructions that mention `developer_instructions` and link to a single profile, such as
+`[profile Reviewer](../../.codex/agents/reviewer.toml)`. The `Habblaud-Agent` line takes precedence over the link.
+Habblaud uses the link text without opening the TOML file. The room character keeps its saved name.
+
 Codex sessions (CLI or app) show up like Claude Code's: character, project room, activity, tasks,
 subagents, terminal and history, the plan's usage windows and **My day** (tokens only: Codex doesn't report cost). The
 Codex account chip is hollow and carries the **CODEX** tag.
