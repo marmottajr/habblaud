@@ -11,11 +11,14 @@ export interface AuditEntry {
   agentId?: string;
   account?: string;
   target?: string;
-  result: 'ok' | 'denied' | 'failed';
+  /** O código escrito no texto que foi para o Paperclip. */
+  code?: string;
+  result: 'attempt' | 'ok' | 'denied' | 'failed';
   status: number;
 }
 
-export type Audit = (e: AuditEntry) => void;
+/** false = não gravou (disco cheio, permissão). */
+export type Audit = (e: AuditEntry) => boolean;
 
 export function createAudit(dataDir: string, warn: (msg: string) => void, now: () => number = Date.now): Audit {
   const dir = join(dataDir, 'team');
@@ -24,8 +27,10 @@ export function createAudit(dataDir: string, warn: (msg: string) => void, now: (
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       appendFileSync(join(dir, `actions-${at.slice(0, 7)}.jsonl`), `${JSON.stringify({ at, ...e })}\n`, { mode: 0o600 });
+      return true;
     } catch (err) {
       warn(`audit: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
     }
   };
 }

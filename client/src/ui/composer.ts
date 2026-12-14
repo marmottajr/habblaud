@@ -97,6 +97,8 @@ export class MessageComposer {
   /** Rascunho que recebe o ditado em andamento (o agente pode mudar enquanto o Mac transcreve). */
   private dictKey = '';
   private canDictate = false;
+  /** Agente do Paperclip (modo equipe): a mensagem vira comentário na tarefa, sem anexos. */
+  private paperclip = false;
   /** Menu de comandos de barra: a lista de cada agente (com a hora da busca), o que está na tela e o destaque. */
   private menu: HTMLElement;
   private commandLists = new Map<string, { at: number; list: SessionCommand[] }>();
@@ -142,7 +144,7 @@ export class MessageComposer {
     // Colar: imagem ou arquivo na área de transferência vira anexo (texto colado segue o caminho normal).
     this.box.addEventListener('paste', (e) => {
       const files = [...(e.clipboardData?.files ?? [])];
-      if (!files.length || this.mode.kind !== 'ready') return;
+      if (!files.length || this.mode.kind !== 'ready' || this.paperclip) return;
       e.preventDefault();
       this.addFiles(files);
     });
@@ -186,7 +188,7 @@ export class MessageComposer {
     const anchor = h('div', { class: 'ui-msg__anchor' }, this.menu, this.row);
     this.el = h('div', { class: `ui-msg ui-msg--${variant}` }, this.hint, this.fileList, anchor, this.dictStatus, this.status, this.tip);
     // Arrastar para a caixa: só arquivos (um texto arrastado segue o caminho normal do navegador).
-    const dragging = (e: DragEvent) => this.mode.kind === 'ready' && !!e.dataTransfer?.types.includes('Files');
+    const dragging = (e: DragEvent) => this.mode.kind === 'ready' && !this.paperclip && !!e.dataTransfer?.types.includes('Files');
     this.el.addEventListener('dragover', (e) => {
       if (!dragging(e)) return;
       e.preventDefault();
@@ -216,6 +218,7 @@ export class MessageComposer {
       replaying: store.replaying,
     });
     this.mode = mode;
+    this.paperclip = !!agent?.team;
     const ready = mode.kind === 'ready';
     const term = this.variant === 'terminal';
     this.provider = agent?.provider === 'codex' ? 'codex' : 'claude';
@@ -252,7 +255,7 @@ export class MessageComposer {
     setHidden(this.row, !term && !ready);
     if (this.tip) {
       setHidden(this.tip, !ready);
-      setText(this.tip, `${composerTip(this.provider)} ${ATTACH_TIP}`);
+      setText(this.tip, this.paperclip ? tr('Vira um comentário na tarefa em andamento do agente. Enter manda; Shift+Enter quebra a linha.') : `${composerTip(this.provider)} ${ATTACH_TIP}`);
     }
     setHidden(this.hint, term || mode.kind !== 'hint');
     setText(this.hint, mode.kind === 'hint' ? mode.text : '');

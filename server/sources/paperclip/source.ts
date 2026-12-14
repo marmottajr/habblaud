@@ -117,7 +117,8 @@ export class PaperclipSource implements AgentSource {
   /** companyId -> id da conta (o que o AccountsService devolveu). */
   private accountOf = new Map<string, string>();
   private accountsKey = '';
-  private pending = new Map<string, PermissionRequestInfo>();
+  /** Por agente do escritório, da mais antiga para a mais nova. */
+  private pending = new Map<string, PermissionRequestInfo[]>();
   private approvals = new Map<string, { agentKey: string; type: string }>();
   private pendingKey = '';
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -162,7 +163,7 @@ export class PaperclipSource implements AgentSource {
     this.running = true;
     try {
       const seen = new Set<string>();
-      const pending = new Map<string, PermissionRequestInfo>();
+      const pending = new Map<string, PermissionRequestInfo[]>();
       const approvals = new Map<string, { agentKey: string; type: string }>();
       const companies = list(await this.opts.get('/companies'), '/companies').filter((c) => str(c.id));
       this.syncAccounts(companies);
@@ -173,9 +174,9 @@ export class PaperclipSource implements AgentSource {
         const [agents, runs, asked] = await Promise.all([
           this.opts.get(`/companies/${encodeURIComponent(companyId)}/agents`),
           this.opts.get(`/companies/${encodeURIComponent(companyId)}/live-runs`),
-          this.opts.get(`/companies/${encodeURIComponent(companyId)}/approvals?status=pending`),
+          this.readPending(companyId),
         ]);
-        this.readApprovals(list(asked, '/approvals'), pending, approvals);
+        this.readApprovals(asked, pending, approvals);
         const liveByAgent = new Map<string, Rec>();
         for (const run of list(runs, '/live-runs')) {
           const agentId = str(run.agentId);
@@ -201,7 +202,7 @@ export class PaperclipSource implements AgentSource {
       for (const key of [...pending.keys()]) if (!seen.has(key)) pending.delete(key);
       this.pending = pending;
       this.approvals = approvals;
-      const pendingKey = [...pending.values()].map((p) => `${p.id}:${p.queued ?? 0}`).join(',');
+      const pendingKey = [...pending.values()].map((l) => l.map((p) => p.id).join('+')).join(',');
       if (pendingKey !== this.pendingKey) {
         this.pendingKey = pendingKey;
         this.opts.office.markDirty();
@@ -216,8 +217,18 @@ export class PaperclipSource implements AgentSource {
     }
   }
 
-  /** Uma aprovação por agente no cartão (a mais antiga); as demais contam em `queued`. */
-  private readApprovals(rows: Rec[], pending: Map<string, PermissionRequestInfo>, approvals: Map<string, { agentKey: string; type: string }>): void {
+  /** Falha só nas aprovações não para os agentes: a rodada segue sem cartão para essa empresa. */
+  private async readPending(companyId: string): Promise<Rec[]> {
+    const path = `/companies/${encodeURIComponent(companyId)}/approvals?status=pending`;
+    try {
+      return list(await this.opts.get(path), '/approvals');
+    } catch (err) {
+      this.warnOnce('approvals', tr('Paperclip: não deu para ler a API ({0}).', [err instanceof Error ? err.message : String(err)]));
+      return [];
+    }
+  }
+
+  private readApprovals(rows: Rec[], pending: Map<string, PermissionRequestInfo[]>, approvals: Map<string, { agentKey: string; type: string }>): void {
     const sorted = [...rows].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     for (const row of sorted) {
       const id = str(row.id);
@@ -226,15 +237,12 @@ export class PaperclipSource implements AgentSource {
       const type = str(row.type) ?? 'unknown';
       const key = `paperclip:${by}`;
       approvals.set(id, { agentKey: key, type });
-      const first = pending.get(key);
-      if (first) {
-        first.queued = (first.queued ?? 0) + 1;
-        continue;
-      }
       const payload = (row.payload && typeof row.payload === 'object' ? row.payload : {}) as Rec;
       const summary = str(payload.title) ?? str(payload.name) ?? str(payload.summary) ?? type;
       const createdAt = Date.parse(String(row.createdAt)) || this.now();
-      pending.set(key, {
+      const queue = pending.get(key) ?? [];
+      pending.set(key, queue);
+      queue.push({
         id,
         provider: 'external',
         tool: `paperclip:${type}`,
@@ -249,9 +257,21 @@ export class PaperclipSource implements AgentSource {
     }
   }
 
-  /** Pedidos pendentes por agente (deps.permissions do Office). */
+  /** Um pedido por agente (deps.permissions do Office): o mais antigo, com o resto em `queued`. */
   permissions(): ReadonlyMap<string, PermissionRequestInfo> {
-    return this.pending;
+    return new Map([...this.pending].map(([k, l]) => [k, l.length > 1 ? { ...l[0], queued: l.length - 1 } : l[0]]));
+  }
+
+  /** Todos os pedidos do agente, para cada usuário ver o primeiro que o papel dele decide. */
+  pendingFor(officeId: string): readonly PermissionRequestInfo[] {
+    return this.pending.get(officeId) ?? [];
+  }
+
+  /** Issue da execução em andamento, lida na hora (a última rodada pode estar velha). */
+  async currentIssue(companyId: string, agentId: string): Promise<string | undefined> {
+    const path = `/companies/${encodeURIComponent(companyId)}/live-runs`;
+    const run = list(await this.opts.get(path), '/live-runs').find((r) => str(r.agentId) === agentId && (str(r.status) ?? 'running') === 'running');
+    return str(run?.issueId);
   }
 
   /** A aprovação pendente com este id (a que o cartão mostra ou uma da fila). */
@@ -317,8 +337,12 @@ export class PaperclipSource implements AgentSource {
       s.role = role;
       office.setIdentity(key, { name, role });
     }
-    s.liveRun = run ? str(run.id) : undefined;
-    s.issueId = run ? str(run.issueId) : undefined;
+    const liveRun = run ? str(run.id) : undefined;
+    const issueId = run ? str(run.issueId) : undefined;
+    // Os botões da página dependem disto, mesmo quando o personagem não muda (ex.: pausar um agente ocioso).
+    if (s.liveRun !== liveRun || s.issueId !== issueId || !!s.paused !== paused) office.markDirty();
+    s.liveRun = liveRun;
+    s.issueId = issueId;
     s.paused = paused;
     if (s.liveRun && s.liveRun !== s.runId) this.describeRun(s, companyId, s.liveRun, str(run?.issueId));
     if (s.status !== status) {

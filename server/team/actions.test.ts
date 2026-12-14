@@ -34,24 +34,26 @@ function setup(status = 200) {
   const calls: Array<{ path: string; body: Record<string, unknown> }> = [];
   const audit: AuditEntry[] = [];
   let release: (() => void) | undefined;
-  const state = { hold: false, assignee: 'a1' as string, at: 1_000_000 };
+  const state = { hold: false, assignee: 'a1' as string, issue: 'i1' as string, at: 1_000_000, reply: status, data: {} as unknown, auditOk: true };
   const actions = new TeamActions({
     source: {
       target: (id) => TARGETS[id],
       approval: (id) => APPROVALS[id],
       issueAssignee: async () => state.assignee,
+      currentIssue: async (_c, agentId) => (agentId === 'a1' ? state.issue : 'i2'),
+      pendingFor: (id) => Object.entries(APPROVALS).filter(([k, v]) => v.agentKey === id && k !== 'odd').sort(([a]) => (a === 'hire' ? -1 : 1)).map(([k]) => ({ id: k }) as never),
       poll: async () => undefined,
     },
     paperclip: new PaperclipActions(async (path, body) => {
       calls.push({ path, body: body as Record<string, unknown> });
       if (state.hold) await new Promise<void>((r) => (release = r));
-      return { status, data: {} };
+      return { status: state.reply, data: state.data };
     }),
     acl: {
       accountsOf: (e) => ACL.users.get(e),
       roleOf: (e, a) => (a && ACL.roles.get(e)?.get(a)) || ACL.roles.get(e)?.get('*') || 'viewer',
     },
-    audit: (e) => audit.push(e),
+    audit: (e) => state.auditOk && audit.push(e) > 0,
     origin: ORIGIN,
     now: () => state.at,
   });
@@ -86,7 +88,7 @@ describe('ações do modo equipe', () => {
     ];
     for (const [email, path, body, headers] of cases) expect((await t.run(email, path, body, headers)).status, `${email} ${path}`).toBeGreaterThanOrEqual(400);
     expect(t.calls).toEqual([]);
-    expect(t.audit).toHaveLength(cases.length);
+    expect(t.audit.filter((e) => e.result !== 'attempt')).toHaveLength(cases.length);
   });
 
   it('operador decide o de rotina; admin decide contratação e controla', async () => {
@@ -99,19 +101,54 @@ describe('ações do modo equipe', () => {
     expect(JSON.stringify(t.audit)).not.toContain('ajuste');
   });
 
-  it('mensagem: um comentário só; reenvio no mesmo minuto repete chave e corpo, depois vira outro', async () => {
-    const t = setup(201);
+  it('mensagem: sem resposta, o reenvio repete chave e corpo; depois de gravada, outro envio é outro comentário', async () => {
+    const t = setup(502);
     const send = () => t.run('op@example.com', '/api/messages', { agentId: 'paperclip:a1', text: 'continue' });
-    expect((await send()).status).toBe(201);
     await send();
+    t.state.reply = 201;
     t.state.at += 61_000;
     await send();
-    expect(t.calls.map((c) => c.path)).toEqual(['/issues/i1/comments', '/issues/i1/comments', '/issues/i1/comments']);
     expect(t.calls[1].body).toEqual(t.calls[0].body);
-    expect(t.calls[2].body.clientRequestId).not.toBe(t.calls[0].body.clientRequestId);
+    expect(t.audit.at(-1)?.code).toBe(String(t.calls[1].body.clientRequestId).slice(0, 8));
+    await send(); // clique repetido
+    expect(t.calls).toHaveLength(2);
+    t.state.at += 6_000;
+    await send();
+    expect(t.calls[2].body.clientRequestId).not.toBe(t.calls[1].body.clientRequestId);
+    expect(t.calls.every((c) => c.path === '/issues/i1/comments')).toBe(true);
+  });
+
+  it('mensagem recusada se a execução mudou de tarefa ou o responsável é outro', async () => {
+    const t = setup(201);
+    const send = () => t.run('op@example.com', '/api/messages', { agentId: 'paperclip:a1', text: 'oi' });
+    t.state.issue = 'i9';
+    expect((await send()).status).toBe(409);
+    t.state.issue = 'i1';
     t.state.assignee = 'outro';
     expect((await send()).status).toBe(409);
-    expect(t.calls).toHaveLength(3);
+    expect(t.calls).toEqual([]);
+  });
+
+  it('sem registro não há ação', async () => {
+    const t = setup();
+    t.state.auditOk = false;
+    expect((await t.run('adm@example.com', decide('routine'), { behavior: 'allow' })).status).toBe(503);
+    expect(t.calls).toEqual([]);
+  });
+
+  it('decisão que o Paperclip não aplicou não é confirmada', async () => {
+    const t = setup();
+    t.state.data = { status: 'rejected' };
+    expect((await t.run('adm@example.com', decide('routine'), { behavior: 'allow' })).status).toBe(409);
+  });
+
+  it('tarefa sem resposta não é criada de novo', async () => {
+    const t = setup(502);
+    const create = () => t.run('op@example.com', '/api/team/agents/paperclip%3Aa1/issues', { title: 'x' });
+    await create();
+    t.state.reply = 201;
+    expect((await create()).status).toBe(409);
+    expect(t.calls).toHaveLength(1);
   });
 
   it('segunda ação igual em andamento é recusada', async () => {
@@ -130,9 +167,14 @@ describe('ações do modo equipe', () => {
     const hire = { id: 'paperclip:a1', permission: { id: 'hire' } } as unknown as AgentInfo;
     const mine = { id: 'paperclip:a1' } as unknown as AgentInfo;
     expect(t.actions.decorate(hire, mine, 'ver@example.com')).toEqual(mine);
-    expect(t.actions.decorate(hire, mine, 'op@example.com').permission).toBeUndefined();
-    expect(t.actions.decorate(hire, mine, 'adm@example.com').permission).toBeDefined();
+    // Contratação na frente da fila: o operador vê a aprovação de rotina que vem depois.
+    expect(t.actions.decorate(hire, mine, 'op@example.com').permission?.id).toBe('routine');
+    expect(t.actions.decorate(hire, mine, 'adm@example.com').permission?.id).toBe('hire');
     expect(t.actions.decorate(hire, mine, 'op@example.com').team).toEqual({ role: 'operator', paused: false, running: true });
+  });
+
+  it('email repetido com outra caixa derruba o arquivo', () => {
+    expect(parseAcl('{"users":{"A@example.com":{"accounts":{"*":"admin"}},"a@example.com":{"accounts":"*"}}}')).toBeUndefined();
   });
 
   it('papel inválido no arquivo derruba o arquivo todo', () => {

@@ -15,5 +15,6 @@
 ## Registro de ações
 
 `<dataDir>/team/actions-AAAA-MM.jsonl`, modo 600, uma linha por tentativa:
-`{at, id, email, role, kind, agentId, account, target, result, status}`. Sem texto digitado. Pedidos barrados pelo
+`{at, id, email, role, kind, agentId, account, target, code, result, status}`. Sem texto digitado. A linha
+`result: "attempt"` é gravada antes de chamar o Paperclip; se não der para gravar, a ação é recusada (503). Pedidos barrados pelo
 limite por usuário não entram.

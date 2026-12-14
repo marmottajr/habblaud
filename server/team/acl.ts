@@ -34,7 +34,8 @@ export function parseAcl(text: string): Acl | undefined {
   const roles = new Map<string, Map<string, Role>>();
   for (const [rawEmail, rule] of Object.entries(users)) {
     const email = rawEmail.trim().toLowerCase();
-    if (!email.includes('@')) return undefined;
+    // Repetido (só muda a caixa): os papéis de uma entrada sobrariam na outra. Arquivo inválido.
+    if (!email.includes('@') || out.has(email)) return undefined;
     const accounts = (rule as Record<string, unknown> | null)?.accounts;
     if (accounts === '*') out.set(email, '*');
     else if (Array.isArray(accounts) && accounts.every((a) => typeof a === 'string' && a.trim())) out.set(email, new Set(accounts.map((a: string) => a.trim())));

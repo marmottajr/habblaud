@@ -101,10 +101,11 @@ Por ser maior e independente das ações, US4 é a última fase e pode virar uma
 
 - Comentar numa issue atribuída e criar uma issue atribuída **já acordam o responsável**: o escritório não chama
   `wakeup`. A mensagem só é aceita quando o agente é o responsável atual da issue em execução (lida na hora).
-- `clientRequestId` é guardado para sempre; repetir com texto diferente dá conflito. Chave =
-  `sha256(email|agente|issue|texto|minuto)`, e o código escrito no comentário sai dela: reenvio no mesmo minuto é o
-  mesmo comentário; o mesmo texto mais tarde é outro.
-- Issue nova não tem chave: trava + recusa de repetição (mesmo agente e título) por 5 min.
+- `clientRequestId` é guardado para sempre; repetir com texto diferente dá conflito. Cada envio tem uma chave
+  aleatória, guardada em memória enquanto o Paperclip não confirma (reenvio usa a mesma); o código escrito no
+  comentário sai dela e vai no registro. Mesmo texto em menos de 5 s depois de gravado não vira outro comentário.
+- Antes de comentar, a execução em andamento é relida: tarefa diferente da que a página mostrava = recusa.
+- Issue nova não tem chave: trava + recusa de repetição (mesmo agente e título) por 5 min, marcada antes da chamada.
 - Trava em memória por (usuário, agente, tipo) enquanto a ação está em andamento.
 - Aprovação: o escritório só decide o que a última leitura deu como pendente; decisão repetida ou conflitante é
   resolvida pelo Paperclip.

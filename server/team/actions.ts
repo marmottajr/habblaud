@@ -5,24 +5,31 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { tr } from '../../shared/i18n';
-import type { AgentInfo } from '../../shared/types';
+import { MESSAGE_MAX } from '../../shared/messages';
+import type { AgentInfo, PermissionRequestInfo } from '../../shared/types';
 import { approvalNeedsAdmin, type PaperclipTarget } from '../sources/paperclip/source';
 import type { Decision, PaperclipActions } from '../sources/paperclip/actions';
 import { allows, type AccountSet, type Role } from './acl';
 import type { Audit } from './audit';
 
-const BODY_MAX = 32 * 1024;
+const BODY_MAX = 128 * 1024;
 const TEXT_MAX = 4000;
 const TITLE_MAX = 200;
 const USER_PER_MIN = 30;
 const AGENT_PER_MIN = 10;
 const ISSUE_REPEAT_MS = 5 * 60_000;
+/** Clique duplo depois da resposta: o mesmo texto de novo, logo em seguida, não vira outro comentário. */
+const MESSAGE_REPEAT_MS = 5_000;
+/** Por quanto tempo um envio sem resposta guarda a chave para o reenvio. */
+const RETRY_MS = 60 * 60_000;
 
 /** O que as ações precisam saber do Paperclip (a fonte implementa). */
 export interface ActionSource {
   target(officeId: string): PaperclipTarget | undefined;
   approval(id: string): { agentKey: string; type: string } | undefined;
   issueAssignee(issueId: string): Promise<string | undefined>;
+  currentIssue(companyId: string, agentId: string): Promise<string | undefined>;
+  pendingFor(officeId: string): readonly PermissionRequestInfo[];
   poll(): Promise<void>;
 }
 
@@ -56,12 +63,6 @@ export function actionRoute(path: string): { kind: Kind; id?: string } | undefin
   return undefined;
 }
 
-/** uuid estável para o mesmo envio: retry e clique duplo não duplicam no Paperclip. */
-export function stableUuid(...parts: string[]): string {
-  const h = createHash('sha256').update(parts.join('\u0000')).digest('hex');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
-}
-
 function readJson(req: IncomingMessage): Promise<Rec | undefined> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
@@ -93,6 +94,8 @@ export class TeamActions {
   private readonly busy = new Set<string>();
   private readonly hits = new Map<string, number[]>();
   private readonly issues = new Map<string, number>();
+  /** Envios por conteúdo: a chave que foi ao Paperclip e se ele já respondeu que gravou. */
+  private readonly sends = new Map<string, { key: string; at: number; done: boolean }>();
   private readonly now: () => number;
 
   constructor(private readonly deps: ActionDeps) {
@@ -116,8 +119,14 @@ export class TeamActions {
     if (role === 'viewer') return mine;
     const out: AgentInfo = { ...mine, team: { role, paused: t.paused, running: !!t.runId } };
     if (t.issueId && !t.paused) out.canMessage = true;
-    const type = original.permission ? this.deps.source.approval(original.permission.id)?.type : undefined;
-    if (type && (role === 'admin' || !approvalNeedsAdmin(type))) out.permission = original.permission;
+    if (original.permission) {
+      // O primeiro que o papel dele decide: uma contratação na frente não esconde do operador a aprovação de rotina.
+      const mineToDecide = this.deps.source.pendingFor(original.id).filter((p) => {
+        const type = this.deps.source.approval(p.id)?.type;
+        return !!type && (role === 'admin' || !approvalNeedsAdmin(type));
+      });
+      if (mineToDecide.length) out.permission = { ...mineToDecide[0], ...(mineToDecide.length > 1 ? { queued: mineToDecide.length - 1 } : {}) };
+    }
     return out;
   }
 
@@ -148,8 +157,11 @@ export class TeamActions {
     let agentId: string | undefined;
     let account: string | undefined;
     let target: string | undefined;
+    let code: string | undefined;
+    const entry = (result: 'attempt' | 'ok' | 'denied' | 'failed', status: number) =>
+      this.deps.audit({ id: actionId, email, role, kind: route.kind, agentId, account, target, ...(code ? { code } : {}), result, status });
     const done = (r: ActionReply): ActionReply => {
-      this.deps.audit({ id: actionId, email, role, kind: route.kind, agentId, account, target, result: r.status < 300 ? 'ok' : r.status < 500 ? 'denied' : 'failed', status: r.status });
+      entry(r.status < 300 ? 'ok' : r.status < 500 ? 'denied' : 'failed', r.status);
       return r;
     };
 
@@ -185,9 +197,12 @@ export class TeamActions {
     const lock = `${email}|${agentId}|${route.kind}`;
     if (this.busy.has(lock)) return done(fail(409, tr('essa ação já está em andamento')));
     if (this.limited(`a|${agentId}`, AGENT_PER_MIN)) return done(fail(429, tr('muitas ações em pouco tempo; espere um minuto')));
+    // Sem registro não há ação: grava a tentativa antes de tocar no Paperclip.
+    if (!entry('attempt', 0)) return fail(503, tr('o registro de ações está indisponível; nada foi feito'));
     this.busy.add(lock);
     try {
-      const reply = await this.run(route.kind, body, { email, actionId, agentId: agentId as string, agent, approvalId: target });
+      const note = (c: string) => void (code = c);
+      const reply = await this.run(route.kind, body, { email, actionId, agentId: agentId as string, agent, approvalId: target, note });
       void this.deps.source.poll();
       return done(reply);
     } catch {
@@ -200,38 +215,60 @@ export class TeamActions {
   private async run(
     kind: Kind,
     body: Rec,
-    c: { email: string; actionId: string; agentId: string; agent: PaperclipTarget; approvalId?: string },
+    c: { email: string; actionId: string; agentId: string; agent: PaperclipTarget; approvalId?: string; note: (code: string) => void },
   ): Promise<ActionReply> {
     const p = this.deps.paperclip;
     const refused = (status: number) => fail(status === 409 || status === 422 ? 409 : 502, tr('o Paperclip recusou a ação (HTTP {0})', [status]));
     const ok = (status: number) => status >= 200 && status < 300;
     // O código liga o texto no Paperclip ao registro; tem de ser o mesmo num reenvio (senão o Paperclip recusa).
-    const mark = (code: string) => `\n\n— ${tr('via escritório (ação {0})', [code.slice(0, 8)])}`;
+    const mark = (id: string) => {
+      c.note(id.slice(0, 8));
+      return `\n\n— ${tr('via escritório (ação {0})', [id.slice(0, 8)])}`;
+    };
 
     if (kind === 'decision') {
       const behavior = body.behavior;
       const decision: Decision | undefined = behavior === 'allow' ? 'approve' : behavior === 'deny' ? 'reject' : behavior === 'revise' ? 'request-revision' : undefined;
-      const note = body.message === undefined || body.message === '' ? undefined : text(body.message, TEXT_MAX);
+      const note = body.message === undefined || body.message === '' ? undefined : text(body.message, MESSAGE_MAX);
       if (!decision || (body.message && !note)) return fail(400, tr('pedido inválido'));
       const r = await p.decide(c.approvalId as string, decision, note ? `${note}${mark(c.actionId)}` : undefined);
-      return ok(r.status) ? { status: 200, body: { ok: true } } : refused(r.status);
+      if (!ok(r.status)) return refused(r.status);
+      // O Paperclip devolve a aprovação como ficou: outra pessoa pode ter respondido antes com outra decisão.
+      const now = (r.data as Rec | undefined)?.status;
+      const expected = decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'revision_requested';
+      if (typeof now === 'string' && now !== expected) return fail(409, tr('Este pedido já foi respondido.'));
+      return { status: 200, body: { ok: true } };
     }
 
     if (kind === 'message') {
-      const message = text(body.text, TEXT_MAX);
-      if (!message) return fail(400, tr('escreva a mensagem (até {0} caracteres)', [TEXT_MAX]));
+      const message = text(body.text, MESSAGE_MAX);
+      if (!message) return fail(400, tr('escreva a mensagem (até {0} caracteres)', [MESSAGE_MAX]));
       if (Array.isArray(body.attachments) && body.attachments.length) return fail(400, tr('o Paperclip não recebe anexos por aqui'));
       const issueId = c.agent.issueId;
       if (c.agent.paused) return fail(409, tr('o agente está pausado'));
-      if (!issueId || (await this.deps.source.issueAssignee(issueId)) !== c.agent.agentId) {
+      // Lido na hora: a tarefa em execução é a que a pessoa viu, e é o agente que responde por ela.
+      if (!issueId || (await this.deps.source.currentIssue(c.agent.companyId, c.agent.agentId)) !== issueId || (await this.deps.source.issueAssignee(issueId)) !== c.agent.agentId) {
         return fail(409, tr('o agente não está numa tarefa agora: use "Pedir trabalho"'));
       }
-      // O Paperclip guarda a chave para sempre: o minuto na chave deixa mandar o mesmo texto de novo mais tarde.
       const at = this.now();
-      const key = stableUuid(c.email, c.agentId, issueId, message, String(Math.floor(at / 60_000)));
+      const sent = { status: 201, body: { id: c.actionId, agentId: c.agentId, createdAt: at, updatedAt: at, status: 'delivered' } };
+      // Cada envio tem a sua chave; um envio sem resposta guarda a dele, para o reenvio não publicar duas vezes.
+      const content = createHash('sha256').update([c.email, c.agentId, issueId, message].join('\u0000')).digest('hex');
+      for (const [k, v] of this.sends) if (at - v.at > RETRY_MS) this.sends.delete(k);
+      const before = this.sends.get(content);
+      if (before?.done && at - before.at < MESSAGE_REPEAT_MS) {
+        mark(before.key);
+        return sent;
+      }
+      const key = before && !before.done ? before.key : randomUUID();
+      this.sends.set(content, { key, at, done: false });
       const comment = await p.comment(issueId, `${message}${mark(key)}`, key);
-      if (!ok(comment.status)) return refused(comment.status);
-      return { status: 201, body: { id: c.actionId, agentId: c.agentId, createdAt: at, updatedAt: at, status: 'delivered' } };
+      if (!ok(comment.status)) {
+        if (comment.status < 500) this.sends.delete(content);
+        return refused(comment.status);
+      }
+      this.sends.set(content, { key, at, done: true });
+      return sent;
     }
 
     if (kind === 'issue') {
@@ -240,9 +277,13 @@ export class TeamActions {
       if (!title || description === undefined) return fail(400, tr('dê um título à tarefa (até {0} caracteres)', [TITLE_MAX]));
       const repeat = `${c.agentId}|${title}`;
       if (this.now() - (this.issues.get(repeat) ?? -ISSUE_REPEAT_MS) < ISSUE_REPEAT_MS) return fail(409, tr('essa tarefa acabou de ser criada'));
-      const r = await p.createIssue(c.agent.companyId, title, `${description}${mark(c.actionId)}`.trim(), c.agent.agentId);
-      if (!ok(r.status)) return refused(r.status);
+      // Marcada antes: sem resposta, a tarefa pode ter sido criada, e o reenvio não cria outra.
       this.issues.set(repeat, this.now());
+      const r = await p.createIssue(c.agent.companyId, title, `${description}${mark(c.actionId)}`.trim(), c.agent.agentId);
+      if (!ok(r.status)) {
+        if (r.status < 500) this.issues.delete(repeat);
+        return refused(r.status);
+      }
       return { status: 201, body: { ok: true } };
     }
 

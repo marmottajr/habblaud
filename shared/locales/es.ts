@@ -4028,4 +4028,6 @@ export const ES: Readonly<Record<string, string>> = {
   "dê um título à tarefa (até {0} caracteres)": "ponle un título a la tarea (hasta {0} caracteres)",
   "essa tarefa acabou de ser criada": "esa tarea acaba de crearse",
   "o agente não tem execução em andamento": "el agente no tiene ninguna ejecución en curso",
+  "o registro de ações está indisponível; nada foi feito": "el registro de acciones no está disponible; no se hizo nada",
+  "Vira um comentário na tarefa em andamento do agente. Enter manda; Shift+Enter quebra a linha.": "Se convierte en un comentario en la tarea en curso del agente. Enter envía; Shift+Enter salta de línea.",
 };

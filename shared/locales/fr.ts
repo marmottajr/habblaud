@@ -4044,4 +4044,6 @@ export const FR: Readonly<Record<string, string>> = {
   "dê um título à tarefa (até {0} caracteres)": "donnez un titre à la tâche (jusqu'à {0} caractères)",
   "essa tarefa acabou de ser criada": "cette tâche vient d'être créée",
   "o agente não tem execução em andamento": "l'agent n'a aucune exécution en cours",
+  "o registro de ações está indisponível; nada foi feito": "le journal des actions est indisponible ; rien n'a été fait",
+  "Vira um comentário na tarefa em andamento do agente. Enter manda; Shift+Enter quebra a linha.": "Devient un commentaire sur la tâche en cours de l'agent. Entrée envoie ; Maj+Entrée va à la ligne.",
 };

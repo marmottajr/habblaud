@@ -75,7 +75,7 @@ Adotado:
 - **Política por tipo de aprovação**: alto impacto e desconhecido só `admin` (R10, FR-014).
 - **Autoria**: sem email no Paperclip; código da ação no texto, ligado ao registro (FR-010).
 - **Registro**: id da ação, empresa, alvo, chave de idempotência, erro sanitizado e também tentativas recusadas.
-- **Limites**: por usuário e por agente; texto até 4.000 caracteres.
+- **Limites**: por usuário e por agente; texto até 20.000 caracteres na mensagem (4.000 nos demais textos).
 
 Não adotado:
 - **Token CSRF por sessão**: JSON obrigatório + `Origin` exato já cobre o navegador; token exige mudar o cliente.
