@@ -59,7 +59,7 @@ server/team/
 ├── access-jwt.ts       # validação do Cf-Access-Jwt-Assertion (chaves em cache, falha fecha)
 ├── acl.ts              # TeamAcl: leitura, validação, recarga por mtime
 ├── filter.ts           # filtra OfficeSnapshot, FeedItem[] e Notice por conjunto de contas
-├── gate.ts             # gate da porta central: JWT -> email -> contas; allowlist; só GET
+├── http.ts             # listener próprio: origem, só GET, JWT, ACL, allowlist, SSE por usuário
 ├── identity.ts         # resolvedor de identidade (OpenBot: AGENTS.md; Paperclip: fornecido pela fonte)
 └── *.test.ts
 
@@ -70,9 +70,7 @@ server/sources/paperclip/
 
 # Toques no upstream (mínimos)
 server/model/office.ts  # MainInput.name opcional; deps.identity?(cwd) em addMain; nome de sala do resolvedor
-server/http/remote.ts   # aceita um gate injetado no lugar do login por senha
-server/http/sse.ts      # Hub: filtro por cliente (função opcional por requisição)
-server/http/app.ts      # snapshot e agents/:id passam pelo filtro quando a requisição é central
+server/http/sse.ts      # Hub.onFeed (o modo equipe repassa o feed a cada usuário)
 server/index.ts         # liga config, gate, fonte do Paperclip e resolvedor quando HABBLAUD_TEAM=1
 shared/locales/*.ts     # chaves novas
 ```

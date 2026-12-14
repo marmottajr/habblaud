@@ -2,7 +2,13 @@
 
 Fatos verificados em 2026-12-14 no código do upstream (v1.0.9, `c6b5362`) e nas VMs de destino.
 
-## R1. Porta de entrada: reaproveitar a porta remota
+## R1. Porta de entrada: listener próprio do modo equipe
+
+> **Revisto na implementação (2026-12-14):** em vez de trocar o login da porta remota, o modo equipe tem um listener
+> próprio (`server/team/http.ts`, `HABBLAUD_TEAM_PORT`, padrão 4749) que responde as rotas da allowlist por conta
+> própria. Assim `server/http/remote.ts` não é tocado, e o servidor recusa subir com a porta remota ligada. O texto
+> abaixo é a decisão original.
+
 
 - **Decision**: o modo central usa a porta remota que o upstream já tem (`server/http/remote.ts`), trocando o login
   por senha pela validação do JWT do Cloudflare Access, com `HABBLAUD_REMOTE_ALLOW=none`. A porta principal continua

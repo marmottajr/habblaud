@@ -25,7 +25,9 @@ Variáveis novas (todas fora do repo):
 
 | Variável | Uso |
 |----------|-----|
-| `HABBLAUD_TEAM` | `1` liga o modo central na porta remota |
+| `HABBLAUD_TEAM` | `1` liga o modo central (listener próprio) |
+| `HABBLAUD_TEAM_PORT` / `HABBLAUD_TEAM_HOST` | porta e endereço do listener (padrão `4749`, `0.0.0.0`) |
+| `HABBLAUD_TEAM_PEERS` | IPs de onde a conexão é aceita (o cloudflared), separados por vírgula |
 | `HABBLAUD_TEAM_ACCESS_TEAM` | domínio do time do Cloudflare Access (`<time>.cloudflareaccess.com`) |
 | `HABBLAUD_TEAM_ACCESS_AUD` | AUD tag da aplicação |
 | `HABBLAUD_TEAM_ACL` | caminho do JSON de permissões |
@@ -33,5 +35,6 @@ Variáveis novas (todas fora do repo):
 | `HABBLAUD_PAPERCLIP_TOKEN_FILE` | arquivo com a chave de board (modo 600) |
 | `HABBLAUD_TEAM_OPENBOT_AGENTS` | pasta com as cópias de `Agents/*/AGENTS.md` |
 
-Com `HABBLAUD_TEAM` ligado, o servidor recusa subir sem `ACCESS_TEAM`, `ACCESS_AUD` e `ACL`, e força
-`HABBLAUD_REMOTE_ALLOW=none` e `HABBLAUD_WORLD=0`.
+Com `HABBLAUD_TEAM` ligado, o servidor recusa subir sem `ACCESS_TEAM`, `ACCESS_AUD`, `ACL` e `PEERS`, com a porta
+principal fora do loopback, com a porta remota, o World ou os agentes externos ligados.
+Origem fora de `PEERS`: 403.
