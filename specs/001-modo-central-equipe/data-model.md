@@ -6,7 +6,7 @@
 {
   "users": {
     "admin@example.com": { "accounts": "*" },
-    "vendas@example.com": { "accounts": ["paperclip"] }
+    "vendas@example.com": { "accounts": ["paperclip-exp"] }
   }
 }
 ```
@@ -29,7 +29,7 @@ Sem identidade: comportamento do upstream (nome sorteado, cargo "Agente principa
 
 | id | Origem |
 |----|--------|
-| `paperclip` | fonte do Paperclip (todas as empresas que a chave enxerga) |
+| `paperclip-<prefixo>` | uma por empresa do Paperclip: prefixo das issues em minúsculas (ex.: `paperclip-exp`); sem prefixo, `paperclip-<companyId>` |
 | basename da pasta do Claude Code | cópia do `~/.claude` do OpenBot (ex.: `.claude-openbot`) |
 | basename da pasta do Codex | cópia do `~/.codex` do OpenBot |
 
@@ -39,7 +39,7 @@ Sem identidade: comportamento do upstream (nome sorteado, cargo "Agente principa
 |-----------|-----------|
 | `id` | `paperclip:<agentId>` |
 | `sessionId` | `paperclip:<agentId>` |
-| `account` | `paperclip` |
+| `account` | `paperclip-<prefixo>` da empresa do agente |
 | `cwd` (sala) | `/paperclip/<companyId>` (caminho virtual, só chave de sala) |
 | `name`, `role` | Identity acima |
 | `status` | `working` com execução em `live-runs`; `idle` sem; agente com `status` pausado/terminado não aparece |

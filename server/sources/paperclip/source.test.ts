@@ -48,7 +48,7 @@ function setup(api: Record<string, unknown>, identity?: (cwd: string) => AgentId
 }
 
 const BASE = {
-  '/companies': [{ id: 'c1', name: 'Expansão' }],
+  '/companies': [{ id: 'c1', name: 'Expansão', issuePrefix: 'EXP' }],
   '/companies/c1/agents': [
     { id: 'a1', name: 'CEO', role: 'ceo', title: 'Diretor executivo', status: 'idle' },
     { id: 'a2', name: 'CMO', role: 'cmo', status: 'active' },
@@ -67,7 +67,7 @@ describe('PaperclipSource', () => {
     const snap = office.commit().snapshot;
     const ceo = snap.agents.find((a) => a.id === 'paperclip:a1')!;
     const cmo = snap.agents.find((a) => a.id === 'paperclip:a2')!;
-    expect(ceo).toMatchObject({ name: 'CEO', role: 'Diretor executivo', status: 'idle', account: 'paperclip' });
+    expect(ceo).toMatchObject({ name: 'CEO', role: 'Diretor executivo', status: 'idle', account: 'paperclip-exp' });
     expect(cmo).toMatchObject({ name: 'CMO', role: 'cmo', status: 'working' });
     expect(cmo.activity?.text).toContain('Planejar campanha');
     expect(snap.agents.some((a) => a.id === 'paperclip:a3')).toBe(false);
@@ -93,6 +93,19 @@ describe('PaperclipSource', () => {
     await tick();
     expect(t.calls.filter((c) => c === '/issues/i9')).toHaveLength(1);
     expect(new Set(t.calls)).toEqual(new Set(Object.keys(BASE)));
+  });
+
+  it('uma conta por empresa, com o nome dela', async () => {
+    const t = setup({
+      ...BASE,
+      '/companies': [...BASE['/companies'], { id: 'c2', name: 'Vendas' }],
+      '/companies/c2/agents': [{ id: 'b1', name: 'SDR', role: 'sdr', status: 'idle' }],
+      '/companies/c2/live-runs': [],
+    });
+    await t.source.start();
+    t.source.stop();
+    expect(t.office.get('paperclip:b1')?.account).toBe('paperclip-c2');
+    expect(t.office.get('paperclip:a1')?.account).toBe('paperclip-exp');
   });
 
   it('pausado sai; resposta que não é lista não esvazia o escritório', async () => {

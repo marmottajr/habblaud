@@ -1,5 +1,5 @@
 // Permissões do modo equipe: um JSON fora do repositório (HABBLAUD_TEAM_ACL) que liga cada email às contas que ele
-// vê. Formato: {"users": {"pessoa@example.com": {"accounts": "*" | ["paperclip", ".claude-openbot"]}}}.
+// vê. Formato: {"users": {"pessoa@example.com": {"accounts": "*" | ["paperclip-exp", ".claude-openbot"]}}}.
 //
 // Falha fecha: arquivo ausente, ilegível ou fora do formato = ninguém vê nada (e um aviso no log). O arquivo é relido
 // quando muda (mtime, tamanho ou inode), no máximo uma conferência por segundo.

@@ -15,7 +15,14 @@ import type { AccountsService } from '../../accounts/service';
 import type { Office } from '../../model/office';
 import type { AgentSource } from '../source';
 
-export const PAPERCLIP_ACCOUNT = 'paperclip';
+/**
+ * Cada empresa do Paperclip é uma conta do escritório (a ACL do modo equipe libera por conta): id
+ * `paperclip-<prefixo das issues>` em minúsculas (ex.: `paperclip-exp`), ou `paperclip-<id>` sem prefixo.
+ */
+export function companyAccountId(company: { id: string; issuePrefix?: string }): string {
+  const prefix = company.issuePrefix?.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return `paperclip-${prefix || company.id}`;
+}
 const POLL_MS = 10_000;
 const TIMEOUT_MS = 5_000;
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -85,7 +92,9 @@ export class PaperclipSource implements AgentSource {
   private readonly inflight = new Set<string>();
   private readonly retryAt = new Map<string, number>();
   private readonly warned = new Set<string>();
-  private account = PAPERCLIP_ACCOUNT;
+  /** companyId -> id da conta (o que o AccountsService devolveu). */
+  private accountOf = new Map<string, string>();
+  private accountsKey = '';
   private timer: ReturnType<typeof setInterval> | null = null;
   private running = false;
   private ok = false;
@@ -96,10 +105,6 @@ export class PaperclipSource implements AgentSource {
   }
 
   start(): Promise<void> {
-    const entries = this.opts.accounts.setProviderAccounts('external', [
-      { dir: 'external:paperclip', detected: { id: PAPERCLIP_ACCOUNT, configDir: 'external:paperclip', short: 'P', name: 'Paperclip', color: '#e8c547' } },
-    ]);
-    if (entries[0]) this.account = entries[0].id;
     if (this.opts.poll !== false) {
       this.timer = setInterval(() => void this.poll(), POLL_MS);
       this.timer.unref?.();
@@ -113,7 +118,7 @@ export class PaperclipSource implements AgentSource {
   }
 
   sources(): SourceInfo[] {
-    return [{ label: this.account, provider: 'external', path: 'paperclip', sessions: this.agents.size, ok: this.ok }];
+    return [{ label: 'paperclip', provider: 'external', path: 'paperclip', sessions: this.agents.size, ok: this.ok }];
   }
 
   transcriptPathOf(): string | undefined {
@@ -132,9 +137,10 @@ export class PaperclipSource implements AgentSource {
     this.running = true;
     try {
       const seen = new Set<string>();
-      for (const company of list(await this.opts.get('/companies'), '/companies')) {
-        const companyId = str(company.id);
-        if (!companyId) continue;
+      const companies = list(await this.opts.get('/companies'), '/companies').filter((c) => str(c.id));
+      this.syncAccounts(companies);
+      for (const company of companies) {
+        const companyId = str(company.id) as string;
         const roomPath = `/paperclip/${companyId}`;
         this.opts.nameRoom(roomPath, truncate(str(company.name) ?? 'Paperclip', 40));
         const [agents, runs] = await Promise.all([
@@ -171,6 +177,26 @@ export class PaperclipSource implements AgentSource {
     }
   }
 
+  /** Uma conta por empresa; só regrava no AccountsService quando a lista muda. */
+  private syncAccounts(companies: Rec[]): void {
+    const wanted = companies.map((c) => {
+      const id = str(c.id) as string;
+      const name = truncate(str(c.name) ?? 'Paperclip', 40);
+      return { companyId: id, accountId: companyAccountId({ id, issuePrefix: str(c.issuePrefix) }), name };
+    });
+    const key = JSON.stringify(wanted);
+    if (key === this.accountsKey) return;
+    this.accountsKey = key;
+    const entries = this.opts.accounts.setProviderAccounts(
+      'external',
+      wanted.map((w) => ({
+        dir: `external:paperclip:${w.companyId}`,
+        detected: { id: w.accountId, configDir: `external:paperclip:${w.companyId}`, short: w.name.slice(0, 1).toUpperCase(), name: w.name, color: '#e8c547' },
+      })),
+    );
+    this.accountOf = new Map(wanted.map((w, i) => [w.companyId, entries[i]?.id ?? w.accountId]));
+  }
+
   private sync(key: string, companyId: string, roomPath: string, name: string, role: string | undefined, run: Rec | undefined): void {
     const office = this.opts.office;
     let s = this.agents.get(key);
@@ -180,7 +206,7 @@ export class PaperclipSource implements AgentSource {
     if (!s || !office.has(key)) {
       s = { key, companyId, status, name, role };
       this.agents.set(key, s);
-      office.addMain({ id: key, provider: 'external', account: this.account, sessionId: key, cwd: roomPath, role, name, startedAt: this.now(), status });
+      office.addMain({ id: key, provider: 'external', account: this.accountOf.get(companyId) ?? companyAccountId({ id: companyId }), sessionId: key, cwd: roomPath, role, name, startedAt: this.now(), status });
       // Personagem ainda saindo é reaproveitado pelo addMain só com o status novo: o nome e o cargo vão à parte.
       office.setIdentity(key, { name, role });
     } else if (s.name !== name || s.role !== role) {
