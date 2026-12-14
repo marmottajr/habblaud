@@ -335,6 +335,7 @@ export function matchesQuery(agent: AgentInfo, room: RoomInfo | undefined, accou
   const hay = normalizeSearch(
     [
       agent.name,
+      agent.codexProfileName ?? '',
       roleLabel(agent),
       agent.title ?? '',
       room?.name ?? '',

@@ -554,9 +554,9 @@ class AgentView {
 
     updateAvatar(this.avatar, a, 'lg');
     setStyleVar(this.avatar, '--acc', account?.color ?? '#8b98b3');
-    setText(this.name, a.name);
+    setText(this.name, a.codexProfileName ?? a.name);
     this.character.render(a, !!live);
-    setText(this.role, roleLabel(a));
+    setText(this.role, a.kind === 'sub' && a.codexProfileName ? tr('Subagente') : roleLabel(a));
     setVariant(this.role, 'ui-role--', a.kind);
     setText(this.title, a.title ?? '');
     setHidden(this.title, !a.title);

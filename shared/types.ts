@@ -183,6 +183,8 @@ export interface AgentInfo {
   roomId: string;
   /** Nome humano único no escritório. Ex.: "Marina". */
   name: string;
+  /** Nome do perfil informado pelo Codex para a sessão do agente. */
+  codexProfileName?: string;
   /** Dica de apresentação do nome (usada pela arte para variar o visual). */
   look: 'f' | 'm';
   /** Papel. Principal: "Agente principal". Sub: tipo do subagente ("Explore", "Plan", "fork"...). */

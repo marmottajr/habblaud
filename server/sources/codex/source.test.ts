@@ -656,6 +656,26 @@ describe('fonte do Codex: sondagem da trava, leitura até a fronteira e mtime fo
   });
 });
 
+describe('fonte do Codex: nome do perfil principal', () => {
+  it.each([undefined, 'Connect Monitor'])('publica o perfil da sessão quando o Codex informa %s', (agentRole) => {
+    const ctx = setup();
+    const at = ctx.now() - LOCK_SETTLE_MS - 1_000;
+    ctx.home.rollout(T, [
+      R.meta(T, { at, agentRole }),
+      R.taskStarted('t1', at),
+      R.user(T, 't1', 'u1', 'Validar agentes', at),
+    ]);
+    ctx.home.lock(T, at);
+    ctx.source.boot();
+
+    const main = ctx.agent();
+    expect(main).toMatchObject({ kind: 'main', provider: 'codex', role: 'Agente principal (Codex)' });
+    expect(main?.codexProfileName).toBe(agentRole);
+    expect(main?.name).toBeTruthy();
+    expect(main?.name).not.toBe(agentRole);
+  });
+});
+
 describe('fonte do Codex: subagentes', () => {
   it('subagente entra como sub do pai enquanto trabalha e entrega ao concluir o turno', () => {
     const ctx = setup();
@@ -901,7 +921,7 @@ describe('fonte do Codex: eventos de hook', () => {
     expect(ctx.agent(`.codex:${C}`)?.status).toBe('done');
   });
 
-  it('atualiza o papel do subagente quando o rollout chega depois do hook', () => {
+  it('atualiza o papel e o nome do perfil do subagente quando o rollout chega depois do hook', () => {
     const ctx = setup();
     ctx.source.boot();
     ctx.hook(ev('SessionStart'));
@@ -910,16 +930,22 @@ describe('fonte do Codex: eventos de hook', () => {
     const id = `.codex:${C}`;
     const initial = ctx.agent(id);
     expect(initial).toMatchObject({ parentId: KEY, role: 'Subagente (Codex)' });
+    expect(initial?.codexProfileName).toBeUndefined();
 
     const now = ctx.now();
     ctx.home.rollout(C, [
-      R.meta(C, { at: now, sessionId: T, source: SOURCES.sub(T, 'revisor') }),
+      R.meta(C, { at: now, sessionId: T, source: SOURCES.sub(T, 'connect-grafana') }),
       R.taskStarted('child-turn', now),
     ]);
     ctx.advance(3_100);
     ctx.poll();
 
-    expect(ctx.agent(id)).toMatchObject({ parentId: KEY, name: initial?.name, role: 'Revisor' });
+    expect(ctx.agent(id)).toMatchObject({
+      parentId: KEY,
+      name: initial?.name,
+      role: 'Connect-grafana',
+      codexProfileName: 'connect-grafana',
+    });
     expect(ctx.agent()?.role).toBe('Agente principal (Codex)');
   });
 
