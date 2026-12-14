@@ -256,7 +256,8 @@ export class TeamInbox {
     const comments = recs(await this.get(mine.call, `${path}/comments`))
       .filter((c) => !c.deletedAt)
       .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-    const interaction = entry.interactionId ? recs(await this.get(mine.call, `${path}/interactions`)).find((i) => i.id === entry.interactionId) : undefined;
+    const interactions = recs(await this.get(mine.call, `${path}/interactions`));
+    const interaction = entry.interactionId ? interactions.find((i) => i.id === entry.interactionId) : undefined;
     const status = str(issue.status) ?? '';
     const last = [...comments].reverse().find((c) => str(c.authorAgentId));
     const returnTo = str(rec(issue.executionState).returnAssignee ? rec(rec(issue.executionState).returnAssignee).agentId : undefined) ?? str(last?.authorAgentId) ?? str(issue.createdByAgentId);
@@ -287,7 +288,9 @@ export class TeamInbox {
         const name = returnTo ? this.deps.source.agentName(returnTo) : undefined;
         if (name) detail.changes = name;
       }
-      if (!policy) {
+      // Há pergunta que um comentário cancela (supersedeOnUserComment): então também não há caixa de comentário.
+      const cancels = interactions.some((i) => i.status === 'pending' && rec(i.payload).supersedeOnUserComment === true);
+      if (!policy && !cancels) {
         const agent = str(issue.assigneeAgentId);
         detail.comment = !agent ? 'silent' : ['done', 'cancelled', 'blocked'].includes(status) ? 'reopens' : 'wakes';
       }

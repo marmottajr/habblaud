@@ -29,7 +29,7 @@ const item = (sourceKind: string, id: string, userId: string, subjectKind = 'iss
 function setup() {
   const writes: Array<{ key: string; method: string; path: string; body: unknown }> = [];
   const audit: AuditEntry[] = [];
-  const state = { issue: { status: 'in_review', assigneeUserId: 'u-ana', assigneeAgentId: null, updatedAt: 't1', description: 'Bearer abcdef123456' } as Record<string, unknown>, reply: 200 };
+  const state = { supersede: false, issue: { status: 'in_review', assigneeUserId: 'u-ana', assigneeAgentId: null, updatedAt: 't1', description: 'Bearer abcdef123456' } as Record<string, unknown>, reply: 200 };
   const inbox = new TeamInbox({
     source: { companies: () => [{ companyId: 'co', account: 'c1' }, { companyId: 'outra', account: 'c1' }], agentName: (id) => (id === 'a1' ? 'Ada' : undefined) },
     paperclip: (file) => async (method, path, body) => {
@@ -42,7 +42,7 @@ function setup() {
       if (path === '/cli-auth/me') return ok({ user: { id: `u-${key}` }, companyIds: ['co'] });
       if (path.includes('/attention')) return ok({ items: [item('review', 'i1', `u-${key}`), item('review', 'i9', 'u-outro'), item('approval', 'p1', `u-${key}`), item('issue_thread_interaction', 'q1', `u-${key}`, 'interaction')] });
       if (path.endsWith('/comments')) return ok([{ id: 'm1', authorAgentId: 'a1', body: 'pronto', createdAt: '2026-01-02T03:00:00.000Z' }]);
-      if (path.endsWith('/interactions')) return ok([{ id: 'q1', kind: 'ask_user_questions', status: 'pending', payload: { questions: [{ id: 'q', prompt: 'Qual?', selectionMode: 'single', required: true, options: [{ id: 'o1', label: 'um' }] }] } }]);
+      if (path.endsWith('/interactions')) return ok([{ id: 'q1', kind: 'ask_user_questions', status: 'pending', payload: { supersedeOnUserComment: state.supersede, questions: [{ id: 'q', prompt: 'Qual?', selectionMode: 'single', required: true, options: [{ id: 'o1', label: 'um' }] }] } }]);
       return ok(path.endsWith('/i2') ? { status: 'blocked', assigneeAgentId: 'a1', updatedAt: 't1' } : state.issue);
     },
     acl: {
@@ -126,6 +126,16 @@ describe('pendências de cada pessoa', () => {
     expect(t.writes).toEqual([{ key: 'ana', method: 'PATCH', path: '/issues/i1', body: expect.objectContaining({ status: 'in_progress' }) }]);
     t.state.reply = 403;
     expect((await t.act('ana@example.com', p.ref, 'approve', { rev: p.rev })).status).toBe(403);
+  });
+
+  it('não oferece comentário quando ele cancelaria uma pergunta pendente', async () => {
+    const t = setup();
+    t.state.supersede = true;
+    const q = await t.open('ana@example.com', 1);
+    expect(q.comment).toBeUndefined();
+    expect(q.questions).toHaveLength(1);
+    expect((await t.act('ana@example.com', q.ref, 'comment', { rev: q.rev, text: 'oi', draft: 'r' })).status).toBe(409);
+    expect(t.writes).toEqual([]);
   });
 
   it('rotas, link e respostas', () => {

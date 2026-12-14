@@ -13,8 +13,9 @@
   (`isApprovalReviewComment`).
 - Perguntas: `POST /api/issues/:id/interactions/:interactionId/respond`.
 
-## A verificar no plano
+## Verificado no plano
 
-- A chamada exata de "aprovar" e "pedir mudanças" em revisão, inclusive quando o responsável é a própria pessoa
-  (para quem a tarefa volta).
-- Quais comentários contam como aprovação.
+- Pergunta com `payload.supersedeOnUserComment` é cancelada por um comentário: nesses itens não há caixa de comentário.
+- O update da tarefa aceita `status`, `assigneeAgentId`, `assigneeUserId` e `comment` juntos.
+- Aprovar e pedir mudanças em revisão seguem a tabela do plan.md. Nenhuma escrita foi testada contra um Paperclip real:
+  a primeira de cada ação deve ser conferida depois, só por leitura.
