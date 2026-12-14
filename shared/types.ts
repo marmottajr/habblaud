@@ -884,6 +884,8 @@ export interface InboxDetail extends InboxItem {
   href?: string;
   /** Arquivos da tarefa e os citados na conversa. `open`: o navegador mostra; os outros só baixam. */
   files?: { id: string; name: string; size?: number; open: boolean }[];
+  /** A lista de anexos da tarefa não pôde ser lida. */
+  filesError?: boolean;
   /** Estado em que a pessoa leu: a ação leva de volta, e o que mudou é recusado. */
   rev: string;
   approve?: boolean;

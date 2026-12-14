@@ -241,6 +241,7 @@ export class Inbox implements UiComponent {
     }
 
     if (files) children.push(files);
+    if (d.filesError) children.push(h('p', { class: 'ui-inbox__note', text: tr('Não deu para carregar os anexos; volte e abra de novo.') }));
 
     const send = async (verb: string, extra: Record<string, unknown>) => {
       if (this.busy) return;

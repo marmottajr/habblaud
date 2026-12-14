@@ -23,6 +23,8 @@ const READS_PER_MIN = 120;
 const UPLOAD_BODY_MAX = 28 * 1024 * 1024;
 const TRANSFERS_MAX = 3;
 const UPLOADED_MS = 10 * 60_000;
+/** Acima disto o pedido conta como transferência. */
+const LIGHT_BODY = 128 * 1024;
 
 export interface InboxSource {
   companies(): { companyId: string; account: string }[];
@@ -31,10 +33,8 @@ export interface InboxSource {
 
 export interface InboxDeps {
   source: InboxSource;
-  /** Chamadas com a chave que está no arquivo; undefined = arquivo ilegível ou vazio. */
-  paperclip(keyFile: string): PaperclipCall | undefined;
-  /** Baixar e enviar anexos com a mesma chave. */
-  files(keyFile: string): PaperclipFiles | undefined;
+  /** Chamadas e anexos com a chave do arquivo, lida uma vez; undefined = arquivo ilegível ou vazio. */
+  paperclip(keyFile: string): { call: PaperclipCall; files: PaperclipFiles } | undefined;
   acl: {
     accountsOf(email: string): AccountSet | undefined;
     roleOf(email: string, account: string | undefined): Role;
@@ -93,6 +93,7 @@ interface Entry {
 
 interface Mine {
   call: PaperclipCall;
+  files: PaperclipFiles;
   me: string;
   /** Empresas que a chave alcança. */
   companies: Set<string>;
@@ -106,6 +107,9 @@ interface Loaded {
   /** Agente para quem "pedir mudanças" devolve a tarefa. */
   returnTo?: string;
 }
+
+/** O que decide se a ação planejada ainda vale (o `updatedAt` muda com o próprio envio). */
+const stateOf = (issue: Rec) => JSON.stringify([issue.status, issue.assigneeAgentId, issue.assigneeUserId, rec(issue.executionState).status]);
 
 class Upstream extends Error {
   constructor(readonly status: number) {
@@ -152,13 +156,14 @@ export class TeamInbox {
   /** A chave da pessoa e quem ela é no Paperclip; undefined = não ligou a conta. */
   private async mine(email: string): Promise<Mine | undefined> {
     const file = this.deps.acl.keyFile(email);
-    const call = file ? this.deps.paperclip(file) : undefined;
-    if (!call) return undefined;
+    const client = file ? this.deps.paperclip(file) : undefined;
+    if (!client) return undefined;
+    const { call, files } = client;
     // Perguntado a cada vez: a chave do arquivo pode ter sido trocada (outra conta).
     const who = rec(await this.get(call, '/cli-auth/me'));
     const me = str(rec(who.user).id);
     if (!me) throw new Upstream(502);
-    return { call, me, companies: new Set(Array.isArray(who.companyIds) ? who.companyIds.filter((x): x is string => typeof x === 'string') : []) };
+    return { call, files, me, companies: new Set(Array.isArray(who.companyIds) ? who.companyIds.filter((x): x is string => typeof x === 'string') : []) };
   }
 
   private async entries(email: string, mine: Mine, fresh: boolean): Promise<Entry[]> {
@@ -276,7 +281,8 @@ export class TeamInbox {
     const interactions = actionable ? recs(await this.get(mine.call, `${path}/interactions`)) : [];
     const interaction = entry.interactionId ? interactions.find((i) => i.id === entry.interactionId) : undefined;
     const status = str(issue.status) ?? '';
-    const attached = await this.get(mine.call, `${path}/attachments`).then(recs, () => []);
+    let filesError = false;
+    const attached = await this.get(mine.call, `${path}/attachments`).then(recs, () => ((filesError = true), []));
     const linked = new Map<string, string>();
     const description = linkedFiles(typeof issue.description === 'string' ? issue.description : '', linked);
     const bodies = comments.map((c) => linkedFiles(typeof c.body === 'string' ? c.body : '', linked));
@@ -288,7 +294,11 @@ export class TeamInbox {
       files.set(id, { id, name: shown(cleanName(a.originalFilename), 200), ...(size ? { size } : {}), open: opensInBrowser(str(a.contentType)) });
     }
     // Citado de outra tarefa: o nome é o do link e o tipo só se sabe ao baixar.
-    for (const [id, label] of linked) if (!files.has(id)) files.set(id, { id, name: shown(cleanName(label), 200), open: /\.(png|jpe?g|gif|webp|pdf|mp4|webm|mp3|wav|ogg)$/i.test(label) });
+    // O link não diz de que empresa é: só vale quando tudo o que a chave alcança está liberado para a pessoa.
+    const set = this.deps.acl.accountsOf(email);
+    const reach = this.deps.source.companies();
+    const trusted = !!set && [...mine.companies].every((id) => reach.some((c) => c.companyId === id && allows(set, c.account)));
+    for (const [id, label] of trusted ? linked : []) if (!files.has(id)) files.set(id, { id, name: shown(cleanName(label), 200), open: /\.(png|jpe?g|gif|webp|pdf|mp4|webm|mp3|wav|ogg)$/i.test(label) });
     const last = [...comments].reverse().find((c) => str(c.authorAgentId));
     const returnTo = str(rec(issue.executionState).returnAssignee ? rec(rec(issue.executionState).returnAssignee).agentId : undefined) ?? str(last?.authorAgentId) ?? str(issue.createdByAgentId);
     const rev = hash(status, String(issue.assigneeAgentId), String(issue.assigneeUserId), String(issue.updatedAt), String(comments.at(-1)?.id), String(interaction?.status)).slice(0, 16);
@@ -298,6 +308,7 @@ export class TeamInbox {
       rev,
       description: shown(description, BODY_SHOWN),
       ...(files.size ? { files: [...files.values()] } : {}),
+      ...(filesError ? { filesError: true } : {}),
       comments: comments.slice(-COMMENTS_SHOWN).map((c, i) => {
         const agentId = str(c.authorAgentId);
         const own = str(c.authorUserId) === mine.me;
@@ -349,10 +360,8 @@ export class TeamInbox {
       const mine = await this.mine(email);
       const entry = mine && (await this.entries(email, mine, false)).find((e) => e.ref === ref);
       const known = mine && entry && (await this.load(email, mine, entry)).detail.files?.find((f) => f.id === fileId);
-      const key = this.deps.acl.keyFile(email);
-      const files = known && key ? this.deps.files(key) : undefined;
-      if (!known || !files) return fail(404, tr('este arquivo não está mais disponível'));
-      const r = await files.download(fileId);
+      if (!mine || !known) return fail(404, tr('este arquivo não está mais disponível'));
+      const r = await mine.files.download(fileId);
       if (r.status === 413) return fail(413, tr('o arquivo é grande demais para baixar por aqui; abra no Paperclip'));
       if (!r.bytes) return refused(r.status);
       return { status: 200, body: {}, file: { name: known.name, type: r.type, bytes: r.bytes } };
@@ -380,14 +389,14 @@ export class TeamInbox {
       return done(fail(403, tr('origem recusada')));
     }
     // Só comentário e pedido de mudanças levam arquivos (corpo grande).
-    const heavy = verb === 'comment' || verb === 'changes';
+    const heavy = (verb === 'comment' || verb === 'changes') && Number(req.headers['content-length'] ?? 0) > LIGHT_BODY;
     if (heavy && this.transfers >= TRANSFERS_MAX) {
       req.resume();
       return done(fail(429, tr('muitas ações em pouco tempo; espere um minuto')));
     }
     if (heavy) this.transfers++;
     try {
-      const body = await readJson(req, heavy ? UPLOAD_BODY_MAX : undefined);
+      const body = await readJson(req, verb === 'comment' || verb === 'changes' ? UPLOAD_BODY_MAX : undefined);
       if (!body) return done(fail(400, tr('pedido inválido')));
       return done(await this.run(body, ref, verb, email, log, () => entry('attempt', 0)));
     } finally {
@@ -426,14 +435,25 @@ export class TeamInbox {
       log.code = planned.code;
       // Sem registro não há ação: grava a tentativa antes de tocar no Paperclip.
       if (!attempt()) return fail(503, tr('o registro de ações está indisponível; nada foi feito'));
-      if (uploads.length) {
-        const sent = await this.upload(email, found, draft!, uploads);
-        if (!Array.isArray(sent)) return sent;
-        planned.body.attachmentIds = sent;
+      // Arquivo que subiu e não entrou no comentário fica na tarefa: a pessoa precisa saber.
+      const sent: string[] = [];
+      const partial = (r: ActionReply): ActionReply =>
+        sent.length ? { status: r.status, body: { error: `${(r.body as { error: string }).error}. ${tr('o que já subiu ficou anexado à tarefa; reenviar não duplica')}` } } : r;
+      try {
+        if (uploads.length) {
+          const refusal = await this.upload(email, mine, found, draft!, uploads, sent);
+          if (refusal) return partial(refusal);
+          planned.body.attachmentIds = sent;
+          // Os envios demoram: a tarefa pode ter mudado de mãos enquanto isso.
+          const now = rec(await this.get(mine.call, `/issues/${enc(found.issueId!)}`));
+          if (stateOf(now) !== stateOf(loaded.issue)) return partial(fail(409, tr('o item mudou; confira antes de agir')));
+        }
+        const r = await mine.call(planned.method, planned.path, planned.body);
+        this.cache.delete(email);
+        return r.status >= 200 && r.status < 300 ? { status: 200, body: { ok: true } } : partial(refused(r.status));
+      } catch (e) {
+        return partial(e instanceof Upstream ? refused(e.status) : unreachable());
       }
-      const r = await mine.call(planned.method, planned.path, planned.body);
-      this.cache.delete(email);
-      return r.status >= 200 && r.status < 300 ? { status: 200, body: { ok: true } } : refused(r.status);
     } catch (e) {
       return e instanceof Upstream ? refused(e.status) : unreachable();
     } finally {
@@ -441,25 +461,26 @@ export class TeamInbox {
     }
   }
 
-  private async upload(email: string, entry: Entry, draft: string, uploads: Upload[]): Promise<string[] | ActionReply> {
-    const key = this.deps.acl.keyFile(email);
-    const files = key ? this.deps.files(key) : undefined;
-    if (!files) return fail(403, tr('sua conta do Paperclip ainda não está ligada ao escritório'));
+  /** Sobe os arquivos e junta os ids em `sent`; devolve a recusa, se houver. */
+  private async upload(email: string, mine: Mine, entry: Entry, draft: string, uploads: Upload[], sent: string[]): Promise<ActionReply | undefined> {
     for (const [k, v] of this.uploaded) if (this.now() - v.at > UPLOADED_MS) this.uploaded.delete(k);
-    const ids: string[] = [];
+    // O que subiu e a resposta se perdeu (ou antes de um reinício): aparece na tarefa, sem comentário.
+    const there = recs(await this.get(mine.call, `/issues/${enc(entry.issueId!)}/attachments`));
     for (const file of uploads) {
-      const memo = `${email}|${entry.ref}|${draft}|${file.sha}`;
-      let id = this.uploaded.get(memo)?.id;
+      const memo = `${email}|${entry.ref}|${draft}|${file.sha}|${file.name}`;
+      let id =
+        this.uploaded.get(memo)?.id ??
+        str(there.find((a) => a.sha256 === file.sha && a.originalFilename === file.name && a.createdByUserId === mine.me && !a.issueCommentId && !sent.includes(String(a.id)))?.id);
       if (!id) {
-        const r = await files.upload(entry.companyId, entry.issueId!, file);
+        const r = await mine.files.upload(entry.companyId, entry.issueId!, file);
         if (r.status === 415 || r.status === 422) return fail(400, tr('o Paperclip não aceitou o arquivo {0} (tipo ou tamanho)', [file.name]));
         if (r.status < 200 || r.status >= 300 || !r.id) return refused(r.status);
         id = r.id;
-        this.uploaded.set(memo, { id, at: this.now() });
       }
-      if (!ids.includes(id)) ids.push(id);
+      this.uploaded.set(memo, { id, at: this.now() });
+      if (!sent.includes(id)) sent.push(id);
     }
-    return ids;
+    return undefined;
   }
 
   /** A chamada que a ação faz no Paperclip, ou a recusa. */
@@ -502,7 +523,7 @@ export class TeamInbox {
     // A chave vem do rascunho (`draft`), não do estado: se a resposta se perder, o reenvio é o mesmo comentário.
     const draft = text(body.draft, 100);
     if (!draft) return fail(400, tr('pedido inválido'));
-    const key = stableUuid(email, entry.ref, draft, message, ...uploads.map((f) => f.sha));
+    const key = stableUuid(email, entry.ref, draft, message, ...uploads.map((f) => `${f.sha}|${f.name}`));
     return { method: 'POST', path: `${path}/comments`, body: { body: `${message}${mark(key)}`, clientRequestId: key }, code: key.slice(0, 8) };
   }
 }

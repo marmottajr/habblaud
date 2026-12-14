@@ -489,11 +489,7 @@ if (team) {
           source: paperclip,
           paperclip: (keyFile) => {
             const token = keyOf(keyFile);
-            return token ? createPaperclipCall(paperclipUrl, token) : undefined;
-          },
-          files: (keyFile) => {
-            const token = keyOf(keyFile);
-            return token ? createPaperclipFiles(paperclipUrl, token) : undefined;
+            return token ? { call: createPaperclipCall(paperclipUrl, token), files: createPaperclipFiles(paperclipUrl, token) } : undefined;
           },
           acl,
           audit,

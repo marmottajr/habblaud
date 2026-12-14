@@ -33,11 +33,12 @@ const item = (sourceKind: string, id: string, userId: string, subjectKind = 'iss
 function setup() {
   const writes: Array<{ key: string; method: string; path: string; body: unknown }> = [];
   const audit: AuditEntry[] = [];
-  const state = { supersede: false, issue: { status: 'in_review', assigneeUserId: 'u-ana', assigneeAgentId: null, updatedAt: 't1', description: 'Bearer abcdef123456' } as Record<string, unknown>, reply: 200 };
+  const state = { supersede: false, issue: { status: 'in_review', assigneeUserId: 'u-ana', assigneeAgentId: null, updatedAt: 't1', description: 'Bearer abcdef123456' } as Record<string, unknown>, reply: 200, during: undefined as undefined | (() => void) };
   const inbox = new TeamInbox({
     source: { companies: () => [{ companyId: 'co', account: 'c1' }, { companyId: 'outra', account: 'c1' }], agentName: (id) => (id === 'a1' ? 'Ada' : undefined) },
-    paperclip: (file) => async (method, path, body) => {
+    paperclip: (file) => {
       const key = file.split('/').pop()!;
+      const call = async (method: string, path: string, body?: unknown) => {
       const ok = (data: unknown) => ({ status: 200, data });
       if (method !== 'GET') {
         writes.push({ key, method, path, body });
@@ -49,16 +50,18 @@ function setup() {
       if (path.endsWith('/comments')) return ok([{ id: 'm1', authorAgentId: 'a1', body: `pronto [relatório](/api/attachments/${ID_HTML}/content)`, createdAt: '2026-01-02T03:00:00.000Z' }]);
       if (path.endsWith('/interactions')) return ok([{ id: 'q1', kind: 'ask_user_questions', status: 'pending', payload: { supersedeOnUserComment: state.supersede, questions: [{ id: 'q', prompt: 'Qual?', selectionMode: 'single', required: true, options: [{ id: 'o1', label: 'um' }] }] } }]);
       return ok(path.endsWith('/i2') ? { status: 'blocked', assigneeAgentId: 'a1', updatedAt: 't1' } : state.issue);
+    };
+      const files = {
+        download: async (id: string) => ({ status: 200, type: id === ID_HTML ? 'text/html' : 'image/png', bytes: PNG }),
+        upload: async (_company: string, issueId: string, f: { name: string }) => (writes.push({ key, method: 'UPLOAD', path: issueId, body: f.name }), state.during?.(), { status: 201, id: 'novo' }),
+      };
+      return { call, files };
     },
     acl: {
       accountsOf: (e) => ACL.users.get(e),
       roleOf: (e, a) => (a && ACL.roles.get(e)?.get(a)) || 'viewer',
       keyFile: (e) => ACL.keys.get(e),
     },
-    files: (file) => ({
-      download: async (id) => ({ status: 200, type: id === ID_HTML ? 'text/html' : 'image/png', bytes: PNG }),
-      upload: async (_company, issueId, f) => (writes.push({ key: file.split('/').pop()!, method: 'UPLOAD', path: issueId, body: f.name }), { status: 201, id: 'novo' }),
-    }),
     audit: (e) => audit.push(e) > 0,
     origin: ORIGIN,
     publicUrl: 'https://paperclip.example.com',
@@ -182,6 +185,15 @@ describe('pendências de cada pessoa', () => {
     const v = await t.open('vera@example.com');
     expect((await t.act('vera@example.com', v.ref, 'comment', { ...body, rev: v.rev })).status).toBe(403);
     expect(t.writes).toHaveLength(3);
+  });
+
+  it('não aplica a ação se a tarefa mudou durante o envio dos arquivos', async () => {
+    const t = setup();
+    const d = await t.open('ana@example.com');
+    t.state.during = () => (t.state.issue = { ...t.state.issue, status: 'done' });
+    const files = [{ name: 'a.txt', type: 'text/plain', data: 'b2k=' }];
+    expect((await t.act('ana@example.com', d.ref, 'changes', { rev: d.rev, draft: 'r', text: 'refaça', files })).status).toBe(409);
+    expect(t.writes.map((w) => w.method)).toEqual(['UPLOAD']);
   });
 
   it('rotas, link e respostas', () => {

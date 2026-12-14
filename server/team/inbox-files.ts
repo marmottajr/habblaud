@@ -1,6 +1,7 @@
 // Anexos das pendências: o que se pode mostrar no navegador e o que se aceita enviar (specs/003-pendencias/plan.md).
 // O arquivo vem do Paperclip (ou de um agente): nunca é executado como página do escritório.
 import { createHash } from 'node:crypto';
+import { tr } from '../../shared/i18n';
 import { FILE_BYTES_MAX, FILES_BYTES_MAX, FILES_MAX } from '../../shared/inbox-files';
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -45,7 +46,8 @@ export function fileHeaders(name: string, type: string | undefined, bytes: Buffe
 
 export function cleanName(name: unknown): string {
   const last = String(name ?? '').split(/[\\/]/).pop() ?? '';
-  return last.replace(/[\u0000-\u001f\u007f"]/g, '').trim().slice(-150) || 'arquivo';
+  // Corte por caracteres inteiros: meio par UTF-16 derruba o encodeURIComponent.
+  return Array.from(last.replace(/[\u0000-\u001f\u007f"]/g, '').replace(/\p{Surrogate}/gu, '').trim()).slice(-150).join('') || tr('arquivo');
 }
 
 export interface Upload {

@@ -4037,6 +4037,8 @@ export const ES: Readonly<Record<string, string>> = {
   "Sua conta do Paperclip ainda não está ligada ao escritório. Peça ao administrador.": "Tu cuenta de Paperclip aún no está vinculada a la oficina. Pídelo al administrador.",
   "Suas pendências": "Tus pendientes",
   "Suas pendências: {0}": "Tus pendientes: {0}",
+  "o que já subiu ficou anexado à tarefa; reenviar não duplica": "lo que ya se subió quedó adjunto a la tarea; reenviar no lo duplica",
+  "Não deu para carregar os anexos; volte e abra de novo.": "No se pudieron cargar los adjuntos; vuelve y ábrelo de nuevo.",
   "Tirar": "Quitar",
   "Anexar arquivos": "Adjuntar archivos",
   "arquivos demais ou grandes demais (até 5, 10 MB cada, 20 MB no total)": "demasiados archivos o demasiado grandes (hasta 5, 10 MB cada uno, 20 MB en total)",
