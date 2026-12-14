@@ -27,13 +27,13 @@ reaproveita o cartão "precisa de você" e a caixa de mensagem do upstream (R5).
 | III. Zero dependência | `fetch` e `node:crypto` |
 | IV. Seguro por padrão | ações só pela API do Paperclip, papel, Origin, limite e registro; terminal continua fora |
 | V. Cada um vê o seu | ações checam a conta do agente na ACL do usuário, além do papel |
-| VII. Simplicidade | um papel por usuário; rotas do upstream reaproveitadas |
+| VII. Simplicidade | papel por conta no mesmo arquivo da v1; rotas do upstream reaproveitadas |
 
 ## Project Structure
 
 ```text
 server/team/
-├── acl.ts            # + role por usuário (R3)
+├── acl.ts            # + papel por conta (R3)
 ├── actions.ts        # novo: rotas de ação (papel, Origin, limite, registro) -> PaperclipActions
 ├── audit.ts          # novo: registro JSONL (R6)
 ├── http.ts           # + POST das rotas de ação; GET /api/permissions/:id
@@ -91,8 +91,9 @@ Não adotado:
   `sources/paperclip/actions.ts`, testes de contrato com a resposta real gravada, versão anotada no research.
 - **CSRF**: R4. O Access também exige o cookie dele; sem ele nada chega ao escritório.
 - **Registro só na VM**: quem tomar a VM pode apagá-lo.
-- **ACL por conta, não por empresa**: quem tem a conta `paperclip` age em todas as empresas que a chave vê. Hoje há
-  uma empresa; com mais de uma, ACL por empresa vira requisito.
+- **Chave vê todas as empresas**: a separação entre empresas é do escritório (conta por empresa e papel por conta);
+  a chave de ações do Paperclip vale para todas. Se o Paperclip permitir chave por empresa (`requestedCompanyId`),
+  uma chave por empresa reduz o alcance [a validar].
 
 ## Complexity Tracking
 

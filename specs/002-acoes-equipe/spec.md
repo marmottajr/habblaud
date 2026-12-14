@@ -141,7 +141,8 @@ avisos de "precisa de você" desses agentes.
   o agente.
 - **FR-004**: Operadores MUST poder pedir trabalho novo a um agente: issue nova, atribuída a ele, e o agente acordado.
 - **FR-005**: Administradores MUST poder pausar, retomar e cancelar a execução de um agente.
-- **FR-006**: Cada usuário MUST ter um papel por conta: ver, operar ou administrar. Quem só vê MUST não conseguir
+- **FR-006**: Cada usuário MUST ter um papel por conta (cada empresa do Paperclip é uma conta): ver, operar ou
+  administrar. Quem só vê MUST não conseguir
   nenhuma ação, nem chamando o servidor direto.
 - **FR-007**: Toda ação MUST ficar registrada com quem fez, quando, em qual agente, o tipo de ação e o resultado.
   O texto de mensagens e comentários MUST não ir ao registro.
@@ -160,8 +161,8 @@ avisos de "precisa de você" desses agentes.
 
 ### Key Entities
 
-- **Papel**: o que um usuário pode fazer numa conta: ver, operar ou administrar. Fica no mesmo arquivo de
-  permissões da v1.
+- **Papel**: o que um usuário pode fazer numa conta (empresa do Paperclip): ver, operar ou administrar. Fica no
+  mesmo arquivo de permissões da v1; o mesmo usuário pode operar uma empresa e só ver outra.
 - **Aprovação pendente**: pedido de um agente do Paperclip ao conselho, com tipo, resumo, detalhe e agente.
 - **Ação**: o que um usuário mandou fazer (responder, mensagem, trabalho novo, controle), com o resultado.
 - **Registro de ações**: a lista das ações, guardada no servidor central, sem o texto digitado.

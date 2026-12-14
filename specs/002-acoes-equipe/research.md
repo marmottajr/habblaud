@@ -35,13 +35,24 @@ Decisão: duas chaves separadas no servidor central, em arquivos separados:
 
 O escritório só chama as rotas de R1 com a chave de ações, por uma lista fixa (sem proxy genérico).
 
-## R3. Papéis no arquivo de permissões
+## R3. Papéis no arquivo de permissões (por conta)
 
-Formato da v1: `{"users":{"email":{"accounts":"*"|[ids]}}}`. Decisão: campo novo opcional `role` por usuário,
-`"viewer" | "operator" | "admin"`, padrão `viewer`. Um papel por usuário vale para todas as contas que ele vê
-(simplicidade, VII). Arquivo da v1 continua válido e dá só leitura.
+Cada empresa do Paperclip é uma conta (`paperclip-<prefixo>`, v1). Como vai haver mais de uma empresa, o papel é
+por conta. Formato da v1: `{"users":{"email":{"accounts":"*"|[ids]}}}`, que continua valendo e dá só leitura.
+Decisão: `accounts` também aceita um objeto conta -> papel, e `"*"` como chave vale para as contas não listadas:
 
-Alternativa rejeitada: papel por conta (`{"accounts":{"paperclip":"operator"}}`): mais flexível, sem uso hoje.
+```json
+{"users": {
+  "admin@example.com":  {"accounts": {"*": "admin"}},
+  "ops@example.com":    {"accounts": {"paperclip-exp": "operator", "paperclip-vnd": "viewer"}},
+  "leitor@example.com": {"accounts": ["paperclip-exp"]}
+}}
+```
+
+Papéis: `viewer` (padrão), `operator`, `admin`. Toda ação confere o papel na conta do agente alvo (R9).
+
+Alternativa rejeitada: um papel por usuário para todas as contas: com várias empresas, alguém que opera uma teria
+o mesmo poder nas outras.
 
 ## R4. Proteção contra requisição forjada
 
