@@ -10,6 +10,8 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+## [1.0.9] - 2026-12-14
+
 ### Adicionado
 
 - **Layout individual:** em **Configurações › Layout do escritório**, a opção **Individual** divide a sala de projetos
@@ -1251,7 +1253,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.8...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.9...HEAD
+[1.0.9]: https://github.com/marmottajr/habblaud/compare/v1.0.8...v1.0.9
 [1.0.8]: https://github.com/marmottajr/habblaud/compare/v1.0.7...v1.0.8
 [1.0.7]: https://github.com/marmottajr/habblaud/compare/v1.0.6...v1.0.7
 [1.0.6]: https://github.com/marmottajr/habblaud/compare/v1.0.5...v1.0.6
