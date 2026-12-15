@@ -1,9 +1,10 @@
 // "Suas pendências" (modo equipe, specs/003-pendencias/): o botão com o total e a janela com a lista, a conversa de cada
-// item e o que dá para fazer. Os dados são só da própria pessoa e vêm por pedidos próprios, fora do snapshot.
+// item e o que dá para fazer. Os dados são só da própria pessoa e vêm por pedidos próprios, fora do snapshot. A mesma
+// janela, na visão `recent`, é "Recentes" (specs/004-recentes-agenda-execucao/): as tarefas concluídas, sem selo.
 // Texto do Paperclip entra sempre como texto (textContent), nunca como HTML.
 import { tr } from '../../../shared/i18n';
 import { FILE_BYTES_MAX, FILES_BYTES_MAX, FILES_MAX } from '../../../shared/inbox-files';
-import type { InboxDetail, InboxItem, InboxList, InboxQuestion } from '../../../shared/types';
+import type { InboxDetail, InboxItem, InboxList, InboxQuestion, InboxView } from '../../../shared/types';
 import { access } from '../net/access';
 import type { UiComponent, UiContext } from './context';
 import { h, iconButton, setAttr, setText } from './dom';
@@ -15,6 +16,9 @@ const POLL_MS = 60_000;
 const INBOX_ICON =
   '<svg class="ui-px-icon" width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true" focusable="false">' +
   '<path fill="currentColor" d="M1 1h8v1H1zM0 2h1v7H0zM9 2h1v7H9zM1 8h8v1H1zM1 5h2v1h1v1h2V6h1V5h2v1H7v1H6v1H4V7H3V6H1z"/></svg>';
+const RECENT_ICON =
+  '<svg class="ui-px-icon" width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true" focusable="false">' +
+  '<path fill="currentColor" d="M1 1h8v1H1zM0 2h1v7H0zM9 2h1v7H9zM1 8h8v1H1zM2 5h1v1h1v1h1V6h1V5h1V4h1v1H7v1H6v1H5v1H4V7H3V6H2z"/></svg>';
 
 type Answer = ReturnType<typeof answerOf>;
 
@@ -69,20 +73,27 @@ export class Inbox implements UiComponent {
   private busy = false;
   /** Identifica o rascunho deste item: o reenvio não duplica o comentário. */
   private draft = '';
+  /** Hora da última leitura do detalhe aberto. */
+  private read = 0;
   /** Arquivos escolhidos para o envio: ficam aqui para sobreviver ao redesenho. */
   private picked: File[] = [];
   private started = false;
 
-  constructor(private readonly ctx: UiContext) {
-    this.button = iconButton(INBOX_ICON, tr('Suas pendências'), () => this.toggle(), 'ui-btn-inbox');
+  constructor(
+    private readonly ctx: UiContext,
+    private readonly view: InboxView = 'mine',
+  ) {
+    const recent = view === 'recent';
+    const title = recent ? tr('Recentes: tarefas concluídas') : tr('Suas pendências');
+    this.button = iconButton(recent ? RECENT_ICON : INBOX_ICON, title, () => this.toggle(), 'ui-btn-inbox');
     this.button.setAttribute('aria-haspopup', 'dialog');
-    this.button.append(this.badge);
+    if (!recent) this.button.append(this.badge);
     this.button.hidden = true;
-    const close = iconButton(ICONS.close, tr('Fechar pendências'), () => this.hide(), 'ui-icon-btn--sm');
+    const close = iconButton(ICONS.close, recent ? tr('Fechar recentes') : tr('Fechar pendências'), () => this.hide(), 'ui-icon-btn--sm');
     this.el = h(
       'div',
-      { class: 'ui-popover ui-inbox', role: 'dialog', tabIndex: -1, attrs: { 'aria-label': tr('Suas pendências'), popover: 'auto' } },
-      h('div', { class: 'ui-popover__head' }, h('h2', { text: tr('Suas pendências') }), close),
+      { class: 'ui-popover ui-inbox', role: 'dialog', tabIndex: -1, attrs: { 'aria-label': title, popover: 'auto' } },
+      h('div', { class: 'ui-popover__head' }, h('h2', { text: recent ? tr('Recentes') : tr('Suas pendências') }), close),
       this.body,
     );
   }
@@ -90,7 +101,8 @@ export class Inbox implements UiComponent {
   render(): void {
     const on = !!access().inbox;
     this.button.hidden = !on;
-    if (!on || this.started) return;
+    // Recentes não tem selo: só lê ao abrir.
+    if (!on || this.started || this.view === 'recent') return;
     this.started = true;
     void this.load();
     setInterval(() => {
@@ -106,13 +118,16 @@ export class Inbox implements UiComponent {
     if (this.isOpen) this.el.hidePopover();
   }
 
-  private toggle(): void {
+  toggle(): void {
     if (this.isOpen) return this.hide();
     const r = this.button.getBoundingClientRect();
     this.el.style.top = `${Math.round(r.bottom + 8)}px`;
     this.el.style.right = `${Math.max(8, Math.round(innerWidth - r.right - 4))}px`;
     this.el.showPopover();
-    this.draw();
+    // A conversa que ficou aberta continua como estava (texto, anexos, rascunho); só é conferida: pode ter saído do
+    // acesso da pessoa.
+    if (this.detail) void this.recheck(this.detail.ref);
+    else this.draw();
     this.el.focus();
     void this.load();
   }
@@ -135,12 +150,21 @@ export class Inbox implements UiComponent {
 
   private async load(): Promise<void> {
     try {
-      this.list = await this.call<InboxList>('');
+      this.list = await this.call<InboxList>(this.view === 'recent' ? '?view=recent' : '');
       this.error = '';
       // Conta desligada: a conversa aberta sai da tela.
       if (!this.list.linked && this.detail) this.back();
     } catch (e) {
       this.error = e instanceof Error ? e.message : String(e);
+      // Perdeu o acesso: a conversa aberta sai da tela.
+      if (e instanceof Refused && (e.status === 401 || e.status === 403)) {
+        this.list = null;
+        if (this.detail) this.back(this.error);
+      }
+    }
+    if (this.view === 'recent') {
+      if (this.isOpen && !this.detail && !this.loading) this.draw();
+      return;
     }
     const n = this.list?.items.length ?? 0;
     setText(this.badge, String(n));
@@ -159,7 +183,7 @@ export class Inbox implements UiComponent {
       if (!this.error) children.push(h('p', { class: 'ui-inbox__note', text: tr('Carregando...') }));
     }
     else if (!this.list.linked) children.push(h('p', { class: 'ui-inbox__note', text: tr('Sua conta do Paperclip ainda não está ligada ao escritório. Peça ao administrador.') }));
-    else if (!this.list.items.length) children.push(h('p', { class: 'ui-inbox__note', text: tr('Nada esperando por você.') }));
+    else if (!this.list.items.length) children.push(h('p', { class: 'ui-inbox__note', text: this.view === 'recent' ? tr('Nenhuma tarefa concluída por enquanto.') : tr('Nada esperando por você.') }));
     else for (const item of this.list.items) children.push(this.row(item));
     this.body.replaceChildren(...children);
   }
@@ -188,11 +212,27 @@ export class Inbox implements UiComponent {
       if (mine !== this.opening) return;
       this.loading = false;
       this.detail = detail;
+      this.read = Date.now();
       this.draft = crypto.randomUUID();
       this.picked = [];
       this.draw();
     } catch (e) {
       if (mine === this.opening) this.back(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /** Reabriu com a conversa na tela: confere de novo (acesso e permissões) sem apagar texto, anexos ou rascunho. */
+  private async recheck(ref: string): Promise<void> {
+    const mine = this.opening;
+    try {
+      const detail = await this.call<InboxDetail>(`/${ref}`);
+      if (mine === this.opening && this.detail) this.redraw(detail, '');
+    } catch (e) {
+      if (mine !== this.opening) return;
+      // Recusa (sessão, acesso ou item que sumiu) tira a conversa; falha de rede só avisa.
+      if (e instanceof Refused && [401, 403, 404].includes(e.status)) return this.back(e.message);
+      const status = this.body.querySelector('.ui-inbox__status');
+      if (status && this.detail) setText(status, tr('Não deu para conferir agora. Última leitura: {0}', [formatDateTime(this.read)]));
     }
   }
 
@@ -212,6 +252,20 @@ export class Inbox implements UiComponent {
     return new Map([...fields].map((f) => [f.dataset.key!, f instanceof HTMLInputElement ? f.checked : f.value]));
   }
 
+  /** Desenha o detalhe novo devolvendo o que estava escrito e marcado (anexos e rascunho ficam no objeto). */
+  private redraw(detail: InboxDetail, message: string, typed = this.typed()): void {
+    this.detail = detail;
+    this.read = Date.now();
+    this.draw();
+    for (const f of this.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-key]')) {
+      const v = typed.get(f.dataset.key!);
+      if (typeof v === 'string') f.value = v;
+      else if (v !== undefined && f instanceof HTMLInputElement) f.checked = v;
+    }
+    const status = this.body.querySelector('.ui-inbox__status');
+    if (status) setText(status, message);
+  }
+
   /** O item mudou: traz o estado novo sem apagar o que a pessoa escreveu. */
   private async refresh(ref: string, message: string): Promise<void> {
     const typed = this.typed();
@@ -219,15 +273,7 @@ export class Inbox implements UiComponent {
     try {
       const detail = await this.call<InboxDetail>(`/${ref}`);
       if (mine !== this.opening) return;
-      this.detail = detail;
-      this.draw();
-      for (const f of this.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-key]')) {
-        const v = typed.get(f.dataset.key!);
-        if (typeof v === 'string') f.value = v;
-        else if (v !== undefined && f instanceof HTMLInputElement) f.checked = v;
-      }
-      const status = this.body.querySelector('.ui-inbox__status');
-      if (status) setText(status, message);
+      this.redraw(detail, message, typed);
     } catch {
       if (mine === this.opening) this.back(message);
     }

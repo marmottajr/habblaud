@@ -7,6 +7,7 @@ export function kindLabel(kind: InboxItem['kind']): string {
   if (kind === 'question') return tr('Pergunta do agente');
   if (kind === 'blocked') return tr('Travada');
   if (kind === 'recovery') return tr('Precisa de recuperação');
+  if (kind === 'done') return tr('Concluída');
   return tr('Precisa de você');
 }
 

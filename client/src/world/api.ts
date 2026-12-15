@@ -26,6 +26,8 @@ export interface WorldOptions {
   powerSave?: boolean;
   /** (Opcional, aditivo) Parte dos agentes principais chega de carro; false = todos pelo elevador. Padrão: true. */
   carArrivals?: boolean;
+  /** (Opcional, aditivo) Modo equipe: o cargo dos agentes do Paperclip embaixo do nome. Padrão: false. */
+  roles?: boolean;
 }
 
 /** Núcleo do prédio: completo (recepção, banheiros, copa e lounge), compacto (recepção e um lounge com copa) e individual (sala de projetos com três cubículos). */

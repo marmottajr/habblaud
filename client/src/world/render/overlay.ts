@@ -38,6 +38,10 @@ export const BUBBLE_MAX_W = 220;
 export const ALERT_MAX_W = 340;
 const BUBBLE_H = 20;
 const LABEL_H = 15;
+/** Cargo embaixo do nome (agentes do Paperclip, modo equipe): fonte, altura extra e largura máxima. */
+const ROLE_FONT = `500 8.5px ${UI_FONT}`;
+const ROLE_H = 10;
+const ROLE_MAX_W = 130;
 const RECENT_MS = 4000;
 /** Altura mínima (px CSS) da placa na tela para escrever o nome nela. */
 const SIGN_MIN_PX = 14;
@@ -289,7 +293,11 @@ export class Overlay {
    * `outDpr`: densidade do canvas em que os textos são escritos. Na economia de energia o mundo é desenhado em 1×
    * (camera.dpr = 1) e ampliado, mas nomes e balões continuam na densidade da tela.
    */
+  /** `WorldOptions.roles` do quadro atual. */
+  private roles = false;
+
   draw(now: number, opts: WorldOptions, sel: { agent: string | null; room: string | null; hover: string | null }, outDpr = this.camera.dpr): void {
+    this.roles = !!opts.roles;
     const { ctx, camera } = this;
     const dpr = camera.dpr;
     ctx.setTransform(outDpr, 0, 0, outDpr, 0, 0);
@@ -904,6 +912,14 @@ export class Overlay {
   // =================================================================== etiquetas
 
   /** Larguras das partes da etiqueta. O selo da ferramenta ("CODEX", "GROK"), como o "SUB", só aparece fora do modo compacto. */
+  /**
+   * O cargo, cortado para caber, ou '' (só agente do Paperclip no modo equipe, fora do modo compacto; o inteiro fica na
+   * dica). Fora do modo equipe uma ferramenta externa pode se chamar "paperclip": por isso vale só com `opts.roles`.
+   */
+  private roleText(l: Label): string {
+    return !l.compact && this.roles && l.ch.id.startsWith('paperclip:') && l.ch.info.role ? this.fit(ROLE_FONT, l.ch.info.role, ROLE_MAX_W) : '';
+  }
+
   private labelWidth(l: Label): { nameW: number; chipW: number; badgeW: number; codexW: number } {
     const ch = l.ch;
     const acc = this.sim.accounts.get(ch.info.account);
@@ -919,8 +935,9 @@ export class Overlay {
   /** Posiciona a etiqueta: nos pés (ou acima da cabeça); se colidir, tenta o outro lado. */
   private placeLabel(l: Label): boolean {
     const { nameW, chipW, badgeW, codexW } = this.labelWidth(l);
-    const w = Math.round(nameW + 10 + chipW + (badgeW ? badgeW + 3 : 0) + (codexW ? codexW + 3 : 0));
-    const h = LABEL_H;
+    const role = this.roleText(l);
+    const w = Math.round(Math.max(nameW + 10 + chipW + (badgeW ? badgeW + 3 : 0) + (codexW ? codexW + 3 : 0), role ? this.measure(ROLE_FONT, role) + 10 : 0));
+    const h = LABEL_H + (role ? ROLE_H : 0);
     const x = Math.round(this.sx(l.head.x) - w / 2);
     const below = Math.round(this.sy(l.head.feetY) + 3);
     const iconLift = this.iconLift(l.ch) * this.zoom;
@@ -945,12 +962,20 @@ export class Overlay {
     const sub = ch.info.kind === 'sub';
     const codex = ch.info.provider === 'codex' || acc?.provider === 'codex';
     const { nameW, chipW, badgeW, codexW } = this.labelWidth(l);
-    const { x, y, w, h } = l;
+    const { x, y, w } = l;
+    // A linha do nome; o cargo, quando há, vem embaixo.
+    const h = LABEL_H;
     const selected = sel.agent === ch.id;
     ctx.fillStyle = selected ? 'rgba(18,96,140,0.95)' : ch.mode === 'wait' ? 'rgba(120,78,0,0.92)' : 'rgba(22,26,38,0.82)';
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 7.5);
+    ctx.roundRect(x, y, w, l.h, 7.5);
     ctx.fill();
+    const role = this.roleText(l);
+    if (role) {
+      ctx.font = ROLE_FONT;
+      ctx.fillStyle = 'rgba(245,247,251,0.78)';
+      ctx.fillText(role, x + 5, y + h + ROLE_H / 2 - 1);
+    }
     let cx = x + 4;
     if (acc && codex) {
       // Codex: chip vazado de cantos em degrau (fundo escuro, borda e letra na cor da conta), como nos painéis.

@@ -451,6 +451,8 @@ export interface AccessInfo {
   spawn: boolean;
   /** Modo equipe: tem a lista de pendências (GET /api/team/inbox). */
   inbox?: boolean;
+  /** Modo equipe (com ou sem as ações do Paperclip): mostra o cargo dos agentes do Paperclip. */
+  team?: boolean;
   /**
    * Pode usar a conta do Habblaud World (/api/world/*): recurso ligado (HABBLAUD_WORLD), trava do terminal e porta local
    * com Host local. Ausente em servidores antigos.
@@ -843,11 +845,14 @@ export interface SessionCommand {
   source: 'builtin' | 'plugin' | 'user' | 'mcp';
 }
 
-/** Pendência da própria pessoa no Paperclip (modo equipe, specs/003-pendencias/). */
+/**
+ * Pendência da própria pessoa no Paperclip (modo equipe, specs/003-pendencias/) ou tarefa concluída da visão "Recentes"
+ * (`done`, specs/004-recentes-agenda-execucao/).
+ */
 export interface InboxItem {
   /** Referência opaca: o id do Paperclip não vai à página. */
   ref: string;
-  kind: 'review' | 'question' | 'blocked' | 'recovery' | 'other';
+  kind: 'review' | 'question' | 'blocked' | 'recovery' | 'other' | 'done';
   title: string;
   identifier?: string;
   since?: number;
@@ -857,6 +862,57 @@ export interface InboxItem {
   why?: string;
   account: string;
 }
+
+/** Rotina agendada do Paperclip (Agenda, specs/004-recentes-agenda-execucao/). */
+export interface AgendaItem {
+  /** Referência opaca da linha (rotina e horário): o id do Paperclip não vai à página. */
+  ref: string;
+  /** Referência opaca da rotina, igual nas linhas de cada horário dela. */
+  routine: string;
+  title: string;
+  account: string;
+  /** A pessoa pode mandar rodar agora (papel na conta; o servidor confere de novo). */
+  canRun: boolean;
+  agent?: string;
+  /** Id do agente no escritório, para o card dele. */
+  agentId?: string;
+  /** Próxima execução (ms); ausente = pausada ou sem horário. */
+  next?: number;
+  /** Expressão cron e fuso, para dizer como se repete. */
+  cron?: string;
+  timezone?: string;
+  paused: boolean;
+  last?: { at: number; ok: boolean };
+}
+
+export interface AgendaList {
+  linked: boolean;
+  items: AgendaItem[];
+  at: number;
+}
+
+/** Um evento da execução de um agente (Execução): texto, ferramenta (sem a saída), resultado ou aviso. */
+export type RunEvent =
+  | { kind: 'text'; text: string }
+  | { kind: 'tool'; id: string; name?: string; status?: 'running' | 'done' | 'failed' }
+  | { kind: 'result'; text: string }
+  | { kind: 'note'; text: string };
+
+export interface RunView {
+  linked: boolean;
+  /** Referência opaca da execução: mudou = começou outra, a página recomeça a lista. */
+  run?: string;
+  status?: string;
+  running: boolean;
+  startedAt?: number;
+  finishedAt?: number;
+  events: RunEvent[];
+  /** Até onde o registro já foi lido: a página manda de volta no próximo pedido. */
+  next: number;
+}
+
+/** `mine` = pendências; `recent` = tarefas concluídas mais recentes. */
+export type InboxView = 'mine' | 'recent';
 
 export interface InboxList {
   /** false = a conta do Paperclip da pessoa ainda não está ligada. */

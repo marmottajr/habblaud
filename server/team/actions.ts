@@ -277,7 +277,7 @@ export class TeamActions {
       if (c.agent.paused) return fail(409, tr('o agente está pausado'));
       // Lido na hora: a tarefa em execução é a que a pessoa viu, e é o agente que responde por ela.
       if (!issueId || (await this.deps.source.currentIssue(c.agent.companyId, c.agent.agentId)) !== issueId || (await this.deps.source.issueAssignee(issueId)) !== c.agent.agentId) {
-        return fail(409, tr('o agente não está numa tarefa agora: use "Pedir trabalho"'));
+        return fail(409, tr('o agente não está numa tarefa agora: crie uma em "Nova tarefa"'));
       }
       // O rascunho diz para qual tarefa foi escrito: se o agente já passou para outra, a pessoa decide de novo.
       if (body.task !== opaque(issueId)) return { status: 409, body: { error: tr('o agente mudou de tarefa; confira e mande de novo'), code: 'task-changed' } };

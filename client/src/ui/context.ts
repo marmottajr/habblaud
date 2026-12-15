@@ -1,5 +1,5 @@
 // Contexto compartilhado entre os componentes da interface.
-import type { AccountInfo, AgentInfo } from '../../../shared/types';
+import type { AccountInfo, AgendaItem, AgentInfo } from '../../../shared/types';
 import type { OfficeStore } from '../net/store';
 import type { Selection, WorldApi } from '../world/api';
 import type { UiPrefs } from './prefs';
@@ -87,4 +87,9 @@ export interface UiContext {
   /** Abre/fecha o timelapse do dia (ui/timelapse.ts). */
   toggleTimelapse(): void;
   isTimelapseOpen(): boolean;
+  /** Modo equipe: abre/fecha a execução de um agente do Paperclip (ui/runlog.ts), no lugar do terminal. */
+  toggleRun?(agentId: string): void;
+  isRunOpen?(agentId: string): boolean;
+  /** Modo equipe: a próxima rotina do agente, da Agenda (ui/agenda.ts). */
+  nextRoutine?(agentId: string): AgendaItem | undefined;
 }

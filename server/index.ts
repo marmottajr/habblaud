@@ -3,6 +3,7 @@
 //   npm run dev    -> tsx server/index.ts --dev (Vite em middleware mode, HMR no mesmo servidor)
 //   npm run demo   -> idem, com --demo (simulador ligado, como HABBLAUD_DEMO=1)
 //   npm start      -> node dist/server/index.js (serve dist/client)
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { basename, dirname, join } from 'node:path';
@@ -506,7 +507,8 @@ if (team) {
           source: paperclip,
           paperclip: (keyFile) => {
             const token = keyOf(keyFile);
-            return token ? { call: createPaperclipCall(paperclipUrl, token), files: createPaperclipFiles(paperclipUrl, token) } : undefined;
+            // `key`: impressão da chave, para conferir que ela não mudou entre a validação e uma escrita.
+            return token ? { call: createPaperclipCall(paperclipUrl, token), files: createPaperclipFiles(paperclipUrl, token), key: createHash('sha256').update(token).digest('hex') } : undefined;
           },
           acl,
           audit,

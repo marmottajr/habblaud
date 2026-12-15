@@ -4,6 +4,7 @@
 import type { UiComponent, UiContext } from './context';
 import type { DayPanel } from './daystats';
 import { iconButton } from './dom';
+import { access } from '../net/access';
 import { tr } from '../../../shared/i18n';
 
 /** Colunas de um gráfico em pixels (o mesmo traço dos outros ícones da barra). */
@@ -35,6 +36,8 @@ export class DayLauncher implements UiComponent {
   }
 
   render(): void {
+    // Modo equipe: sem o histórico do dia no servidor (no lugar, a "Agenda").
+    this.button.hidden = !!access().inbox;
     this.panel?.render();
   }
 
