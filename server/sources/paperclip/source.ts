@@ -199,7 +199,7 @@ export class PaperclipSource implements AgentSource {
           // Sala do setor (arquivo de setores) ou a da empresa; com mais de uma empresa o nome leva a empresa.
           const sector = sectorOf(sectors, name);
           const roomPath = sector ? `${companyPath}/${sectorSlug(sector)}` : companyPath;
-          if (sector) this.opts.nameRoom(roomPath, truncate(companies.length > 1 ? `${companyName} · ${sector}` : sector, 40));
+          if (sector) this.opts.nameRoom(roomPath, companies.length > 1 ? `${truncate(companyName, 40 - sector.length - 3)} · ${sector}` : sector);
           this.sync(key, companyId, roomPath, name, str(a.title) ?? str(a.role), liveByAgent.get(agentId), paused, pending.has(key));
         }
       }
@@ -352,7 +352,10 @@ export class PaperclipSource implements AgentSource {
       office.addMain({ id: key, provider: 'external', account: this.accountOf.get(companyId) ?? companyAccountId({ id: companyId }), sessionId: key, cwd: roomPath, role, name, startedAt: this.now(), status });
       // Personagem ainda saindo é reaproveitado pelo addMain só com o status novo: o nome e o cargo vão à parte.
       office.setIdentity(key, { name, role });
-    } else if (s.room !== roomPath) {
+      // Reaproveitado no período de graça, o personagem pode estar na sala de antes: sem efeito se já está na certa.
+      office.moveMain(key, roomPath);
+    }
+    if (s.room !== roomPath) {
       // Mudou de setor no arquivo: o personagem anda para a sala nova.
       s.room = roomPath;
       office.moveMain(key, roomPath);

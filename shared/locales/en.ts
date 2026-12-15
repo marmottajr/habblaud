@@ -4036,6 +4036,7 @@ export const EN: Readonly<Record<string, string>> = {
   "Sua conta do Paperclip ainda não está ligada ao escritório. Peça ao administrador.": "Your Paperclip account is not linked to the office yet. Ask the administrator.",
   "Suas pendências": "Waiting on you",
   "Suas pendências: {0}": "Waiting on you: {0}",
+  "formato inválido": "invalid format",
   "Paperclip: não deu para ler os setores ({0}); fica o último bom.": "Paperclip: could not read the sectors ({0}); keeping the last good one.",
   "o que já subiu ficou anexado à tarefa; reenviar não duplica": "what was already uploaded stayed attached to the task; resending does not duplicate it",
   "Não deu para carregar os anexos; volte e abra de novo.": "Could not load the attachments; go back and open again.",

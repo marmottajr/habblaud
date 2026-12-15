@@ -206,6 +206,20 @@ describe('setores', () => {
     expect(roomOf(t.office, 'CEO')).toBe(mkt);
   });
 
+  it('agente que volta no período de graça com outro setor vai para a sala nova', async () => {
+    let file = '{"sectors":{"Marketing":["cmo"]}}';
+    const t = setup(BASE, undefined, () => parseSectors(file));
+    await t.source.poll();
+    const before = roomOf(t.office, 'CMO');
+    const agents = t.api['/companies/c1/agents'] as unknown[];
+    t.api['/companies/c1/agents'] = agents.filter((a) => (a as { name: string }).name !== 'CMO');
+    await t.source.poll();
+    t.api['/companies/c1/agents'] = agents;
+    file = '{"sectors":{"Vendas":["cmo"]}}';
+    await t.source.poll();
+    expect(roomOf(t.office, 'CMO')).not.toBe(before);
+  });
+
   it('sem arquivo de setores, uma sala por empresa como antes', async () => {
     const t = setup(BASE);
     await t.source.poll();
@@ -213,7 +227,7 @@ describe('setores', () => {
   });
 
   it('recusa arquivo malformado e nome repetido em dois setores', () => {
-    for (const bad of ['', '[]', '{"sectors":[]}', '{"sectors":{"A":["x"],"B":["X"]}}', '{"sectors":{"A":[1]}}']) expect(parseSectors(bad)).toBeUndefined();
+    for (const bad of ['', '[]', '{"sectors":[]}', '{"default":42,"sectors":{}}', '{"sectors":{"A":["x"],"B":["X"]}}', '{"sectors":{"A":[1]}}']) expect(parseSectors(bad)).toBeUndefined();
     expect(sectorSlug('Operações e Suporte')).toMatch(/^operacoes-e-suporte-[a-z0-9]+$/);
     expect(sectorSlug('Marketing')).not.toBe(sectorSlug('marketing '));
   });

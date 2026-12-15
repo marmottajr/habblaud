@@ -206,7 +206,7 @@ let sectorsWarned = false;
 const readSectors = (file: string) => (): Sectors | undefined => {
   try {
     const next = parseSectors(readFileSync(file, 'utf8'));
-    if (!next) throw new Error('formato inválido');
+    if (!next) throw new Error(tr('formato inválido'));
     lastSectors = next;
     sectorsWarned = false;
   } catch (e) {

@@ -35,7 +35,8 @@ export function parseSectors(raw: string): Sectors | undefined {
       byAgent.set(key, name.trim());
     }
   }
-  const fb = typeof fallback === 'string' && fallback.trim() && fallback.length <= NAME_MAX ? fallback.trim() : undefined;
+  if (fallback !== undefined && (typeof fallback !== 'string' || !fallback.trim() || fallback.length > NAME_MAX)) return undefined;
+  const fb = typeof fallback === 'string' ? fallback.trim() : undefined;
   return { byAgent, ...(fb ? { fallback: fb } : {}) };
 }
 
