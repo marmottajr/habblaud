@@ -73,15 +73,15 @@ export function parseAcl(text: string): Acl | undefined {
 }
 
 /**
- * Papel do email na conta, para um agente: com a lista "agents", o papel só vale nos agentes dela (por nome; item sem
- * agente = só vê). ponytail: por nome, dois agentes de contas diferentes com o mesmo nome contam juntos.
+ * Papel do email na conta, para um agente: com a lista "agents", o papel só vale nos agentes dela (por nome; nome
+ * desconhecido = só vê). `null` = a ação não mexe em agente nenhum (tarefa só da pessoa): vale o papel da conta. ponytail: por nome, dois agentes de contas diferentes com o mesmo nome contam juntos.
  */
-export function roleIn(acl: Acl, email: string, account: string | undefined, agent: string | undefined): Role {
+export function roleIn(acl: Acl, email: string, account: string | undefined, agent: string | null | undefined): Role {
   const key = email.trim().toLowerCase();
   const byAccount = acl.roles.get(key);
   const role = (account && byAccount?.get(account)) || byAccount?.get('*') || 'viewer';
   const only = acl.agents.get(key);
-  return only && !(agent && only.has(agent.trim().toLowerCase())) ? 'viewer' : role;
+  return only && agent !== null && !(agent && only.has(agent.trim().toLowerCase())) ? 'viewer' : role;
 }
 
 /** Uma conta está liberada no conjunto? */
@@ -138,7 +138,7 @@ export class AclFile {
   }
 
   /** Contas liberadas para o email; undefined = sem regra (sem acesso). */
-  roleOf(email: string, account: string | undefined, agent: string | undefined): Role {
+  roleOf(email: string, account: string | undefined, agent: string | null | undefined): Role {
     this.reload();
     return roleIn(this.acl, email, account, agent);
   }
