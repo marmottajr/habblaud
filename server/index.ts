@@ -50,8 +50,10 @@ import { GrokSource } from './sources/grok/source';
 import { OpenCodeSource } from './sources/opencode/source';
 import { ExternalSource } from './sources/external/source';
 import { createPaperclipGet, PaperclipSource } from './sources/paperclip/source';
-import { createPaperclipPost, PaperclipActions } from './sources/paperclip/actions';
+import { parseSectors, type Sectors } from './sources/paperclip/sectors';
+import { createPaperclipCall, createPaperclipFiles, createPaperclipPost, PaperclipActions } from './sources/paperclip/actions';
 import { TeamActions } from './team/actions';
+import { TeamInbox } from './team/inbox';
 import { createAudit } from './team/audit';
 import { parseTeamConfig } from './team/config';
 import { AccessVerifier } from './team/access-jwt';
@@ -198,6 +200,21 @@ const codexLive: CodexLive | undefined = codex;
 // HABBLAUD_EXTERNAL=0 desliga (a rota responde 404).
 const external = config.external ? new ExternalSource({ accounts, office, ttlMin: config.externalTtlMin }) : undefined;
 if (external) agents.add(external);
+// Setores do Paperclip: arquivo relido a cada rodada; arquivo ruim mantém o último bom e avisa uma vez.
+let lastSectors: Sectors | undefined;
+let sectorsWarned = false;
+const readSectors = (file: string) => (): Sectors | undefined => {
+  try {
+    const next = parseSectors(readFileSync(file, 'utf8'));
+    if (!next) throw new Error(tr('formato inválido'));
+    lastSectors = next;
+    sectorsWarned = false;
+  } catch (e) {
+    if (!sectorsWarned) log.warn(tr('Paperclip: não deu para ler os setores ({0}); fica o último bom.', [e instanceof Error ? e.message : String(e)]));
+    sectorsWarned = true;
+  }
+  return lastSectors;
+};
 // Agentes do Paperclip (modo equipe): pela API dele, só leitura (sources/paperclip/source.ts).
 const paperclip = team?.paperclip
   ? new PaperclipSource({
@@ -207,6 +224,7 @@ const paperclip = team?.paperclip
       nameRoom: (path, name) => roomAliases.setDefault(path, name),
       warn: (m) => log.warn(m),
       showPaused: !!team.actions,
+      ...(team.paperclip.sectorsFile ? { sectors: readSectors(team.paperclip.sectorsFile) } : {}),
     })
   : undefined;
 if (paperclip) agents.add(paperclip);
@@ -473,25 +491,45 @@ if (team) {
   const serveTeamStatic = createStaticHandler(join(config.rootDir, 'dist', 'client'));
   // Ações sobre os agentes do Paperclip (specs/002-acoes-equipe/): só com a chave de ações configurada.
   const paperclipUrl = team.paperclip?.url ?? '';
+  // A chave de cada pessoa é lida na hora: apagar o arquivo revoga.
+  const keyOf = (keyFile: string): string | undefined => {
+    try {
+      return readFileSync(keyFile, 'utf8').trim() || undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const audit = createAudit(config.dataDir, (m) => log.warn(m));
+  const inbox =
+    team.actions && team.paperclip && paperclip
+      ? new TeamInbox({
+          source: paperclip,
+          paperclip: (keyFile) => {
+            const token = keyOf(keyFile);
+            return token ? { call: createPaperclipCall(paperclipUrl, token), files: createPaperclipFiles(paperclipUrl, token) } : undefined;
+          },
+          acl,
+          audit,
+          origin: team.actions.origin,
+          publicUrl: team.actions.publicUrl,
+        })
+      : undefined;
   const actions =
     team.actions && team.paperclip && paperclip
       ? new TeamActions({
           source: paperclip,
           paperclip: (keyFile) => {
-            try {
-              const token = readFileSync(keyFile, 'utf8').trim();
-              return token ? new PaperclipActions(createPaperclipPost(paperclipUrl, token)) : undefined;
-            } catch {
-              return undefined;
-            }
+            const token = keyOf(keyFile);
+            return token ? new PaperclipActions(createPaperclipPost(paperclipUrl, token)) : undefined;
           },
           acl,
-          audit: createAudit(config.dataDir, (m) => log.warn(m)),
+          audit,
           origin: team.actions.origin,
         })
       : undefined;
   const th = new TeamHttp({
     actions,
+    inbox,
     verifier: new AccessVerifier({ teamDomain: team.accessTeam, aud: team.accessAud }),
     acl,
     allowedPeers: team.allowedPeers,

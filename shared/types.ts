@@ -449,6 +449,8 @@ export interface AccessInfo {
   terminal: boolean;
   /** Pode abrir agentes novos no app do Claude (POST /api/spawn). */
   spawn: boolean;
+  /** Modo equipe: tem a lista de pendências (GET /api/team/inbox). */
+  inbox?: boolean;
   /**
    * Pode usar a conta do Habblaud World (/api/world/*): recurso ligado (HABBLAUD_WORLD), trava do terminal e porta local
    * com Host local. Ausente em servidores antigos.
@@ -839,4 +841,57 @@ export interface SessionCommand {
   description: string;
   /** De onde vem: do Claude Code, de um plugin, um arquivo do usuário ou do projeto, ou um servidor MCP. */
   source: 'builtin' | 'plugin' | 'user' | 'mcp';
+}
+
+/** Pendência da própria pessoa no Paperclip (modo equipe, specs/003-pendencias/). */
+export interface InboxItem {
+  /** Referência opaca: o id do Paperclip não vai à página. */
+  ref: string;
+  kind: 'review' | 'question' | 'blocked' | 'recovery' | 'other';
+  title: string;
+  identifier?: string;
+  since?: number;
+  /** Agente ligado ao item, pelo nome. */
+  agent?: string;
+  /** Por que precisa de alguém (itens sem conversa). */
+  why?: string;
+  account: string;
+}
+
+export interface InboxList {
+  /** false = a conta do Paperclip da pessoa ainda não está ligada. */
+  linked: boolean;
+  items: InboxItem[];
+  at: number;
+  error?: string;
+}
+
+export interface InboxQuestion {
+  id: string;
+  prompt: string;
+  help?: string;
+  multi: boolean;
+  required: boolean;
+  allowOther: boolean;
+  options: { id: string; label: string; description?: string; freeText?: boolean }[];
+}
+
+export interface InboxDetail extends InboxItem {
+  description: string;
+  status: string;
+  comments: { author: string; mine: boolean; at: number; body: string }[];
+  /** Tarefa no Paperclip (quando há endereço público configurado). */
+  href?: string;
+  /** Arquivos da tarefa e os citados na conversa. `open`: o navegador mostra; os outros só baixam. */
+  files?: { id: string; name: string; size?: number; open: boolean }[];
+  /** A lista de anexos da tarefa não pôde ser lida. */
+  filesError?: boolean;
+  /** Estado em que a pessoa leu: a ação leva de volta, e o que mudou é recusado. */
+  rev: string;
+  approve?: boolean;
+  /** Pedir mudanças: nome do agente para quem a tarefa volta. */
+  changes?: string;
+  /** O que um comentário provoca; ausente = não dá para comentar por aqui. */
+  comment?: 'reopens' | 'wakes' | 'silent';
+  questions?: InboxQuestion[];
 }

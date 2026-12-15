@@ -12,6 +12,8 @@ import type { AgentDetail, FeedItem, Notice, OfficeSnapshot } from '../../shared
 import { tr } from '../../shared/i18n';
 import type { AccessVerifier } from './access-jwt';
 import { actionRoute, type TeamActions } from './actions';
+import { inboxRoute, type TeamInbox } from './inbox';
+import { fileHeaders } from './inbox-files';
 import { allows, type AccountSet, type AclFile } from './acl';
 import { filterAgent, filterFeed, filterNotice, filterSnapshot, type Extras } from './filter';
 import { frame } from '../http/sse';
@@ -35,6 +37,8 @@ export interface TeamHttpDeps {
   now?: () => number;
   /** Ausente = modo equipe só de leitura. */
   actions?: TeamActions;
+  /** Pendências de cada pessoa (specs/003-pendencias/). */
+  inbox?: TeamInbox;
 }
 
 interface Client {
@@ -185,7 +189,8 @@ export class TeamHttp {
       return void res.end();
     }
     const action = req.method === 'POST' && this.deps.actions ? actionRoute(path) : undefined;
-    if (req.method !== 'GET' && !action) {
+    const inbox = this.deps.inbox ? inboxRoute(path) : undefined;
+    if (req.method !== 'GET' && !action && !(req.method === 'POST' && inbox?.verb)) {
       req.resume();
       return send(res, 405, { error: tr('método não permitido') }, { Allow: 'GET' });
     }
@@ -207,6 +212,26 @@ export class TeamHttp {
       return send(res, reply.status, reply.body);
     }
 
+    if (inbox?.file && req.method === 'GET') {
+      const reply = await this.deps.inbox!.file(email, inbox.ref!, inbox.file);
+      if (!reply.file) return send(res, reply.status, reply.body);
+      res.writeHead(200, fileHeaders(reply.file.name, reply.file.type, reply.file.bytes, url.searchParams.has('download')));
+      return void res.end(reply.file.bytes);
+    }
+
+    if (inbox) {
+      // Só da própria pessoa: nunca no snapshot nem na transmissão.
+      const reply =
+        req.method === 'POST' && inbox.verb
+          ? await this.deps.inbox!.act(req, inbox.ref!, inbox.verb, email)
+          : inbox.verb
+            ? { status: 405, body: { error: tr('método não permitido') } }
+            : inbox.ref
+              ? await this.deps.inbox!.detail(email, inbox.ref)
+              : await this.deps.inbox!.list(email);
+      return send(res, reply.status, reply.body);
+    }
+
     const snapshot = () => {
       const snap = this.deps.snapshot();
       return filterSnapshot(snap, set, this.extras(email));
@@ -215,7 +240,7 @@ export class TeamHttp {
     if (path === '/api/access') {
       // remote: true mostra o "Sair" (vai ao logout do Access) e esconde o modo demonstração.
       const can = !!this.extras(email)?.messages;
-      return send(res, 200, { remote: true, local: false, permissions: can, messages: can, terminal: false, spawn: false, world: false });
+      return send(res, 200, { remote: true, local: false, permissions: can, messages: can, terminal: false, spawn: false, world: false, inbox: !!this.deps.inbox });
     }
     if (path === '/api/health') return send(res, 200, { ok: true });
     if (path === '/api/stream') return this.attach(req, res, email, set, exp);
