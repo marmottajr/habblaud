@@ -33,6 +33,8 @@ export class Agenda implements UiComponent {
   private notice = '';
   private started = false;
   private busy = false;
+  /** Um id por rotina até o disparo dar certo: se a resposta se perder, o reenvio não roda duas vezes. */
+  private readonly drafts = new Map<string, string>();
 
   constructor(private readonly ctx: UiContext) {
     this.button = iconButton(ICON, tr('Agenda: próximas rotinas (M)'), () => this.toggle(), 'ui-btn-inbox');
@@ -107,11 +109,11 @@ export class Agenda implements UiComponent {
         credentials: 'same-origin',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
-        // Um id por clique: se a resposta se perder, o reenvio não roda duas vezes.
-        body: JSON.stringify({ draft: (button.dataset.draft ??= crypto.randomUUID()) }),
+        body: JSON.stringify({ draft: this.drafts.get(item.ref) ?? this.drafts.set(item.ref, crypto.randomUUID()).get(item.ref) }),
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (!res.ok || !data?.ok) throw new Error(data?.error ?? tr('o Paperclip não respondeu; confira lá antes de repetir'));
+      this.drafts.delete(item.ref);
       this.notice = tr('"{0}" vai rodar agora.', [item.title]);
     } catch (e) {
       this.notice = e instanceof Error ? e.message : String(e);
@@ -142,7 +144,10 @@ export class Agenda implements UiComponent {
   }
 
   private row(item: AgendaItem): HTMLElement {
-    const repeat = cronText(item.cron);
+    // O horário do cron é o do fuso da rotina; o próximo horário é mostrado na hora local.
+    const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const text = cronText(item.cron);
+    const repeat = text && item.timezone && item.timezone !== local ? `${text} (${item.timezone})` : text;
     const last = item.last ? (item.last.ok ? tr('última: ok em {0}', [formatDateTime(item.last.at)]) : tr('última: falhou em {0}', [formatDateTime(item.last.at)])) : '';
     const meta = [item.agent, repeat, item.paused ? tr('pausada') : '', last].filter(Boolean).join(' · ');
     const button = h('button', { class: 'ui-link-btn', type: 'button', text: tr('Rodar agora') });

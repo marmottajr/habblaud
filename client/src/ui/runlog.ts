@@ -10,7 +10,7 @@ import { formatClock, formatDateTime } from './format';
 import { ICONS } from './icons';
 
 const POLL_MS = 3_000;
-/** Parado: confere de vez em quando se começou outra execução. */
+/** Aba escondida: só de vez em quando. */
 const IDLE_MS = 15_000;
 
 export class RunPanel implements UiComponent {
@@ -96,7 +96,6 @@ export class RunPanel implements UiComponent {
       this.next = data.next;
       mergeRunEvents(this.events, data.events);
       setText(this.status, this.describe(data));
-      if (!data.running) wait = IDLE_MS;
       this.draw(data.events.length > 0);
     } catch (e) {
       if (mine !== this.seq) return;

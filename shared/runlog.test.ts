@@ -14,7 +14,7 @@ describe('registro da execução', () => {
       line({ type: 'acpx.tool_call', tag: 'tool_call_update', toolCallId: 't1', name: 'Read /pasta/a.md', status: null, text: 'Read /pasta' }),
       line({ type: 'acpx.tool_call', tag: 'tool_call_update', toolCallId: 't1', name: 'Read File', status: 'completed', text: 'conteúdo secreto do arquivo' }),
       line({ type: 'acpx.status', tag: 'usage_update', text: 'usage' }),
-      line('erro Bearer abcdef1234567890', 'stderr'),
+      line('saída do comando com segredo', 'stderr'),
       line({ type: 'acpx.result', summary: 'Pronto.' }),
       'não é json',
       '{"stream":"stdout","chunk":"pela me',
@@ -24,10 +24,10 @@ describe('registro da execução', () => {
       { kind: 'note', text: 'Usando a pasta padrão' },
       { kind: 'text', text: 'Vou ler.' },
       { kind: 'tool', id: 't1', name: 'Read /pasta/a.md', status: 'done' },
-      { kind: 'note', text: expect.not.stringContaining('abcdef1234567890') },
       { kind: 'result', text: 'Pronto.' },
     ]);
     expect(JSON.stringify(r.events)).not.toContain('secreto');
+    expect(JSON.stringify(r.events)).not.toContain('segredo');
     expect(r.consumed).toBe(new TextEncoder().encode(content.slice(0, content.lastIndexOf('\n') + 1)).length);
   });
 
@@ -35,6 +35,10 @@ describe('registro da execução', () => {
     const list = mergeRunEvents([], [{ kind: 'tool', id: 'x', name: 'Bash', status: 'running' }, { kind: 'text', text: 'a' }]);
     mergeRunEvents(list, [{ kind: 'text', text: 'b' }, { kind: 'tool', id: 'x', status: 'failed' }, { kind: 'tool', id: 'x', status: 'running' }]);
     expect(list).toEqual([{ kind: 'tool', id: 'x', name: 'Bash', status: 'failed' }, { kind: 'text', text: 'ab' }]);
+    // Um só pedaço com segredo também é mascarado, e texto longo continua num bloco novo.
+    expect(mergeRunEvents([], [{ kind: 'text', text: 'token Bearer abcdef1234567890xyz' }])[0]).toEqual({ kind: 'text', text: expect.not.stringContaining('abcdef1234567890') });
+    const long = mergeRunEvents([], [{ kind: 'text', text: 'a'.repeat(3990) }, { kind: 'text', text: 'b'.repeat(20) }]);
+    expect(long.map((e) => (e.kind === 'text' ? e.text.length : 0))).toEqual([3990, 20]);
     const many = mergeRunEvents([], Array.from({ length: RUN_EVENTS_MAX + 10 }, (_, i) => ({ kind: 'note' as const, text: String(i) })));
     expect(many).toHaveLength(RUN_EVENTS_MAX);
     expect(many[0]).toEqual({ kind: 'note', text: '10' });

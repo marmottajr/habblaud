@@ -46,7 +46,9 @@ function setup() {
       { id: 'r5', status: 'active', title: 'sem horário', triggers: [{ kind: 'webhook', enabled: true }] },
     ] as Record<string, unknown>[],
     run: 'run1',
-    log: '' };
+    log: '',
+    reads: [] as number[],
+    attentionDown: false };
   const inbox = new TeamInbox({
     source: {
       companies: () => [{ companyId: 'co', account: 'c1' }, { companyId: 'outra', account: 'c1' }],
@@ -64,11 +66,17 @@ function setup() {
       if (path === '/cli-auth/me') return ok({ user: { id: `u-${key}` }, companyIds: ['co'] });
       if (path.includes('/issues?status=done')) return ok(state.done);
       if (path.endsWith('/routines')) return ok(state.routines);
-      if (path.includes('/heartbeat-runs?agentId=a1')) return ok([{ id: state.run, status: 'running', startedAt: '2026-01-02T03:00:00.000Z' }]);
+      if (path.includes('/heartbeat-runs?agentId=a1')) return ok([{ id: state.run, status: 'running', startedAt: '2026-01-02T03:00:00.000Z', logBytes: state.log.length }]);
       if (path.startsWith(`/heartbeat-runs/${state.run}/log`)) {
-        const offset = Number(/offset=(\d+)/.exec(path)![1]);
-        return ok({ content: state.log.slice(offset), nextOffset: state.log.length });
+        let offset = Number(/offset=(\d+)/.exec(path)![1]);
+        const limit = Number(/limitBytes=(\d+)/.exec(path)![1]);
+        // Como o Paperclip: alinhado, começa na linha seguinte.
+        if (path.includes('alignStartToRecord=true') && offset > 0 && state.log[offset - 1] !== '\n') offset = state.log.indexOf('\n', offset) + 1;
+        state.reads.push(offset);
+        const content = state.log.slice(offset, offset + limit);
+        return ok({ content, nextOffset: offset + content.length });
       }
+      if (path.includes('/attention') && state.attentionDown) return { status: 500, data: {} };
       if (path.includes('/attention')) return ok({ items: [item('review', 'i1', `u-${key}`), item('review', 'i9', 'u-outro'), item('approval', 'p1', `u-${key}`), item('issue_thread_interaction', 'q1', `u-${key}`, 'interaction')] });
       if (path.endsWith('/attachments')) return ok([{ id: ID_PNG, originalFilename: 'arte.png', contentType: 'image/png', byteSize: 8 }]);
       if (path.endsWith('/comments')) return ok([{ id: 'm1', authorAgentId: 'a1', body: `pronto [relatório](/api/attachments/${ID_HTML}/content)`, createdAt: '2026-01-02T03:00:00.000Z' }]);
@@ -150,6 +158,33 @@ describe('agenda e execução', () => {
     expect((await t.inbox.runLog('sem@example.com', 'paperclip:a1', null, 0)).body).toMatchObject({ linked: false });
   });
 
+  it('registro grande abre pelo final e uma linha maior que o pedaço não trava a leitura', async () => {
+    const t = setup();
+    const ev = (text: string) => `${JSON.stringify({ stream: 'stdout', chunk: JSON.stringify({ type: 'acpx.result', summary: text }) })}\n`;
+    const huge = `${JSON.stringify({ stream: 'stdout', chunk: 'x'.repeat(600 * 1024) })}\n`;
+    t.state.log = ev('começo') + 'y'.repeat(700 * 1024) + '\n' + ev('fim');
+    const first = (await t.inbox.runLog('ana@example.com', 'paperclip:a1', null, 0)).body as RunView;
+    expect(first.events).toEqual([{ kind: 'result', text: 'fim' }]);
+    expect(t.state.reads[0]).toBeGreaterThan(0);
+    expect(first.next).toBe(t.state.log.length);
+    t.state.log += huge + ev('depois');
+    const more = (await t.inbox.runLog('ana@example.com', 'paperclip:a1', first.run!, first.next)).body as RunView;
+    expect(more.events).toEqual([{ kind: 'result', text: 'depois' }]);
+    expect(more.next).toBe(t.state.log.length);
+  });
+
+  it('uma linha por horário da rotina', async () => {
+    const t = setup();
+    t.state.routines = [{ id: 'r1', status: 'active', title: 'duas vezes', triggers: [
+      { id: 'tA', kind: 'schedule', enabled: true, cronExpression: '0 18 * * *', nextRunAt: '2026-01-02T21:00:00.000Z' },
+      { id: 'tB', kind: 'schedule', enabled: true, cronExpression: '0 9 * * *', nextRunAt: '2026-01-02T12:00:00.000Z' },
+      { id: 'tC', kind: 'schedule', enabled: false, nextRunAt: '2026-01-02T10:00:00.000Z' },
+    ] }];
+    const a = (await t.inbox.agenda('ana@example.com')).body as AgendaList;
+    expect(a.items.map((i) => i.cron)).toEqual(['0 9 * * *', '0 18 * * *']);
+    expect(new Set(a.items.map((i) => i.ref)).size).toBe(2);
+  });
+
   it('rotas', () => {
     expect(teamRoute('/api/team/agenda')).toEqual({ agenda: true });
     expect(teamRoute('/api/team/agenda/0123456789abcdef/run')).toEqual({ agenda: true, ref: '0123456789abcdef' });
@@ -175,6 +210,9 @@ describe('recentes', () => {
     expect(sent.status).toBe(200);
     expect(t.writes.at(-1)).toMatchObject({ key: 'ana', method: 'POST', path: '/issues/d2/comments' });
     expect((await t.act('ana@example.com', r.items[0].ref, 'approve', { rev: d.rev })).status).toBe(409);
+    // Pendências fora do ar não impedem abrir uma tarefa de Recentes.
+    t.state.attentionDown = true;
+    expect((await t.inbox.detail('ana@example.com', r.items[1].ref)).status).toBe(200);
   });
 });
 

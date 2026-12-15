@@ -27,7 +27,8 @@ const parse = (line: string): Rec | undefined => {
 function event(line: Rec): RunEvent | undefined {
   const chunk = typeof line.chunk === 'string' ? line.chunk.trim() : '';
   if (!chunk) return undefined;
-  if (line.stream === 'stderr') return { kind: 'note', text: cut(chunk, NOTE_MAX) };
+  // stderr pode trazer a saída de um comando ou o corpo de uma resposta: não vai à página.
+  if (line.stream !== 'stdout') return undefined;
   const e = chunk.startsWith('{') ? parse(chunk) : undefined;
   if (!e) return chunk.startsWith('[paperclip]') ? { kind: 'note', text: cut(chunk.slice('[paperclip]'.length).trim(), NOTE_MAX) } : undefined;
   const id = typeof e.toolCallId === 'string' ? e.toolCallId : '';
@@ -69,8 +70,13 @@ export function readRunLog(content: string): { events: RunEvent[]; consumed: num
 export function mergeRunEvents(list: RunEvent[], more: RunEvent[]): RunEvent[] {
   for (const e of more) {
     const last = list.at(-1);
-    if (e.kind === 'text' && last?.kind === 'text') {
-      last.text = cut(last.text + e.text, TEXT_MAX);
+    // Texto seguido vira um só (mascarado de novo: um segredo pode vir partido em pedaços); passou do limite, outro.
+    if (e.kind === 'text' && last?.kind === 'text' && last.text.length + e.text.length <= TEXT_MAX) {
+      last.text = maskSecrets(last.text + e.text);
+      continue;
+    }
+    if (e.kind === 'text') {
+      list.push({ kind: 'text', text: cut(e.text, TEXT_MAX) });
       continue;
     }
     if (e.kind === 'tool') {

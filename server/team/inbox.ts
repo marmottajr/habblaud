@@ -223,10 +223,14 @@ export class TeamInbox {
 
   /** O item das duas visões com esta referência (pendências primeiro). */
   private async find(email: string, mine: Mine, ref: string, fresh: boolean): Promise<Entry | undefined> {
+    let error: unknown;
     for (const view of ['mine', 'recent'] as const) {
-      const found = (await this.entries(email, mine, fresh, view)).find((e) => e.ref === ref);
+      // Uma visão fora do ar não impede achar o item na outra.
+      const list = await this.entries(email, mine, fresh, view).catch((e: unknown) => ((error = e), []));
+      const found = list.find((e) => e.ref === ref);
       if (found) return found;
     }
+    if (error) throw error;
     return undefined;
   }
 
@@ -610,32 +614,35 @@ export class TeamInbox {
         const id = str(r.id);
         const status = str(r.status);
         if (!id || (status !== 'active' && status !== 'paused')) continue;
-        const trigger = recs(r.triggers).find((t) => t.kind === 'schedule' && t.enabled !== false);
-        if (!trigger) continue;
+        const schedules = recs(r.triggers).filter((t) => t.kind === 'schedule' && t.enabled !== false);
         const paused = status === 'paused';
-        const next = paused ? NaN : Date.parse(str(trigger.nextRunAt) ?? '');
-        const agentId = str(r.assigneeAgentId);
-        const office = agentId && this.deps.source.target(`paperclip:${agentId}`) ? `paperclip:${agentId}` : undefined;
-        const agent = agentId ? this.deps.source.agentName(agentId) : undefined;
-        const last = rec(r.lastRun);
-        const lastAt = Date.parse(str(last.completedAt) ?? str(last.triggeredAt) ?? '');
-        const ref = opaque(`${c.companyId}|routine|${id}`);
-        out.push({
-          id,
-          companyId: c.companyId,
-          item: {
-            ref,
-            title: shown(str(r.title) ?? tr('sem título'), 200),
-            account: c.account,
-            paused,
-            ...(agent ? { agent } : {}),
-            ...(office ? { agentId: office } : {}),
-            ...(Number.isFinite(next) ? { next } : {}),
-            ...(str(trigger.cronExpression) ? { cron: shown(trigger.cronExpression, 100) } : {}),
-            ...(str(trigger.timezone) ? { timezone: shown(trigger.timezone, 64) } : {}),
-            ...(Number.isFinite(lastAt) ? { last: { at: lastAt, ok: !str(last.failureReason) && str(last.status) !== 'failed' } } : {}),
-          },
-        });
+        // Uma linha por horário; pausada (ou sem horário), uma só.
+        const timed = paused ? [] : schedules.filter((t) => Number.isFinite(Date.parse(str(t.nextRunAt) ?? '')));
+        for (const trigger of timed.length ? timed : schedules.slice(0, 1)) {
+          const next = paused ? NaN : Date.parse(str(trigger.nextRunAt) ?? '');
+          const agentId = str(r.assigneeAgentId);
+          const office = agentId && this.deps.source.target(`paperclip:${agentId}`) ? `paperclip:${agentId}` : undefined;
+          const agent = agentId ? this.deps.source.agentName(agentId) : undefined;
+          const last = rec(r.lastRun);
+          const lastAt = Date.parse(str(last.completedAt) ?? str(last.triggeredAt) ?? '');
+          const ref = opaque(`${c.companyId}|routine|${id}|${str(trigger.id) ?? ''}`);
+          out.push({
+            id,
+            companyId: c.companyId,
+            item: {
+              ref,
+              title: shown(str(r.title) ?? tr('sem título'), 200),
+              account: c.account,
+              paused,
+              ...(agent ? { agent } : {}),
+              ...(office ? { agentId: office } : {}),
+              ...(Number.isFinite(next) ? { next } : {}),
+              ...(str(trigger.cronExpression) ? { cron: shown(trigger.cronExpression, 100) } : {}),
+              ...(str(trigger.timezone) ? { timezone: shown(trigger.timezone, 64) } : {}),
+              ...(Number.isFinite(lastAt) ? { last: { at: lastAt, ok: !str(last.failureReason) && str(last.status) !== 'failed' } } : {}),
+            },
+          });
+        }
       }
     }
     // As próximas primeiro; pausadas e sem horário no fim.
@@ -673,8 +680,6 @@ export class TeamInbox {
     const body = await readJson(req);
     const draft = body && text(body.draft, 100);
     if (!draft) return done(fail(400, tr('pedido inválido')));
-    if (this.busy.has(ref)) return done(fail(409, tr('essa ação já está em andamento')));
-    this.busy.add(ref);
     try {
       const mine = await this.mine(email);
       if (!mine) return done(fail(403, tr('sua conta do Paperclip ainda não está ligada ao escritório')));
@@ -683,15 +688,21 @@ export class TeamInbox {
       log.account = found.item.account;
       log.target = found.id;
       log.role = this.deps.acl.roleOf(email, log.account);
+      // Papel antes da trava: quem só lê não segura a rotina de quem pode rodar.
       if (log.role === 'viewer') return done(fail(403, tr('seu papel não permite esta ação')));
-      if (!entry('attempt', 0)) return done(fail(503, tr('o registro de ações está indisponível; nada foi feito')));
-      // A chave vem do clique (`draft`): se a resposta se perder, o reenvio não roda de novo.
-      const r = await mine.call('POST', `/routines/${enc(found.id)}/run`, { source: 'manual', idempotencyKey: stableUuid(email, ref, draft) });
-      return done(r.status >= 200 && r.status < 300 ? { status: 200, body: { ok: true } } : refused(r.status));
+      const lock = `routine|${found.id}`;
+      if (this.busy.has(lock)) return done(fail(409, tr('essa ação já está em andamento')));
+      this.busy.add(lock);
+      try {
+        if (!entry('attempt', 0)) return done(fail(503, tr('o registro de ações está indisponível; nada foi feito')));
+        // A chave vem do clique (`draft`): se a resposta se perder, o reenvio não roda de novo.
+        const r = await mine.call('POST', `/routines/${enc(found.id)}/run`, { source: 'manual', idempotencyKey: stableUuid(email, found.id, draft) });
+        return done(r.status >= 200 && r.status < 300 ? { status: 200, body: { ok: true } } : refused(r.status));
+      } finally {
+        this.busy.delete(lock);
+      }
     } catch (e) {
       return done(e instanceof Upstream ? refused(e.status) : unreachable());
-    } finally {
-      this.busy.delete(ref);
     }
   }
 
@@ -712,18 +723,30 @@ export class TeamInbox {
       const id = str(latest?.id);
       if (!latest || !id) return { status: 200, body: { linked: true, running: false, events: [], next: 0 } satisfies RunView };
       const ref = opaque(`${target.companyId}|run|${id}`);
-      let at = ref === run && Number.isSafeInteger(offset) && offset > 0 ? offset : 0;
+      const continuing = ref === run && Number.isSafeInteger(offset) && offset > 0;
+      // Primeira leitura: só o final do registro, a partir do começo de uma linha (alignStartToRecord).
+      const size = typeof latest.logBytes === 'number' ? latest.logBytes : Number(latest.logBytes);
+      let at = continuing ? offset : Number.isSafeInteger(size) ? Math.max(0, size - LOG_CHUNK) : 0;
+      let align = !continuing && at > 0;
       const status = str(latest.status) ?? '';
       const events: RunView['events'] = [];
-      // Primeira leitura: até alguns pedaços, guardando o final; depois, um pedaço por pedido.
-      for (let i = 0; i < (at ? 1 : LOG_CHUNKS_MAX); i++) {
-        const log = rec(await this.get(mine.call, `/heartbeat-runs/${enc(id)}/log?offset=${at}&limitBytes=${LOG_CHUNK}`));
+      // Atrasado (registro crescendo rápido): até alguns pedaços por pedido.
+      for (let i = 0; i < LOG_CHUNKS_MAX; i++) {
+        const log = rec(await this.get(mine.call, `/heartbeat-runs/${enc(id)}/log?offset=${at}&limitBytes=${LOG_CHUNK}${align ? '&alignStartToRecord=true' : ''}`));
         const content = typeof log.content === 'string' ? log.content : '';
+        const bytes = new TextEncoder().encode(content).length;
         const read = readRunLog(content);
         mergeRunEvents(events, read.events);
-        at += read.consumed;
-        if (!content || read.consumed === 0 || new TextEncoder().encode(content).length < LOG_CHUNK) break;
+        // Alinhado, o Paperclip pode ter pulado o começo: o que vale é o próximo offset dele.
+        const start = align && typeof log.nextOffset === 'number' ? log.nextOffset - bytes : at;
+        align = false;
+        // Linha maior que o pedaço: pula o pedaço; o resto dela não é JSON e é ignorado no próximo.
+        at = start + (read.consumed || (bytes >= LOG_CHUNK ? bytes : 0));
+        if (bytes < LOG_CHUNK) break;
       }
+      // A permissão pode ter mudado durante as leituras.
+      const now = this.deps.acl.accountsOf(email);
+      if (!now || !allows(now, target.account)) return fail(404, tr('agente não encontrado'));
       const started = Date.parse(str(latest.startedAt) ?? '');
       const finished = Date.parse(str(latest.finishedAt) ?? '');
       const body: RunView = {
