@@ -791,4 +791,10 @@ export class CodexSource implements AgentSource, CodexLive {
       return false;
     }
   }
+
+  applyUsage(account: string | undefined, rateLimits: Record<string, unknown>): boolean {
+    // A conta como a de um evento sem thread (id, pasta, nome; com uma conta só, ela).
+    const acc = this.hooks.accountFor(account, {}, '');
+    return acc ? this.usage.applyReading(acc, rateLimits) : false;
+  }
 }

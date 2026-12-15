@@ -882,6 +882,57 @@ describe('fonte do Codex: uso do plano', () => {
     ctx.poll();
     expect(ctx.accounts.list(new Map())[0].usage).toMatchObject({ fetchedAt: at, fiveHour: { utilization: 20 } });
   });
+
+  /** rate_limits como o hook manda o que leu no app-server do Codex (account/rateLimits/read): o formato dos rollouts. */
+  const READ = {
+    limit_id: 'codex',
+    primary: { used_percent: 100, window_minutes: 300, resets_at: 1_900_000_000 },
+    secondary: { used_percent: 16, window_minutes: 10080, resets_at: 1_900_500_000 },
+    plan_type: 'plus',
+    rate_limit_reached_type: 'rate_limit_reached',
+  };
+
+  it('uso lido no próprio Codex pelo hook: vale como uma leitura de agora, vence o rollout mais velho e a releitura de 60 s não o desfaz', () => {
+    const ctx = setup();
+    const old = ctx.now() - 3 * 3600_000;
+    ctx.home.rollout(T, [R.meta(T, { at: old }), R.tokens({ input: 1, output: 1, at: old, rateLimits: { primary: { used: 8 }, plan: 'plus' } })], { mtime: old });
+    ctx.source.boot();
+    const usage = () => ctx.accounts.list(new Map())[0].usage;
+    expect(usage()).toMatchObject({ fetchedAt: old, fiveHour: { utilization: 8 } });
+
+    expect(ctx.source.applyUsage('.codex', READ)).toBe(true);
+    expect(ctx.accounts.list(new Map())[0]).toMatchObject({
+      plan: 'Plus',
+      usageStatus: 'ok',
+      usage: { source: 'codex', fetchedAt: ctx.now(), fiveHour: { utilization: 100, resetsAt: 1_900_000_000_000 }, sevenDay: { utilization: 16, resetsAt: 1_900_500_000_000 } },
+    });
+    ctx.advance(USAGE_RESCAN_MS);
+    ctx.poll();
+    expect(usage()).toMatchObject({ fiveHour: { utilization: 100 } });
+  });
+
+  it('uso do hook: a conta pelo id, pela pasta ou a única; rate_limits de outra cota ou sem janela nenhuma: false, nada muda', () => {
+    const ctx = setup();
+    ctx.source.boot();
+    expect(ctx.source.applyUsage(ctx.home.dir, READ)).toBe(true);
+    expect(ctx.source.applyUsage(undefined, { ...READ, primary: { used_percent: 40, window_minutes: 300 } })).toBe(true);
+    expect(ctx.accounts.list(new Map())[0].usage).toMatchObject({ fiveHour: { utilization: 40 } });
+    ctx.advance(1_000);
+    expect(ctx.source.applyUsage('.codex', { ...READ, limit_id: 'codex_bengalfox' })).toBe(false);
+    expect(ctx.source.applyUsage('.codex', { limit_id: 'codex', primary: null, secondary: null })).toBe(false);
+    expect(ctx.source.applyUsage('.codex', {})).toBe(false);
+    expect(ctx.accounts.list(new Map())[0].usage).toMatchObject({ fiveHour: { utilization: 40 } });
+  });
+
+  it('uso do hook com duas contas: vai só para a conta dele; conta desconhecida: false', () => {
+    const ctx = setup({ names: ['.codex', '.codex-trabalho'] });
+    ctx.source.boot();
+    expect(ctx.source.applyUsage('.codex-trabalho', READ)).toBe(true);
+    expect(ctx.source.applyUsage('.codex-outra', READ)).toBe(false);
+    const byId = new Map(ctx.accounts.list(new Map()).map((a) => [a.id, a.usage]));
+    expect(byId.get('.codex-trabalho')).toMatchObject({ fiveHour: { utilization: 100 } });
+    expect(byId.get('.codex')).toBeUndefined();
+  });
 });
 
 describe('fonte do Codex: eventos de hook', () => {

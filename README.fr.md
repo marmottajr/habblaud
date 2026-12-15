@@ -740,10 +740,17 @@ seulement : Codex n'indique pas le coût). La pastille du compte Codex est évid
   entre dans la file de la session et Codex le prend quand il a fini ce qu'il est en train de faire (jusqu'à une dizaine
   de secondes plus tard). En mode Node, Habblaud lance lui-même la commande ; **dans Docker**, laissez tourner
   `npm run codex:bridge` sur le Mac (le conteneur ne voit pas votre Codex).
-- **Utilisation du forfait :** elle provient des fichiers de Codex eux-mêmes et ne se met à jour que pendant qu'une
-  session tourne (sans session ouverte, Habblaud relit toutes les minutes, pour attraper une session courte déjà
-  fermée) ; la carte n'affiche que les jauges que le forfait comporte (avec un forfait uniquement hebdomadaire,
-  seulement la semaine), l'âge des chiffres et « sans quota » quand l'espace de travail n'a plus de crédits.
+- **Utilisation du forfait :** avec les hooks, au début et à la fin de chaque session et à la fin de chaque tour, le
+  hook interroge Codex lui-même, en arrière-plan (`codex app-server`, `account/rateLimits/read`, qui ne fait tourner
+  aucun modèle), et envoie les chiffres à `POST /api/codex/usage` : la carte montre l'utilisation du moment, y compris
+  celle des exécutions qui n'écrivent aucun fichier (`codex exec --ephemeral`). Chaque compte (`CODEX_HOME`) est lu au
+  plus toutes les 5 minutes, et seulement par les événements de la session principale (ceux d'un sous-agent ne le lisent
+  pas). Le hook utilise `HABBLAUD_CODEX_BIN` ; sous Windows, le `codex.exe` de l'extension VS Code la plus récente ;
+  sinon le `codex` du PATH. Sans les hooks, l'utilisation provient des fichiers de Codex eux-mêmes et ne se met à jour
+  que pendant qu'une session tourne (sans session ouverte, Habblaud relit toutes les minutes, pour attraper une session
+  courte déjà fermée). La carte n'affiche que les jauges que le forfait comporte (avec un forfait uniquement
+  hebdomadaire, seulement la semaine), l'âge des chiffres et « sans quota » quand l'espace de travail n'a plus de
+  crédits.
 - **Lancé par une session de Claude Code :** un `codex exec` qu'une session de Claude Code lance (un relecteur dans une
   copie isolée du projet, par exemple) entre dans la salle de cette session, et non dans une salle au nom du dossier
   temporaire. Le processus hérite de `CLAUDE_CODE_SESSION_ID` et le hook l'envoie avec l'événement ; si cette session
@@ -877,8 +884,8 @@ Vous voulez voir le bureau plein sans avoir de sessions ouvertes ?
 ## Comptes et utilisation (5 heures et semaine)
 
 > Les comptes **Codex** sont pris en compte automatiquement (chaque dossier `~/.codex*` ou `CODEX_HOME` est un compte ; la
-> lettre vient d'un `alias x='CODEX_HOME=… codex'`, s'il y en a un) et leur utilisation provient des fichiers de Codex ;
-> voir [Codex](#codex). Le reste de cette section concerne Claude Code.
+> lettre vient d'un `alias x='CODEX_HOME=… codex'`, s'il y en a un) et leur utilisation provient de Codex lui-même (avec
+> les hooks) ou de ses fichiers ; voir [Codex](#codex). Le reste de cette section concerne Claude Code.
 
 Si vous utilisez plus d'un compte Claude Code (par exemple, un raccourci `c` avec `~/.claude` et un `d` avec
 `CLAUDE_CONFIG_DIR=~/.claude-conta2`), Habblaud les affiche tous ensemble : chaque agent porte la pastille de son compte
@@ -1307,7 +1314,10 @@ conteneur.
   Hors `codex:install`, la seule écriture là-bas est celle de Codex lui-même : le `codex queue` qui remet un message
   garde la file dans son état (uniquement quand vous en envoyez un). Les messages à Codex appellent le même
   avertissement que ceux de Claude Code : n'importe quel programme de cette machine qui parle à Habblaud peut déposer un
-  message dans la file d'une session.
+  message dans la file d'une session. Pour l'utilisation du forfait, le hook lance `codex app-server` avec le dossier de
+  la session et demande `account/rateLimits/read` : c'est Codex lui-même qui interroge OpenAI, avec sa propre connexion,
+  et le hook n'envoie à Habblaud que les fenêtres, les pourcentages, le forfait et si la limite est atteinte (aucun
+  identifiant de compte ni jeton).
 - **Ce qui apparaît à l'écran :** des résumés des activités (outil, fichier, commande ou requête), les titres des
   sessions, les tâches et les statistiques (et, dans le terminal, la conversation). N'exposez pas le port sur des réseaux
   auxquels vous ne faites pas confiance.
