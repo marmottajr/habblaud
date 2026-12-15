@@ -96,7 +96,7 @@ export class HoverTip implements UiComponent {
     }
     setText(this.name, a.name);
     // Só no modo equipe: fora dele uma ferramenta externa pode se chamar "paperclip".
-    const role = access().inbox && a.id.startsWith('paperclip:') ? a.role : '';
+    const role = access().team && a.id.startsWith('paperclip:') ? a.role : '';
     setText(this.role, role);
     setHidden(this.role, !role);
     updateAccountChip(this.chip, this.ctx.account(a.account), a.account, a.provider);

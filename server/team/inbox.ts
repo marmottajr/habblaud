@@ -42,7 +42,7 @@ export interface InboxSource {
 export interface InboxDeps {
   source: InboxSource;
   /** Chamadas e anexos com a chave do arquivo, lida uma vez; undefined = arquivo ilegível ou vazio. */
-  paperclip(keyFile: string): { call: PaperclipCall; files: PaperclipFiles } | undefined;
+  paperclip(keyFile: string): { call: PaperclipCall; files: PaperclipFiles; key: string } | undefined;
   acl: {
     accountsOf(email: string): AccountSet | undefined;
     roleOf(email: string, account: string | undefined): Role;
@@ -110,6 +110,9 @@ interface Entry {
 interface Mine {
   call: PaperclipCall;
   files: PaperclipFiles;
+  /** Arquivo e impressão da chave validada em `/cli-auth/me`. */
+  file: string;
+  key: string;
   me: string;
   /** Empresas que a chave alcança. */
   companies: Set<string>;
@@ -186,12 +189,12 @@ export class TeamInbox {
     const file = this.deps.acl.keyFile(email);
     const client = file ? this.deps.paperclip(file) : undefined;
     if (!client) return undefined;
-    const { call, files } = client;
+    const { call, files, key } = client;
     // Perguntado a cada vez: a chave do arquivo pode ter sido trocada (outra conta).
     const who = rec(await this.get(call, '/cli-auth/me'));
     const me = str(rec(who.user).id);
     if (!me) throw new Upstream(502);
-    return { call, files, me, companies: new Set(Array.isArray(who.companyIds) ? who.companyIds.filter((x): x is string => typeof x === 'string') : []) };
+    return { call, files, file, key, me, companies: new Set(Array.isArray(who.companyIds) ? who.companyIds.filter((x): x is string => typeof x === 'string') : []) };
   }
 
   private async entries(email: string, mine: Mine, fresh: boolean, view: InboxView = 'mine'): Promise<Entry[]> {
@@ -642,7 +645,7 @@ export class TeamInbox {
               title: shown(str(r.title) ?? tr('sem título'), 200),
               account: c.account,
               paused,
-              canRun: this.deps.acl.roleOf(email, c.account) !== 'viewer',
+              canRun: false,
               ...(agent ? { agent } : {}),
               ...(office ? { agentId: office } : {}),
               ...(Number.isFinite(next) ? { next } : {}),
@@ -655,7 +658,10 @@ export class TeamInbox {
       }
     }
     // As próximas primeiro; pausadas e sem horário no fim. A permissão pode ter mudado durante as leituras.
-    return out.filter((r) => this.allowedNow(email, r.item.account)).sort((a, b) => (a.item.next ?? Infinity) - (b.item.next ?? Infinity));
+    return out
+      .filter((r) => this.allowedNow(email, r.item.account))
+      .map((r) => ((r.item.canRun = this.deps.acl.roleOf(email, r.item.account) !== 'viewer'), r))
+      .sort((a, b) => (a.item.next ?? Infinity) - (b.item.next ?? Infinity));
   }
 
   async agenda(email: string): Promise<ActionReply> {
@@ -707,6 +713,9 @@ export class TeamInbox {
         const again = await this.mine(email);
         if (!again || again.me !== mine.me || !again.companies.has(found.companyId) || this.deps.acl.roleOf(email, log.account) === 'viewer') return done(fail(409, tr('o item mudou; confira antes de agir')));
         if (!entry('attempt', 0)) return done(fail(503, tr('o registro de ações está indisponível; nada foi feito')));
+        // Última conferência, sem espera até o envio: a chave validada continua a da pessoa.
+        const file = this.deps.acl.keyFile(email);
+        if (file !== again.file || this.deps.paperclip(file)?.key !== again.key) return done(fail(409, tr('o item mudou; confira antes de agir')));
         // A chave vem do clique (`draft`): se a resposta se perder, o reenvio não roda de novo.
         const r = await again.call('POST', `/routines/${enc(found.id)}/run`, { source: 'manual', idempotencyKey: stableUuid(email, found.id, draft) });
         return done(r.status >= 200 && r.status < 300 ? { status: 200, body: { ok: true } } : refused(r.status));
@@ -745,21 +754,29 @@ export class TeamInbox {
       const events: RunView['events'] = [];
       // Atrasado (registro crescendo rápido): até alguns pedaços por pedido.
       for (let i = 0; i < LOG_CHUNKS_MAX; i++) {
-        const log = rec(await this.get(mine.call, `/heartbeat-runs/${enc(id)}/log?offset=${at}&limitBytes=${LOG_CHUNK}${align ? '&alignStartToRecord=true' : ''}`));
-        const content = typeof log.content === 'string' ? log.content : '';
+        // Alinhado e com um caractere cortado no fim, o tamanho recontado aqui não é o do Paperclip e o início fica
+        // incerto: pede de novo um pouco menos (um dos próximos 3 tamanhos termina num caractere inteiro).
+        let limit = LOG_CHUNK;
+        let log: Record<string, unknown> = {};
+        let content = '';
+        for (let k = 0; k < 4; k++, limit--) {
+          log = rec(await this.get(mine.call, `/heartbeat-runs/${enc(id)}/log?offset=${at}&limitBytes=${limit}${align ? '&alignStartToRecord=true' : ''}`));
+          content = typeof log.content === 'string' ? log.content : '';
+          if (!align || !content.endsWith('\uFFFD')) break;
+        }
         const bytes = new TextEncoder().encode(content).length;
-        const read = readRunLog(content, !running);
+        const full = bytes >= limit;
+        // Pedaço cheio: o fim é uma linha pela metade, então nada é segurado (senão a leitura não anda).
+        const read = readRunLog(content, { final: !running || full, now: this.now() });
         mergeRunEvents(events, read.events);
         const end = typeof log.nextOffset === 'number' && Number.isSafeInteger(log.nextOffset) ? log.nextOffset : at + bytes;
-        // Caractere cortado no fim do pedaço: o tamanho recontado aqui não é o do Paperclip.
-        const exact = !content.endsWith('\uFFFD');
         // Alinhado, o Paperclip pode ter pulado o começo: o início é o fim dele menos o que veio.
-        const start = align ? (exact ? end - bytes : undefined) : at;
+        const start = align ? (content.endsWith('\uFFFD') ? undefined : end - bytes) : at;
         align = false;
-        // Sem como saber o início (ou linha maior que o pedaço): segue do fim do Paperclip; o resto da linha não é
-        // JSON e é ignorado no próximo pedido.
-        at = start !== undefined && read.consumed ? start + read.consumed : start !== undefined && bytes < LOG_CHUNK ? start : end;
-        if (bytes < LOG_CHUNK) break;
+        // Linha maior que o pedaço (ou início incerto): segue do fim do Paperclip; o resto da linha não é JSON e é
+        // ignorado no próximo pedido.
+        at = start !== undefined && (read.consumed || !full) ? start + read.consumed : end;
+        if (!full) break;
       }
       // A permissão pode ter mudado durante as leituras.
       const now = this.deps.acl.accountsOf(email);

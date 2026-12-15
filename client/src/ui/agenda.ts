@@ -63,7 +63,7 @@ export class Agenda implements UiComponent {
   /** A próxima rotina de um agente do escritório, da última leitura. */
   nextFor(agentId: string): AgendaItem | undefined {
     // Horário que já passou não é o próximo (a lista é relida de tempos em tempos).
-    const now = Date.now();
+    const now = this.ctx.now();
     return this.list?.items.find((i) => i.agentId === agentId && i.next !== undefined && i.next > now);
   }
 

@@ -316,7 +316,8 @@ describe('porta do modo equipe', () => {
     expect((await get('/api/agents/o1', auth())).status).toBe(404);
     expect((await get('/api/agents/p1', auth())).status).toBe(200);
     const access = await (await get('/api/access', auth())).json();
-    expect(Object.values(access).filter((v) => v === true)).toEqual([true]);
+    // Só `remote` e o aviso de modo equipe; nenhuma ação.
+    expect(Object.keys(access).filter((k) => access[k] === true).sort()).toEqual(['remote', 'team']);
     expect((await get('/', auth())).status).toBe(200);
   });
 

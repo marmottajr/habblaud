@@ -351,7 +351,8 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   let roles = false;
   const roleLabels: UiComponent = {
     render() {
-      if (team() !== roles) world.setOptions({ roles: (roles = team()) });
+      const on = !!access().team;
+      if (on !== roles) world.setOptions({ roles: (roles = on) });
     },
   };
   const components: UiComponent[] = [roleLabels, inbox, agenda, recent, run, topbar, sidebar, drawer, terminal, pty, history, deliveries, feed, toasts, settings, empty, banner, tip, notifier, splash, timelapse, sound, day, projectCity, updateToaster, quotaToaster, worldDialog, popups, worldChip];

@@ -9,6 +9,8 @@ const NAME_MAX = 200;
 const NOTE_MAX = 500;
 /** Texto do fim que espera o próximo pedido (caracteres); acima disso vai assim mesmo. */
 const HOLD_MAX = 2000;
+/** Sem linha nova há esse tempo, o texto do fim vai assim mesmo (ms). */
+const HOLD_MS = 10_000;
 /** Eventos que a página guarda. */
 export const RUN_EVENTS_MAX = 400;
 
@@ -55,31 +57,50 @@ function event(line: Rec): RunEvent | undefined {
 
 /**
  * Eventos das linhas completas de `content` e quantos bytes elas ocupam (o resto é linha pela metade, lida no próximo
- * pedido). Com a execução em andamento, o texto do fim fica para o próximo pedido (até `HOLD_MAX`): um segredo partido
- * entre dois pedaços só é reconhecido inteiro.
+ * pedido). O texto seguido é juntado e mascarado inteiro antes de virar blocos de `TEXT_MAX`: um segredo partido em
+ * pedaços é reconhecido. Com a execução em andamento (`final` falso), o texto recente do fim espera o próximo pedido
+ * (até `HOLD_MAX` caracteres ou `HOLD_MS` sem linha nova), pelo mesmo motivo.
  */
-export function readRunLog(content: string, final = false): { events: RunEvent[]; consumed: number } {
+export function readRunLog(content: string, opts: { final?: boolean; now?: number } = {}): { events: RunEvent[]; consumed: number } {
   const encoder = new TextEncoder();
-  const lines = content.slice(0, content.lastIndexOf('\n') + 1).split('\n').slice(0, -1);
-  const read: { e?: RunEvent; end: number }[] = [];
+  const read: { e?: RunEvent; end: number; ts: number }[] = [];
   let bytes = 0;
-  for (const raw of lines) {
+  for (const raw of content.slice(0, content.lastIndexOf('\n') + 1).split('\n').slice(0, -1)) {
     bytes += encoder.encode(`${raw}\n`).length;
     const line = raw.trim() ? parse(raw) : undefined;
-    read.push({ e: (line && event(line)) || undefined, end: bytes });
+    read.push({ e: (line && event(line)) || undefined, end: bytes, ts: Date.parse(typeof line?.ts === 'string' ? line.ts : '') });
   }
   let take = read.length;
-  if (!final) {
+  if (!opts.final) {
     let i = read.length;
     let held = 0;
-    for (; i > 0 && (!read[i - 1].e || read[i - 1].e!.kind === 'text'); i--) held += read[i - 1].e?.kind === 'text' ? (read[i - 1].e as { text: string }).text.length : 0;
-    if (held > 0 && held < HOLD_MAX) take = i;
+    for (; i > 0 && read[i - 1].e?.kind !== 'tool' && read[i - 1].e?.kind !== 'result' && read[i - 1].e?.kind !== 'note'; i--) {
+      const e = read[i - 1].e;
+      if (e?.kind === 'text') held += e.text.length;
+    }
+    const last = read.at(-1)?.ts ?? NaN;
+    const recent = opts.now === undefined || !Number.isFinite(last) || opts.now - last < HOLD_MS;
+    // ponytail: um segredo que cruza a soltura (mais de HOLD_MAX de texto seguido) ainda sai partido; raro.
+    if (held > 0 && held < HOLD_MAX && recent) take = i;
   }
-  const events = mergeRunEvents(
-    [],
-    read.slice(0, take).flatMap((r) => (r.e ? [r.e] : [])),
-  );
-  for (const e of events) if (e.kind === 'text') e.text = cut(e.text, TEXT_MAX);
+  const events: RunEvent[] = [];
+  let text = '';
+  const flush = () => {
+    const masked = maskSecrets(text);
+    for (let i = 0; i < masked.length; i += TEXT_MAX) events.push({ kind: 'text', text: masked.slice(i, i + TEXT_MAX) });
+    text = '';
+  };
+  for (const r of read.slice(0, take)) {
+    if (!r.e) continue;
+    if (r.e.kind === 'text') {
+      text += r.e.text;
+      continue;
+    }
+    flush();
+    mergeRunEvents(events, [r.e]);
+  }
+  flush();
+  if (events.length > RUN_EVENTS_MAX) events.splice(0, events.length - RUN_EVENTS_MAX);
   return { events, consumed: take ? read[take - 1].end : 0 };
 }
 
@@ -87,7 +108,7 @@ export function readRunLog(content: string, final = false): { events: RunEvent[]
 export function mergeRunEvents(list: RunEvent[], more: RunEvent[]): RunEvent[] {
   for (const e of more) {
     const last = list.at(-1);
-    // Texto seguido vira um só (a máscara é aplicada no fim, sobre o trecho inteiro); passou do limite, outro bloco.
+    // Blocos já mascarados (readRunLog): texto seguido vira um só; passou do limite, outro bloco.
     if (e.kind === 'text' && last?.kind === 'text' && last.text.length + e.text.length <= TEXT_MAX) {
       last.text += e.text;
       continue;

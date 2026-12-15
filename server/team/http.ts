@@ -254,7 +254,7 @@ export class TeamHttp {
     if (path === '/api/access') {
       // remote: true mostra o "Sair" (vai ao logout do Access) e esconde o modo demonstração.
       const can = !!this.extras(email)?.messages;
-      return send(res, 200, { remote: true, local: false, permissions: can, messages: can, terminal: false, spawn: false, world: false, inbox: !!this.deps.inbox });
+      return send(res, 200, { remote: true, local: false, permissions: can, messages: can, terminal: false, spawn: false, world: false, inbox: !!this.deps.inbox, team: true });
     }
     if (path === '/api/health') return send(res, 200, { ok: true });
     if (path === '/api/stream') return this.attach(req, res, email, set, exp);

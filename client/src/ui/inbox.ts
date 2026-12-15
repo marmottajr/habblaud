@@ -122,8 +122,9 @@ export class Inbox implements UiComponent {
     this.el.style.top = `${Math.round(r.bottom + 8)}px`;
     this.el.style.right = `${Math.max(8, Math.round(innerWidth - r.right - 4))}px`;
     this.el.showPopover();
-    // A conversa que ficou aberta é relida: pode ter saído do acesso da pessoa.
-    if (this.detail) void this.open(this.detail.ref);
+    // A conversa que ficou aberta continua como estava (texto, anexos, rascunho); só é conferida: pode ter saído do
+    // acesso da pessoa.
+    if (this.detail) void this.recheck(this.detail.ref);
     else this.draw();
     this.el.focus();
     void this.load();
@@ -214,6 +215,16 @@ export class Inbox implements UiComponent {
       this.draw();
     } catch (e) {
       if (mine === this.opening) this.back(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  private async recheck(ref: string): Promise<void> {
+    const mine = this.opening;
+    try {
+      await this.call<InboxDetail>(`/${ref}`);
+    } catch (e) {
+      // Só a recusa tira a conversa; falha de rede mantém o que está na tela.
+      if (mine === this.opening && e instanceof Refused && (e.status === 403 || e.status === 404)) this.back(e.message);
     }
   }
 

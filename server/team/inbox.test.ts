@@ -48,6 +48,9 @@ function setup() {
     run: 'run1',
     log: '',
     reads: [] as number[],
+    logBytes: undefined as number | undefined,
+    keyGone: [] as string[],
+    dropKey: '',
     attentionDown: false };
   const inbox = new TeamInbox({
     source: {
@@ -57,6 +60,7 @@ function setup() {
     },
     paperclip: (file) => {
       const key = file.split('/').pop()!;
+      if (state.keyGone?.includes(key)) return undefined;
       const call = async (method: string, path: string, body?: unknown) => {
       const ok = (data: unknown) => ({ status: 200, data });
       if (method !== 'GET') {
@@ -65,16 +69,21 @@ function setup() {
       }
       if (path === '/cli-auth/me') return ok({ user: { id: `u-${key}` }, companyIds: ['co'] });
       if (path.includes('/issues?status=done')) return ok(state.done);
-      if (path.endsWith('/routines')) return ok(state.routines);
-      if (path.includes('/heartbeat-runs?agentId=a1')) return ok([{ id: state.run, status: 'running', startedAt: '2026-01-02T03:00:00.000Z', logBytes: state.log.length }]);
+      if (path.endsWith('/routines')) {
+        if (state.dropKey) state.keyGone.push(state.dropKey);
+        return ok(state.routines);
+      }
+      if (path.includes('/heartbeat-runs?agentId=a1')) return ok([{ id: state.run, status: 'running', startedAt: '2026-01-02T03:00:00.000Z', logBytes: state.logBytes ?? Buffer.byteLength(state.log) }]);
       if (path.startsWith(`/heartbeat-runs/${state.run}/log`)) {
         let offset = Number(/offset=(\d+)/.exec(path)![1]);
         const limit = Number(/limitBytes=(\d+)/.exec(path)![1]);
         // Como o Paperclip: alinhado, começa na linha seguinte.
-        if (path.includes('alignStartToRecord=true') && offset > 0 && state.log[offset - 1] !== '\n') offset = state.log.indexOf('\n', offset) + 1;
+        // Em bytes, como o Paperclip: um caractere cortado vira U+FFFD.
+        const buf = Buffer.from(state.log);
+        if (path.includes('alignStartToRecord=true') && offset > 0 && buf[offset - 1] !== 10) offset = buf.indexOf(10, offset) + 1;
         state.reads.push(offset);
-        const content = state.log.slice(offset, offset + limit);
-        return ok({ content, nextOffset: offset + content.length });
+        const part = buf.subarray(offset, offset + limit);
+        return ok({ content: part.toString('utf8'), nextOffset: offset + part.length });
       }
       if (path.includes('/attention') && state.attentionDown) return { status: 500, data: {} };
       if (path.includes('/attention')) return ok({ items: [item('review', 'i1', `u-${key}`), item('review', 'i9', 'u-outro'), item('approval', 'p1', `u-${key}`), item('issue_thread_interaction', 'q1', `u-${key}`, 'interaction')] });
@@ -87,7 +96,7 @@ function setup() {
         download: async (id: string) => ({ status: 200, type: id === ID_HTML ? 'text/html' : 'image/png', bytes: PNG }),
         upload: async (_company: string, issueId: string, f: { name: string }) => (writes.push({ key, method: 'UPLOAD', path: issueId, body: f.name }), state.during?.(), { status: 201, id: 'novo' }),
       };
-      return { call, files };
+      return { call, files, key };
     },
     acl: {
       accountsOf: (e) => ACL.users.get(e),
@@ -139,6 +148,11 @@ describe('agenda e execução', () => {
     await post(t, 'ana@example.com', ref, { draft: 'd' });
     expect((t.writes.at(-1)!.body as { idempotencyKey: string }).idempotencyKey).toBe(key);
     expect(t.audit.filter((e) => e.kind === 'agenda-run').map((e) => e.result)).toContain('attempt');
+    // Chave desligada durante as leituras: nada é enviado.
+    const before = t.writes.length;
+    t.state.dropKey = 'ana';
+    expect((await post(t, 'ana@example.com', ref, { draft: 'e' })).status).toBe(409);
+    expect(t.writes.length).toBe(before);
   });
 
   it('lê a execução em pedaços, recomeça quando muda e só para quem vê o agente', async () => {
@@ -171,11 +185,36 @@ describe('agenda e execução', () => {
     const first = (await t.inbox.runLog('ana@example.com', 'paperclip:a1', null, 0)).body as RunView;
     expect(first.events).toEqual([{ kind: 'result', text: 'fim' }]);
     expect(t.state.reads[0]).toBeGreaterThan(0);
-    expect(first.next).toBe(t.state.log.length);
+    expect(first.next).toBe(Buffer.byteLength(t.state.log));
     t.state.log += huge + ev('depois');
     const more = (await t.inbox.runLog('ana@example.com', 'paperclip:a1', first.run!, first.next)).body as RunView;
     expect(more.events).toEqual([{ kind: 'result', text: 'depois' }]);
-    expect(more.next).toBe(t.state.log.length);
+    expect(more.next).toBe(Buffer.byteLength(t.state.log));
+  });
+
+  it('texto segurado antes de uma linha enorme não se perde; caractere cortado no alinhamento não pula linha', async () => {
+    const t = setup();
+    const text = `${JSON.stringify({ stream: 'stdout', chunk: JSON.stringify({ type: 'acpx.text_delta', text: 'antes' }) })}\n`;
+    const res = (s: string) => `${JSON.stringify({ stream: 'stdout', chunk: JSON.stringify({ type: 'acpx.result', summary: s }) })}\n`;
+    t.state.log = res('r1') + text;
+    const a = (await t.inbox.runLog('ana@example.com', 'paperclip:a1', null, 0)).body as RunView;
+    expect(a.events).toEqual([{ kind: 'result', text: 'r1' }]);
+    t.state.log += `${JSON.stringify({ stream: 'stderr', chunk: 'z'.repeat(600 * 1024) })}\n` + res('depois');
+    const b = (await t.inbox.runLog('ana@example.com', 'paperclip:a1', a.run!, a.next)).body as RunView;
+    expect(b.events).toEqual([{ kind: 'text', text: 'antes' }, { kind: 'result', text: 'depois' }]);
+    // O registro cresceu depois do tamanho informado: o pedaço alinhado termina no meio de um caractere de 4 bytes de
+    // uma linha curta, que não pode ser pulada.
+    const t2 = setup();
+    const head = res('h');
+    const emoji = res('😀'.repeat(50));
+    const prefix = Buffer.byteLength(emoji.slice(0, emoji.indexOf('😀')));
+    const lenA = 524288 - prefix - 4 * 10 - 2;
+    const filler = res('a'.repeat(lenA - Buffer.byteLength(res(''))));
+    t2.state.log = head + filler + emoji + res('fim');
+    t2.state.logBytes = 524288 + 5;
+    const c = (await t2.inbox.runLog('ana@example.com', 'paperclip:a1', null, 0)).body as RunView;
+    const d = (await t2.inbox.runLog('ana@example.com', 'paperclip:a1', c.run!, c.next)).body as RunView;
+    expect([...c.events, ...d.events].slice(-2)).toEqual([{ kind: 'result', text: '😀'.repeat(50) }, { kind: 'result', text: 'fim' }]);
   });
 
   it('uma linha por horário da rotina', async () => {

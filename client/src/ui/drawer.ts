@@ -378,7 +378,7 @@ class AgentView {
     this.social = new SocialSection(ctx);
     this.perm = new PermissionCard(ctx);
     this.controls = new TeamControls();
-    this.workSec = section(tr('Trabalho'), this.controls.el);
+    this.workSec = section(tr('Nova tarefa'), this.controls.el);
 
     this.tasksBar = createProgress(tr('Progresso das tarefas'));
     const tasksList = h('ul', { class: 'ui-tasks' });
@@ -665,6 +665,7 @@ class AgentView {
     // Depois da caixa: os botões só valem quando ela está pronta para mandar.
     this.reply.render(live ? a : undefined);
     setHidden(this.workSec.el, !this.controls.render(live ? a : undefined));
+    if (a) setText(this.workSec.title, tr('Nova tarefa para {0}', [a.name]));
 
     // Vida social (personalidade, carteira, rodas): só de quem está no escritório.
     if (live) this.social.render(a.id, now);

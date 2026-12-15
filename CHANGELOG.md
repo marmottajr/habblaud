@@ -16,6 +16,8 @@ do meio (0.**3**.0).
   (`HABBLAUD_TEAM=1`), e os agentes do Paperclip no escritório, uma conta por empresa.
 - **Salas por setor no modo equipe:** com HABBLAUD_PAPERCLIP_SECTORS_FILE (JSON com os setores e os agentes de cada
   um), cada setor vira uma sala de trabalho; mudar o arquivo move o personagem, sem reiniciar.
+- **"Nova tarefa" no card do agente (modo equipe):** a seção antes chamada "Trabalho" diz para quem é a tarefa, que o
+  primeiro campo é o título e que o botão cria a tarefa no Paperclip, atribuída ao agente e criada por você.
 - **Cargo dos agentes do Paperclip:** aparece embaixo do nome no escritório, cortado se for longo, e inteiro ao passar
   o mouse.
 - **Recentes, Agenda e execução no modo equipe:** no lugar de "Meu dia", do timelapse e do terminal, que lá não

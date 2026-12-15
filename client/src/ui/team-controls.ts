@@ -17,12 +17,14 @@ export class TeamControls {
   private resume: HTMLButtonElement;
   private cancel: HTMLButtonElement;
   private status: HTMLElement;
+  private note: HTMLElement;
 
   constructor() {
-    this.title = h('input', { class: 'ui-perm__reason ui-work__title', type: 'text', attrs: { maxlength: 200, placeholder: tr('Título da tarefa'), 'aria-label': tr('Título da tarefa') } });
-    this.description = h('textarea', { class: 'ui-perm__reason', attrs: { rows: 2, maxlength: 4000, placeholder: tr('Detalhes (opcional)'), 'aria-label': tr('Detalhes (opcional)') } });
-    this.create = h('button', { class: 'ui-btn', type: 'submit' }, tr('Pedir trabalho'));
-    const form = (this.form = h('form', { class: 'ui-work__form' }, this.title, this.description, this.create));
+    this.title = h('input', { class: 'ui-perm__reason ui-work__title', type: 'text', attrs: { maxlength: 200, placeholder: tr('O que fazer (título da tarefa)'), 'aria-label': tr('O que fazer (título da tarefa)') } });
+    this.description = h('textarea', { class: 'ui-perm__reason', attrs: { rows: 2, maxlength: 4000, placeholder: tr('Detalhes, contexto, links (opcional)'), 'aria-label': tr('Detalhes, contexto, links (opcional)') } });
+    this.create = h('button', { class: 'ui-btn', type: 'submit' }, tr('Criar tarefa no Paperclip'));
+    this.note = h('p', { class: 'ui-msg__tip' });
+    const form = (this.form = h('form', { class: 'ui-work__form' }, this.title, this.description, this.create, this.note));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const title = this.title.value.trim();
@@ -62,6 +64,7 @@ export class TeamControls {
       this.agentId = agent.id;
       this.title.value = this.description.value = '';
       this.say('');
+      setText(this.note, tr('Vai para o Paperclip atribuída a {0}, criada por você.', [agent.name]));
     }
     const admin = team.role === 'admin';
     this.run = team.run;

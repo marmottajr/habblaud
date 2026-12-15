@@ -451,6 +451,8 @@ export interface AccessInfo {
   spawn: boolean;
   /** Modo equipe: tem a lista de pendências (GET /api/team/inbox). */
   inbox?: boolean;
+  /** Modo equipe (com ou sem as ações do Paperclip): mostra o cargo dos agentes do Paperclip. */
+  team?: boolean;
   /**
    * Pode usar a conta do Habblaud World (/api/world/*): recurso ligado (HABBLAUD_WORLD), trava do terminal e porta local
    * com Host local. Ausente em servidores antigos.
