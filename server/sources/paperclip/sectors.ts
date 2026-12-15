@@ -1,5 +1,5 @@
 // Setores do escritório do Paperclip: um arquivo JSON (fora do repo) diz em que sala de trabalho cada agente fica.
-//   { "default": "Geral", "sectors": { "Marketing": ["Marina", "Bia"], "Vendas": ["Henrique"] } }
+//   { "default": "Geral", "sectors": { "Marketing": ["Ana", "Beto"], "Vendas": ["Caca"] } }
 // O Paperclip não tem "setor" no cadastro, então a ligação é pelo nome do agente. Quem não está no arquivo vai para a sala
 // `default` (padrão: nenhuma divisão, tudo na sala da empresa, como antes).
 export interface Sectors {
