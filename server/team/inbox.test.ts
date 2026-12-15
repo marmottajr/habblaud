@@ -346,6 +346,9 @@ describe('pendências de cada pessoa', () => {
     // Tarefa só da pessoa, sem agente nenhum: vale o papel da conta (rotina sem agente segue só leitura).
     const own = setup();
     own.state.noAgent = true;
+    // De outra pessoa, mesmo sem agente: só vê.
+    expect((await own.open('rui@example.com')).approve).toBeUndefined();
+    own.state.issue.assigneeUserId = 'u-rui';
     const d0 = await own.open('rui@example.com');
     expect([d0.approve, d0.comment, d0.changes]).toEqual([true, 'silent', undefined]);
     expect((await own.act('rui@example.com', d0.ref, 'comment', { rev: d0.rev, text: 'oi', draft: 'o' })).status).toBe(200);

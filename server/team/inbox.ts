@@ -104,6 +104,8 @@ interface Entry {
   issueId?: string;
   interactionId?: string;
   href?: unknown;
+  /** Id do agente do item no Paperclip, mesmo sem nome no escritório (o papel decide por ele). */
+  agentId?: string;
   item: InboxItem;
 }
 
@@ -246,13 +248,13 @@ export class TeamInbox {
 
   /**
    * Papel da pessoa na tarefa: o menor entre o agente do item, o responsável atual e quem recebe de volta. Com a lista
-   * "agents" da ACL, basta um deles fora (ou sem nome conhecido) para ela só ver; tarefa sem agente nenhum (atribuída à
-   * própria pessoa) segue o papel da conta.
+   * "agents" da ACL, basta um deles fora (ou sem nome conhecido) para ela só ver; tarefa sem agente nenhum e atribuída à
+   * própria pessoa segue o papel da conta.
    */
-  private roleOn(email: string, entry: Entry, issue: Rec, returnTo: string | undefined): Role {
-    const ids = [str(issue.assigneeAgentId), returnTo].filter((id): id is string => !!id);
-    const names = [...(entry.item.agent ? [entry.item.agent] : []), ...ids.map((id) => this.deps.source.agentName(id))];
-    const roles = (names.length ? names : [null]).map((n) => this.deps.acl.roleOf(email, entry.account, n));
+  private roleOn(email: string, me: string, entry: Entry, issue: Rec, returnTo: string | undefined): Role {
+    const ids = [entry.agentId, str(issue.assigneeAgentId), returnTo].filter((id): id is string => !!id);
+    if (!ids.length) return this.deps.acl.roleOf(email, entry.account, str(issue.assigneeUserId) === me ? null : undefined);
+    const roles = ids.map((id) => this.deps.acl.roleOf(email, entry.account, this.deps.source.agentName(id)));
     const rank: Role[] = ['viewer', 'operator', 'admin'];
     return roles.reduce((a, b) => (rank.indexOf(b) < rank.indexOf(a) ? b : a));
   }
@@ -270,6 +272,7 @@ export class TeamInbox {
     return {
       ref,
       kind: 'done',
+      ...(agentId ? { agentId } : {}),
       companyId: company.companyId,
       account: company.account,
       issueId: id,
@@ -311,6 +314,7 @@ export class TeamInbox {
     return {
       ref,
       kind,
+      ...(agentId ? { agentId } : {}),
       companyId: company.companyId,
       account: company.account,
       issueId,
@@ -373,7 +377,7 @@ export class TeamInbox {
       .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     const last = [...comments].reverse().find((c) => str(c.authorAgentId));
     const returnTo = str(rec(issue.executionState).returnAssignee ? rec(rec(issue.executionState).returnAssignee).agentId : undefined) ?? str(last?.authorAgentId) ?? str(issue.createdByAgentId);
-    const role = this.roleOn(email, entry, issue, undefined);
+    const role = this.roleOn(email, mine.me, entry, issue, undefined);
     const actionable = role !== 'viewer' && (entry.kind === 'review' || entry.kind === 'question' || entry.kind === 'done');
     // Só quem vai agir precisa saber das perguntas pendentes; para ler, não.
     const interactions = actionable ? recs(await this.get(mine.call, `${path}/interactions`)) : [];
@@ -423,7 +427,7 @@ export class TeamInbox {
         detail.approve = true;
         const name = returnTo ? this.deps.source.agentName(returnTo) : undefined;
         // Pedir mudanças devolve a tarefa a esse agente: ele também precisa ser da pessoa.
-        if (name && this.roleOn(email, entry, issue, returnTo) !== 'viewer') detail.changes = name;
+        if (name && this.roleOn(email, mine.me, entry, issue, returnTo) !== 'viewer') detail.changes = name;
       }
       // Há pergunta que um comentário cancela (supersedeOnUserComment): então também não há caixa de comentário.
       const cancels = interactions.some((i) => i.status === 'pending' && rec(i.payload).supersedeOnUserComment === true);
@@ -523,7 +527,7 @@ export class TeamInbox {
       if (body.rev !== loaded.detail.rev) return fail(409, tr('o item mudou; confira antes de agir'));
       // Mesma regra do detalhe: o papel vale para os agentes que a ação mexe (o responsável acorda; em "pedir
       // mudanças", quem recebe de volta assume).
-      log.role = this.roleOn(email, found, loaded.issue, verb === 'changes' ? loaded.returnTo : undefined);
+      log.role = this.roleOn(email, mine.me, found, loaded.issue, verb === 'changes' ? loaded.returnTo : undefined);
       if (log.role === 'viewer') return fail(403, tr('seu papel não permite esta ação'));
       const uploads = verb === 'comment' || verb === 'changes' ? uploadsFrom(body.files) : [];
       if (!uploads) return fail(400, tr('arquivos demais ou grandes demais (até 5, 10 MB cada, 20 MB no total)'));
