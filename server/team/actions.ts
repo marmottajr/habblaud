@@ -43,7 +43,7 @@ export interface ActionDeps {
   paperclip(keyFile: string): PaperclipActions | undefined;
   acl: {
     accountsOf(email: string): AccountSet | undefined;
-    roleOf(email: string, account: string | undefined, agent: string | undefined): Role;
+    roleOf(email: string, account: string | undefined, agent: string | null | undefined): Role;
     canOperate(email: string): boolean;
     keyFile(email: string): string | undefined;
   };

@@ -45,7 +45,7 @@ export interface InboxDeps {
   paperclip(keyFile: string): { call: PaperclipCall; files: PaperclipFiles; key: string } | undefined;
   acl: {
     accountsOf(email: string): AccountSet | undefined;
-    roleOf(email: string, account: string | undefined, agent: string | undefined): Role;
+    roleOf(email: string, account: string | undefined, agent: string | null | undefined): Role;
     keyFile(email: string): string | undefined;
   };
   audit: Audit;
@@ -246,12 +246,13 @@ export class TeamInbox {
 
   /**
    * Papel da pessoa na tarefa: o menor entre o agente do item, o responsável atual e quem recebe de volta. Com a lista
-   * "agents" da ACL, basta um deles fora (ou sem nome conhecido) para ela só ver.
+   * "agents" da ACL, basta um deles fora (ou sem nome conhecido) para ela só ver; tarefa sem agente nenhum (atribuída à
+   * própria pessoa) segue o papel da conta.
    */
   private roleOn(email: string, entry: Entry, issue: Rec, returnTo: string | undefined): Role {
     const ids = [str(issue.assigneeAgentId), returnTo].filter((id): id is string => !!id);
     const names = [...(entry.item.agent ? [entry.item.agent] : []), ...ids.map((id) => this.deps.source.agentName(id))];
-    const roles = (names.length ? names : [undefined]).map((n) => this.deps.acl.roleOf(email, entry.account, n));
+    const roles = (names.length ? names : [null]).map((n) => this.deps.acl.roleOf(email, entry.account, n));
     const rank: Role[] = ['viewer', 'operator', 'admin'];
     return roles.reduce((a, b) => (rank.indexOf(b) < rank.indexOf(a) ? b : a));
   }

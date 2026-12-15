@@ -24,11 +24,11 @@ const ACL = parseAcl(
   }),
 )!;
 
-const item = (sourceKind: string, id: string, userId: string, subjectKind = 'issue') => ({
+const item = (sourceKind: string, id: string, userId: string, subjectKind = 'issue', agent: string | null = 'a1') => ({
   sourceKind,
   activityAt: '2026-01-02T03:04:05.000Z',
   audience: { kind: 'user', userId },
-  subject: { kind: subjectKind, id, title: `título ${id}`, identifier: 'T-1', href: '/T/issues/T-1', metadata: { createdByAgentId: 'a1' } },
+  subject: { kind: subjectKind, id, title: `título ${id}`, identifier: 'T-1', href: '/T/issues/T-1', metadata: agent ? { createdByAgentId: agent } : {} },
   relatedIssue: subjectKind === 'interaction' ? { kind: 'issue', id: 'i2', title: 'tarefa' } : null,
 });
 
@@ -53,7 +53,7 @@ function setup() {
     logBytes: undefined as number | undefined,
     keyGone: [] as string[],
     dropKey: '',
-    attentionDown: false, onRoutines: undefined as undefined | (() => void) };
+    attentionDown: false, noAgent: false, onRoutines: undefined as undefined | (() => void) };
   const inbox = new TeamInbox({
     source: {
       companies: () => [{ companyId: 'co', account: 'c1' }, { companyId: 'outra', account: 'c1' }],
@@ -90,7 +90,7 @@ function setup() {
         return ok({ content: part.toString('utf8'), nextOffset: offset + part.length });
       }
       if (path.includes('/attention') && state.attentionDown) return { status: 500, data: {} };
-      if (path.includes('/attention')) return ok({ items: [item('review', 'i1', `u-${key}`), item('review', 'i9', 'u-outro'), item('approval', 'p1', `u-${key}`), item('issue_thread_interaction', 'q1', `u-${key}`, 'interaction')] });
+      if (path.includes('/attention')) return ok({ items: [item('review', 'i1', `u-${key}`, 'issue', state.noAgent ? null : 'a1'), item('review', 'i9', 'u-outro'), item('approval', 'p1', `u-${key}`), item('issue_thread_interaction', 'q1', `u-${key}`, 'interaction')] });
       if (path.endsWith('/attachments')) return ok([{ id: ID_PNG, originalFilename: 'arte.png', contentType: 'image/png', byteSize: 8 }]);
       if (path.endsWith('/comments')) return ok([{ id: 'm1', authorAgentId: 'a1', body: `pronto [relatório](/api/attachments/${ID_HTML}/content)`, createdAt: '2026-01-02T03:00:00.000Z' }]);
       if (path.endsWith('/interactions')) return ok([{ id: 'q1', kind: 'ask_user_questions', status: 'pending', payload: { supersedeOnUserComment: state.supersede, questions: [{ id: 'q', prompt: 'Qual?', selectionMode: 'single', required: true, options: [{ id: 'o1', label: 'um' }] }] } }]);
@@ -343,6 +343,12 @@ describe('pendências de cada pessoa', () => {
 
   it('com a lista "agents", só age se todo agente que a tarefa envolve estiver nela', async () => {
     const t = setup();
+    // Tarefa só da pessoa, sem agente nenhum: vale o papel da conta (rotina sem agente segue só leitura).
+    const own = setup();
+    own.state.noAgent = true;
+    const d0 = await own.open('rui@example.com');
+    expect([d0.approve, d0.comment, d0.changes]).toEqual([true, 'silent', undefined]);
+    expect((await own.act('rui@example.com', d0.ref, 'comment', { rev: d0.rev, text: 'oi', draft: 'o' })).status).toBe(200);
     expect((await t.open('lia@example.com')).approve).toBe(true);
     expect((await t.open('rui@example.com')).approve).toBeUndefined();
     // Responsável fora da lista (o comentário o acordaria): só vê, e a ação é recusada.

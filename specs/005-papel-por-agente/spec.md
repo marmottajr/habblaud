@@ -11,8 +11,9 @@ pessoa veja todos os agentes, mas só aja sobre os do próprio setor.
 ## O que muda
 
 - A regra de cada email na ACL ganha o campo opcional `"agents"`: lista de nomes de agentes (sem diferença de caixa).
-- Com a lista, o papel da conta só vale para esses agentes. Para os outros, e para itens sem agente, a pessoa é
-  `viewer`: vê, mas não age.
+- Com a lista, o papel da conta só vale para esses agentes. Para os outros, e para nome de agente desconhecido, a
+  pessoa é `viewer`: vê, mas não age. Pendência que não mexe em agente nenhum (tarefa atribuída à própria pessoa, sem
+  responsável agente) segue o papel da conta; rotina sem agente continua só leitura.
 - Sem a lista, nada muda (o papel vale para a conta inteira, como antes).
 - Lista vazia, com item que não é texto ou com texto vazio: ACL inválida (falha fecha, como o resto do arquivo).
 
