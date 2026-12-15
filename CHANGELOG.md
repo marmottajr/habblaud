@@ -42,6 +42,11 @@ do meio (0.**3**.0).
   administrador também pausa, retoma e cancela execução. No Paperclip a ação aparece em nome da pessoa. Cada ação fica
   registrada.
 
+### Corrigido
+
+- **Nomes das salas do Paperclip (modo equipe):** quando o Paperclip passa a ter mais de uma empresa (ou volta a ter uma só),
+  as salas já abertas trocam de nome na hora (com ou sem o nome da empresa antes do setor), sem reiniciar o escritório.
+
 ## [1.0.9] - 2026-12-14
 
 ### Adicionado

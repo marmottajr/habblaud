@@ -223,7 +223,10 @@ const paperclip = team?.paperclip
       accounts,
       office,
       get: createPaperclipGet(team.paperclip.url, team.paperclip.token),
-      nameRoom: (path, name) => roomAliases.setDefault(path, name),
+      // Nome que muda com a lista de empresas (prefixo da empresa quando há mais de uma): recalcula as salas já abertas.
+      nameRoom: (path, name) => {
+        if (roomAliases.setDefault(path, name)) office.refreshRoomNames();
+      },
       warn: (m) => log.warn(m),
       showPaused: !!team.actions,
       // Pessoas da equipe como bonecos (specs/006-pessoas-no-escritorio), ligadas abaixo com a porta da equipe.
