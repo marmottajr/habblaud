@@ -509,9 +509,9 @@ describe('visão Equipe (specs/007-aba-equipe)', () => {
   ];
   function make() {
     const paths: string[] = [];
-    const s = { acl: aclOf('admin'), down: new Set<string>() };
+    const s = { acl: aclOf('admin'), down: new Set<string>(), idFailed: 0, companies: [{ companyId: 'co', account: 'c1' }] };
     const inbox = new TeamInbox({
-      source: { companies: () => [{ companyId: 'co', account: 'c1' }], agentName: (id) => (id === 'a1' ? 'Ada' : undefined), target: () => undefined },
+      source: { companies: () => s.companies, agentName: (id) => (id === 'a1' ? 'Ada' : undefined), target: () => undefined },
       paperclip: (file) => {
         const key = file.split('/').pop()!;
         const call = async (method: string, path: string) => {
@@ -528,10 +528,10 @@ describe('visão Equipe (specs/007-aba-equipe)', () => {
         };
         return { call, files: { download: async () => ({ status: 404 }), upload: async () => ({ status: 500 }) }, key };
       },
-      acl: { accountsOf: (e) => s.acl.users.get(e), roleOf: (e, a, n) => roleIn(s.acl, e, a, n), keyFile: (e) => s.acl.keys.get(e) },
+      acl: { accountsOf: (e) => s.acl.users.get(e), roleOf: (e, a, n) => roleIn(s.acl, e, a, n), keyFile: (e) => s.acl.keys.get(e), isAdmin: (e) => [...(s.acl.roles.get(e)?.values() ?? [])].includes('admin') },
       audit: () => true,
       origin: ORIGIN,
-      people: async () => [{ userId: 'u-dono', name: 'Dono' }, { userId: 'u-carla', name: 'Carla' }],
+      people: async () => ({ list: [{ userId: 'u-dono', name: 'Dono' }, { userId: 'u-carla', name: 'Carla' }], failed: s.idFailed }),
     });
     return { inbox, paths, s };
   }
@@ -574,5 +574,17 @@ describe('visão Equipe (specs/007-aba-equipe)', () => {
     s.down = new Set(['touchedByUserId']);
     const r = (await inbox.list('dono@example.com', 'team')).body as InboxList;
     expect([r.partial, r.items.map((i) => i.kind)]).toEqual([true, ['held']]);
+    // Não deu para saber quem é uma das pessoas: também incompleta.
+    const t = make();
+    t.s.idFailed = 1;
+    expect(((await t.inbox.list('dono@example.com', 'team')).body as InboxList).partial).toBe(true);
+  });
+
+  it('antes de ler as empresas, só o administrador da ACL passa (e sem dados)', async () => {
+    const { inbox, s } = make();
+    s.companies = [];
+    expect((await inbox.list('carla@example.com', 'team')).status).toBe(403);
+    const r = await inbox.list('dono@example.com', 'team');
+    expect([r.status, (r.body as InboxList).items]).toEqual([200, []]);
   });
 });

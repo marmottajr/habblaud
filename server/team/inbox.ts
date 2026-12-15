@@ -24,6 +24,8 @@ const LOG_CHUNKS_MAX = 4;
 /** Concluídas mostradas por empresa em "Recentes". */
 const RECENT_MAX = 50;
 const TASKS_MAX = 50;
+/** Visão Equipe: quantas tarefas "tocadas" por pessoa se leem para achar até TASKS_MAX pedidas por ela. */
+const TOUCHED_MAX = 200;
 const WRITES_PER_MIN = 20;
 const READS_PER_MIN = 120;
 /** Corpo com arquivos em base64 (20 MB viram ~27 MB) e quantas transferências ao mesmo tempo. */
@@ -48,13 +50,15 @@ export interface InboxDeps {
     accountsOf(email: string): AccountSet | undefined;
     roleOf(email: string, account: string | undefined, agent: string | null | undefined): Role;
     keyFile(email: string): string | undefined;
+    /** Administra alguma conta na ACL (antes de a fonte ler as empresas). */
+    isAdmin?(email: string): boolean;
   };
   audit: Audit;
   origin: string;
   /** Endereço público do Paperclip, para o link da tarefa. */
   publicUrl?: string;
   /** Pessoas com chave ligada (todas, online ou não) e quem cada uma é no Paperclip: visão Equipe (specs/007). */
-  people?: () => Promise<{ userId: string; name: string }[]>;
+  people?: () => Promise<{ list: { userId: string; name: string }[]; failed: number }>;
   now?: () => number;
 }
 
@@ -228,9 +232,11 @@ export class TeamInbox {
       return cached.list.filter((e) => allowed(e.account) && mine.companies.has(e.companyId));
     }
     const out: Entry[] = [];
-    const reads = { ok: 0, failed: 0 };
     // Visão Equipe: as outras pessoas com chave ligada (a própria fica nas pendências dela).
-    const people = view === 'team' ? (await (this.deps.people?.() ?? Promise.resolve([]))).filter((p) => p.userId !== mine.me) : [];
+    const reads = { ok: 0, failed: 0 };
+    const who = view === 'team' && this.deps.people ? await this.deps.people() : { list: [], failed: 0 };
+    const people = who.list.filter((p) => p.userId !== mine.me);
+    reads.failed += who.failed;
     for (const c of this.deps.source.companies()) {
       if (!allowed(c.account) || !mine.companies.has(c.companyId)) continue;
       if (view === 'team') {
@@ -352,19 +358,20 @@ export class TeamInbox {
     const open = 'status=todo,in_progress,blocked,in_review&sortField=updated&sortDir=desc';
     const base = `/companies/${enc(c.companyId)}/issues?`;
     // Cada leitura que falha é contada (a lista sai marcada como incompleta), sem derrubar as outras.
-    const read = (path: string) => this.get(mine.call, path).then((d) => (reads.ok++, recs(d).slice(0, TASKS_MAX)), () => (reads.failed++, [] as Rec[]));
-    const held = await read(`${base}assigneeUserId=${enc(p.userId)}&${open}&limit=${TASKS_MAX}`);
-    // ponytail: "tocadas por ela" filtradas por autora, porque o Paperclip não filtra por quem criou; tarefa criada e
-    // nunca mais mexida por ela some depois de 50 mais recentes.
-    const touched = await read(`${base}touchedByUserId=${enc(p.userId)}&${open}&limit=${TASKS_MAX}`);
+    const read = (path: string) => this.get(mine.call, path).then((d) => (reads.ok++, recs(d)), () => (reads.failed++, [] as Rec[]));
+    const held = (await read(`${base}assigneeUserId=${enc(p.userId)}&${open}&limit=${TASKS_MAX}`)).slice(0, TASKS_MAX);
+    // ponytail: "tocadas por ela" filtradas por autora (o Paperclip não filtra por quem criou), lendo até TOUCHED_MAX;
+    // pedido dela atrás de mais que isso em tarefas tocadas some. Paginar se acontecer.
+    const touched = await read(`${base}touchedByUserId=${enc(p.userId)}&${open}&limit=${TOUCHED_MAX}`);
     const out: Entry[] = [];
     const seen = new Set<string>();
+    let asked = 0;
     for (const [kind, raw] of [...held.map((r) => ['held', r] as const), ...touched.map((r) => ['asked', r] as const)]) {
       const id = str(raw.id);
       if (!id || seen.has(id)) continue;
       if (kind === 'held' && str(raw.assigneeUserId) !== p.userId) continue;
       const agentId = str(raw.assigneeAgentId);
-      if (kind === 'asked' && (str(raw.createdByUserId) !== p.userId || !agentId)) continue;
+      if (kind === 'asked' && (str(raw.createdByUserId) !== p.userId || !agentId || ++asked > TASKS_MAX)) continue;
       seen.add(id);
       const ref = opaque(`${c.companyId}|${kind}|${id}`);
       const identifier = str(raw.identifier);
@@ -473,7 +480,8 @@ export class TeamInbox {
     const reply = (body: InboxList): ActionReply => ({ status: 200, body });
     try {
       // Sem empresas lidas ainda (início do servidor), a lista sai vazia; a autorização vale por empresa.
-      if (view === 'team' && (!this.deps.people || (!this.canSeeTeam(email) && this.deps.source.companies().length))) return fail(403, tr('só o administrador vê a equipe'));
+      const admin = this.deps.source.companies().length ? this.canSeeTeam(email) : !!this.deps.people && !!this.deps.acl.isAdmin?.(email);
+      if (view === 'team' && !admin) return fail(403, tr('só o administrador vê a equipe'));
       const mine = await this.mine(email);
       if (!mine) return reply({ linked: false, items: [], at: this.now() });
       const list = await this.entries(email, mine, false, view);

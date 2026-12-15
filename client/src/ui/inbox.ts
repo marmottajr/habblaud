@@ -117,9 +117,17 @@ export class Inbox implements UiComponent {
       this.hide();
       this.body.replaceChildren();
     }
-    // Recentes e Equipe não têm selo: só leem ao abrir.
-    if (!on || this.started || this.view !== 'mine') return;
+    if (!on || this.started) return;
     this.started = true;
+    // Equipe: relida enquanto aberta (a ACL pode tirar uma conta sem tirar a visão); a conversa aberta é conferida.
+    if (this.view === 'team')
+      return void setInterval(() => {
+        if (!this.isOpen || document.visibilityState !== 'visible') return;
+        if (this.detail) void this.recheck(this.detail.ref);
+        else void this.load();
+      }, POLL_MS);
+    // Recentes não tem selo: só lê ao abrir.
+    if (this.view === 'recent') return;
     void this.load();
     setInterval(() => {
       if (document.visibilityState === 'visible') void this.load();

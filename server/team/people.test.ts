@@ -48,6 +48,6 @@ describe('TeamPeople', () => {
         file === '/k/ruim' ? undefined : { key: file, call: async () => ({ status: 200, data: { user: { id: `u${file}`, name: file.slice(3).toUpperCase() } } }) },
       online: () => false,
     });
-    expect(await people.everyone()).toEqual([{ userId: 'u/k/a', name: 'A' }, { userId: 'u/k/b', name: 'B' }]);
+    expect(await people.everyone()).toEqual({ list: [{ userId: 'u/k/a', name: 'A' }, { userId: 'u/k/b', name: 'B' }], failed: 0 });
   });
 });
