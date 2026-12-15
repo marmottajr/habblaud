@@ -135,7 +135,9 @@ export class TeamActions {
   decorate(original: AgentInfo, mine: AgentInfo, email: string): AgentInfo {
     const t = this.deps.source.target(original.id);
     if (!t) return mine;
-    const role = this.deps.acl.roleOf(email, t.account, t.name);
+    // Pessoa da equipe: a lista "agents" não vale (todos mandam tarefa para todos); só "Nova tarefa".
+    const role = this.deps.acl.roleOf(email, t.account, t.userId ? null : t.name);
+    if (t.userId) return role === 'viewer' || !this.client(email) ? mine : { ...mine, team: { role, paused: false, running: false, person: true } };
     // Sem a própria chave do Paperclip a pessoa só vê: a ação dela não sairia em nome de ninguém.
     if (role === 'viewer' || !this.client(email)) return mine;
     const out: AgentInfo = { ...mine, team: { role, paused: t.paused, running: !!t.runId, ...(t.issueId ? { task: opaque(t.issueId) } : {}), ...(t.runId ? { run: opaque(t.runId) } : {}) } };
@@ -205,7 +207,9 @@ export class TeamActions {
     const set = this.deps.acl.accountsOf(email);
     if (!agent || !set || !allows(set, agent.account)) return done(fail(404, tr('agente não encontrado')));
     account = agent.account;
-    role = this.deps.acl.roleOf(email, account, agent.name);
+    role = this.deps.acl.roleOf(email, account, agent.userId ? null : agent.name);
+    // Pessoa: só tarefa nova (sem mensagem direta, aprovação, pausa ou cancelamento).
+    if (agent.userId && route.kind !== 'issue') return done(fail(404, tr('agente não encontrado')));
     const needsAdmin = route.kind === 'pause' || route.kind === 'resume' || route.kind === 'cancel' || (!!approval && approvalNeedsAdmin(approval.type));
     if (role === 'viewer' || (needsAdmin && role !== 'admin')) return done(fail(403, tr('seu papel não permite esta ação')));
 
@@ -299,7 +303,7 @@ export class TeamActions {
       if (this.issues.has(repeat)) return fail(409, tr('essa tarefa acabou de ser criada'));
       // Marcada antes: sem resposta, a tarefa pode ter sido criada, e o reenvio não cria outra.
       this.issues.set(repeat, this.now());
-      const r = await p.createIssue(c.agent.companyId, title, `${description}${mark(c.actionId)}`.trim(), c.agent.agentId);
+      const r = await p.createIssue(c.agent.companyId, title, `${description}${mark(c.actionId)}`.trim(), c.agent.userId ?? c.agent.agentId, !!c.agent.userId);
       if (!ok(r.status)) {
         if (r.status < 500) this.issues.delete(repeat);
         return refused(r.status);

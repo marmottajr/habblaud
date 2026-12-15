@@ -51,6 +51,7 @@ import { GrokSource } from './sources/grok/source';
 import { OpenCodeSource } from './sources/opencode/source';
 import { ExternalSource } from './sources/external/source';
 import { createPaperclipGet, PaperclipSource } from './sources/paperclip/source';
+import { TeamPeople } from './team/people';
 import { parseSectors, type Sectors } from './sources/paperclip/sectors';
 import { createPaperclipCall, createPaperclipFiles, createPaperclipPost, PaperclipActions } from './sources/paperclip/actions';
 import { TeamActions } from './team/actions';
@@ -108,7 +109,7 @@ const roomAliases = new RoomAliases(join(config.dataDir, 'rooms.json'));
 roomAliases.load();
 
 // Office, contas e fontes de agentes se referenciam (avisos de mudança / fontes): ligação tardia.
-const late: { office?: Office; agents?: SourceSet; permissions?: PermissionRegistry; messages?: MessageRegistry; codexAppServer?: CodexAppServerService; ptys?: PtyManager; ptyOff?: string; paperclip?: PaperclipSource } = {};
+const late: { people?: TeamPeople; office?: Office; agents?: SourceSet; permissions?: PermissionRegistry; messages?: MessageRegistry; codexAppServer?: CodexAppServerService; ptys?: PtyManager; ptyOff?: string; paperclip?: PaperclipSource } = {};
 // Versão nova: consulta a release mais recente no GitHub a cada 6 h (HABBLAUD_UPDATE_CHECK=0 desliga).
 const updates = new UpdateChecker({
   current: config.version,
@@ -225,6 +226,8 @@ const paperclip = team?.paperclip
       nameRoom: (path, name) => roomAliases.setDefault(path, name),
       warn: (m) => log.warn(m),
       showPaused: !!team.actions,
+      // Pessoas da equipe como bonecos (specs/006-pessoas-no-escritorio), ligadas abaixo com a porta da equipe.
+      people: async () => late.people?.list() ?? [],
       ...(team.paperclip.sectorsFile ? { sectors: readSectors(team.paperclip.sectorsFile) } : {}),
     })
   : undefined;
@@ -542,6 +545,16 @@ if (team) {
     warn: (m) => log.warn(m),
   });
   teamHttp = th;
+  if (team.actions && team.paperclip) {
+    late.people = new TeamPeople({
+      acl,
+      paperclip: (keyFile) => {
+        const token = keyOf(keyFile);
+        return token ? { call: createPaperclipCall(paperclipUrl, token), key: createHash('sha256').update(token).digest('hex') } : undefined;
+      },
+      online: (email) => th.online(email),
+    });
+  }
   acl.onChange(() => th.reconnect());
   hub.onSnapshot((snap) => th.pushSnapshot(snap));
   hub.onFeed((items) => th.pushFeed(items));

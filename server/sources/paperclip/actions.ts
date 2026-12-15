@@ -53,8 +53,9 @@ export class PaperclipActions {
     return this.post(`/issues/${enc(issueId)}/comments`, { body, clientRequestId });
   }
   // Comentar numa issue e criar uma já atribuída acordam o responsável no próprio Paperclip: nada de wakeup à parte.
-  createIssue(companyId: string, title: string, description: string, assigneeAgentId: string) {
-    return this.post(`/companies/${enc(companyId)}/issues`, { title, description, assigneeAgentId });
+  /** Tarefa nova para um agente ou, com `user`, para uma pessoa da equipe. */
+  createIssue(companyId: string, title: string, description: string, assignee: string, user = false) {
+    return this.post(`/companies/${enc(companyId)}/issues`, { title, description, ...(user ? { assigneeUserId: assignee } : { assigneeAgentId: assignee }) });
   }
   pause(agentId: string) {
     return this.post(`/agents/${enc(agentId)}/pause`, {});

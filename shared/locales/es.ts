@@ -4133,4 +4133,10 @@ export const ES: Readonly<Record<string, string>> = {
   "Vai para o Paperclip atribuída a {0}, criada por você.": "Va a Paperclip asignada a {0}, creada por usted.",
   "Não deu para conferir agora. Última leitura: {0}": "No se pudo comprobar ahora. Última lectura: {0}",
   'Só leitura: seu papel não permite agir neste agente': 'Solo lectura: tu rol no permite actuar sobre este agente',
+  "Pessoa da equipe": "Persona del equipo",
+  "Tarefa para você": "Tarea para ti",
+  "Concluir": "Completar",
+  "Confirmar conclusão": "Confirmar conclusión",
+  "Pessoas conversam pela tarefa: crie uma em \"Nova tarefa\"; ela e a resposta ficam nas Pendências": "Las personas hablan por la tarea: crea una en \"Nueva tarea\"; ella y la respuesta quedan en Pendientes",
+  "Você pediu": "Pediste",
 };

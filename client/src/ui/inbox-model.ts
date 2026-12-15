@@ -8,6 +8,8 @@ export function kindLabel(kind: InboxItem['kind']): string {
   if (kind === 'blocked') return tr('Travada');
   if (kind === 'recovery') return tr('Precisa de recuperação');
   if (kind === 'done') return tr('Concluída');
+  if (kind === 'task') return tr('Tarefa para você');
+  if (kind === 'sent') return tr('Você pediu');
   return tr('Precisa de você');
 }
 

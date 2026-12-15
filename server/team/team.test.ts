@@ -113,6 +113,13 @@ describe('ACL', () => {
     expect([...(acl?.users.get('bia@example.com') as Set<string>)]).toEqual(['paperclip']);
   });
 
+  it('setor da pessoa ("sector"): lido aparado; vazio ou não texto invalida', () => {
+    const acl = parseAcl('{"users":{"ana@example.com":{"accounts":"*","sector":" Vendas "},"bia@example.com":{"accounts":"*"}}}');
+    expect([...(acl?.sectors ?? [])]).toEqual([['ana@example.com', 'Vendas']]);
+    expect(parseAcl('{"users":{"a@b.c":{"accounts":"*","sector":""}}}')).toBeUndefined();
+    expect(parseAcl('{"users":{"a@b.c":{"accounts":"*","sector":1}}}')).toBeUndefined();
+  });
+
   it.each(['', '{}', '{"users":[]}', '{"users":{"sememail":{"accounts":"*"}}}', '{"users":{"a@b.c":{"accounts":"tudo"}}}', '{"users":{"a@b.c":{"accounts":[1]}}}'])(
     'formato inválido = undefined: %s',
     (text) => expect(parseAcl(text)).toBeUndefined(),

@@ -21,9 +21,11 @@ export interface Acl {
   keys: ReadonlyMap<string, string>;
   /** email -> nomes dos agentes (minúsculos) em que o papel vale ("agents"); fora deles, só vê. */
   agents: ReadonlyMap<string, ReadonlySet<string>>;
+  /** email -> setor ("sector"): a sala em que o boneco da pessoa fica. */
+  sectors: ReadonlyMap<string, string>;
 }
 
-const EMPTY: Acl = { users: new Map(), roles: new Map(), keys: new Map(), agents: new Map() };
+const EMPTY: Acl = { users: new Map(), roles: new Map(), keys: new Map(), agents: new Map(), sectors: new Map() };
 
 /** Valida o conteúdo do arquivo; undefined = formato inválido (nada vale). */
 export function parseAcl(text: string): Acl | undefined {
@@ -39,6 +41,7 @@ export function parseAcl(text: string): Acl | undefined {
   const roles = new Map<string, Map<string, Role>>();
   const keys = new Map<string, string>();
   const agents = new Map<string, Set<string>>();
+  const sectors = new Map<string, string>();
   for (const [rawEmail, rule] of Object.entries(users)) {
     const email = rawEmail.trim().toLowerCase();
     // Repetido (só muda a caixa): os papéis de uma entrada sobrariam na outra. Arquivo inválido.
@@ -56,6 +59,11 @@ export function parseAcl(text: string): Acl | undefined {
       if (!Array.isArray(names) || !names.length || !names.every((n) => typeof n === 'string' && n.trim())) return undefined;
       agents.set(email, new Set(names.map((n: string) => n.trim().toLowerCase())));
     }
+    const sector = (rule as Record<string, unknown> | null)?.sector;
+    if (sector !== undefined) {
+      if (typeof sector !== 'string' || !sector.trim()) return undefined;
+      sectors.set(email, sector.trim());
+    }
     const accounts = (rule as Record<string, unknown> | null)?.accounts;
     if (accounts === '*') out.set(email, '*');
     else if (Array.isArray(accounts) && accounts.every((a) => typeof a === 'string' && a.trim())) out.set(email, new Set(accounts.map((a: string) => a.trim())));
@@ -69,7 +77,7 @@ export function parseAcl(text: string): Acl | undefined {
       out.set(email, byAccount.has('*') ? '*' : new Set(byAccount.keys()));
     } else return undefined;
   }
-  return { users: out, roles, keys, agents };
+  return { users: out, roles, keys, agents, sectors };
 }
 
 /**
@@ -147,6 +155,15 @@ export class AclFile {
   canOperate(email: string): boolean {
     this.reload();
     return [...(this.acl.roles.get(email.toLowerCase())?.values() ?? [])].some((r) => r !== 'viewer');
+  }
+
+  /** Quem tem chave ligada (vira boneco no escritório), com o setor de cada um. */
+  people(): { email: string; keyFile: string; sector?: string }[] {
+    this.reload();
+    return [...this.acl.keys].map(([email, keyFile]) => {
+      const sector = this.acl.sectors.get(email);
+      return { email, keyFile, ...(sector ? { sector } : {}) };
+    });
   }
 
   keyFile(email: string): string | undefined {

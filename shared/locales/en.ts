@@ -4132,4 +4132,10 @@ export const EN: Readonly<Record<string, string>> = {
   "Vai para o Paperclip atribuída a {0}, criada por você.": "Goes to Paperclip assigned to {0}, created by you.",
   "Não deu para conferir agora. Última leitura: {0}": "Could not check now. Last read: {0}",
   'Só leitura: seu papel não permite agir neste agente': 'Read only: your role does not allow acting on this agent',
+  "Pessoa da equipe": "Team member",
+  "Tarefa para você": "Task for you",
+  "Concluir": "Complete",
+  "Confirmar conclusão": "Confirm completion",
+  "Pessoas conversam pela tarefa: crie uma em \"Nova tarefa\"; ela e a resposta ficam nas Pendências": "People talk through tasks: create one in \"New task\"; it and the reply stay in Pending",
+  "Você pediu": "You asked",
 };

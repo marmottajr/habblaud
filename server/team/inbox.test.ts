@@ -53,7 +53,7 @@ function setup() {
     logBytes: undefined as number | undefined,
     keyGone: [] as string[],
     dropKey: '',
-    attentionDown: false, noAgent: false, onRoutines: undefined as undefined | (() => void) };
+    attentionDown: false, noAgent: false, tasks: [] as Record<string, unknown>[], sent: [] as Record<string, unknown>[], onRoutines: undefined as undefined | (() => void) };
   const inbox = new TeamInbox({
     source: {
       companies: () => [{ companyId: 'co', account: 'c1' }, { companyId: 'outra', account: 'c1' }],
@@ -71,6 +71,8 @@ function setup() {
       }
       if (path === '/cli-auth/me') return ok({ user: { id: `u-${key}` }, companyIds: ['co'] });
       if (path.includes('/issues?status=done')) return ok(state.done);
+      if (path.includes('/issues?assigneeUserId=')) return path.includes(`assigneeUserId=u-${key}&`) ? ok(state.tasks) : ok([]);
+      if (path.includes('/issues?touchedByUserId=')) return path.includes(`touchedByUserId=u-${key}&`) ? ok(state.sent) : ok([]);
       if (path.endsWith('/routines')) {
         if (state.dropKey) state.keyGone.push(state.dropKey);
         const r = ok(structuredClone(state.routines));
@@ -365,6 +367,51 @@ describe('pendências de cada pessoa', () => {
     expect(d.comment).toBeUndefined();
     expect((await t.act('lia@example.com', d.ref, 'comment', { rev: d.rev, text: 'oi', draft: 'x' })).status).toBe(403);
     expect(t.writes).toEqual([]);
+  });
+
+  it('tarefa atribuída à pessoa entra nas pendências, com comentário e "Concluir"', async () => {
+    const t = setup();
+    t.state.tasks = [
+      { id: 'i1', title: 'já no feed', status: 'todo', assigneeUserId: 'u-ana' },
+      { id: 't1', title: 'Ligar para o cliente', identifier: 'T-9', status: 'todo', assigneeUserId: 'u-ana', updatedAt: '2026-01-02T00:00:00.000Z' },
+      { id: 't2', title: 'de outra pessoa', status: 'todo', assigneeUserId: 'u-outro' },
+    ];
+    t.state.issue = { status: 'todo', assigneeUserId: 'u-ana', assigneeAgentId: null, updatedAt: 't1', description: '' };
+    const items = (await t.list('ana@example.com')).items;
+    expect(items.filter((i) => i.kind === 'task').map((i) => i.title)).toEqual(['Ligar para o cliente']);
+    const d = await t.open('ana@example.com', items.findIndex((i) => i.kind === 'task'));
+    expect([d.kind, d.approve, d.comment]).toEqual(['task', true, 'silent']);
+    expect((await t.act('ana@example.com', d.ref, 'approve', { rev: d.rev })).status).toBe(200);
+    expect(t.writes.at(-1)).toMatchObject({ key: 'ana', method: 'PATCH', body: { status: 'done' } });
+    // Só leitura para quem não tem papel.
+    expect((await t.list('vera@example.com')).items.some((i) => i.kind === 'task')).toBe(false);
+  });
+
+  it('tarefa dela que o feed traz como revisão fica revisão; reatribuída depois da lista, some', async () => {
+    const t = setup();
+    t.state.tasks = [{ id: 'i1', title: 'no feed', status: 'todo', assigneeUserId: 'u-ana' }, { id: 't1', title: 'Ligar', status: 'todo', assigneeUserId: 'u-ana' }];
+    const items = (await t.list('ana@example.com')).items;
+    expect(items.filter((i) => i.kind === 'review').length).toBe(1);
+    expect(items.filter((i) => i.kind === 'task').map((i) => i.title)).toEqual(['Ligar']);
+    t.state.issue = { status: 'todo', assigneeUserId: 'u-outro', assigneeAgentId: null, updatedAt: 't1', description: '' };
+    const ref = items.find((i) => i.kind === 'task')!.ref;
+    expect((await t.act('ana@example.com', ref, 'approve', { rev: 'x' })).status).not.toBe(200);
+    expect(t.writes).toEqual([]);
+  });
+
+  it('tarefa que ela pediu a outra pessoa: "Você pediu", com comentário e sem "Concluir"', async () => {
+    const t = setup();
+    t.state.sent = [
+      { id: 's1', title: 'Proposta para cliente', status: 'todo', assigneeUserId: 'u-outro', createdByUserId: 'u-ana' },
+      { id: 's2', title: 'de outro', status: 'todo', assigneeUserId: 'u-outro', createdByUserId: 'u-outro' },
+      { id: 's3', title: 'para agente', status: 'todo', assigneeAgentId: 'a1', createdByUserId: 'u-ana' },
+    ];
+    t.state.issue = { status: 'todo', assigneeUserId: 'u-outro', createdByUserId: 'u-ana', assigneeAgentId: null, updatedAt: 't1', description: '' };
+    const items = (await t.list('ana@example.com')).items;
+    expect(items.filter((i) => i.kind === 'sent').map((i) => i.title)).toEqual(['Proposta para cliente']);
+    const d = await t.open('ana@example.com', items.findIndex((i) => i.kind === 'sent'));
+    expect([d.approve, d.comment]).toEqual([undefined, 'silent']);
+    expect((await t.act('ana@example.com', d.ref, 'approve', { rev: d.rev })).status).not.toBe(200);
   });
 
   it('não oferece comentário quando ele cancelaria uma pergunta pendente', async () => {

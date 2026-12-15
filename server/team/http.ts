@@ -22,6 +22,7 @@ import { normalizeIp } from '../http/remote';
 const STREAM_MAX_MS = 60 * 60_000;
 const RECHECK_MS = 5_000;
 const MAX_BUFFERED = 8 * 1024 * 1024;
+const PRESENCE_MS = 120_000;
 
 export interface TeamHttpDeps {
   verifier: Pick<AccessVerifier, 'verify'>;
@@ -95,6 +96,23 @@ export class TeamHttp {
     return this.clients.size;
   }
 
+  /** Última vez que o email esteve com o escritório aberto (agora, se está). */
+  private lastSeen = new Map<string, number>();
+
+  /**
+   * Está com o escritório aberto? Uma reconexão (troca de token, rede) não tira ninguém da sala: vale até 2 min depois
+   * da última transmissão.
+   */
+  online(email: string): boolean {
+    const key = email.trim().toLowerCase();
+    for (const c of this.clients) if (c.email.trim().toLowerCase() === key) return true;
+    return this.now() - (this.lastSeen.get(key) ?? -Infinity) < PRESENCE_MS;
+  }
+
+  private gone(c: Client): void {
+    this.lastSeen.set(c.email.trim().toLowerCase(), this.now());
+  }
+
   /** A ACL mudou: a página reconecta e relê o que pode fazer. */
   reconnect(): void {
     for (const c of this.clients) this.drop(c);
@@ -153,6 +171,7 @@ export class TeamHttp {
   }
 
   private drop(c: Client): void {
+    this.gone(c);
     this.clients.delete(c);
     c.res.end();
   }
@@ -293,7 +312,7 @@ export class TeamHttp {
     res.write(frame('snapshot', snap));
     res.write(frame('feed', filterFeed(this.deps.recentFeed(50), set)));
     this.clients.add(c);
-    const drop = () => this.clients.delete(c);
+    const drop = () => (this.gone(c), this.clients.delete(c));
     req.on('close', drop);
     res.on('close', drop);
     res.on('error', drop);
