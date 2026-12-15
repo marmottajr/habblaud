@@ -3,6 +3,7 @@
 // do escritório. Worktrees de agentes (<projeto>/.claude/worktrees/<nome>) contam como o projeto; pastas temporárias
 // (e as scratch-workspaces do app do Claude) ficam de fora. Node puro: só junta e ordena (quem lê os transcripts é
 // sources/history.ts).
+import { WSL_MOUNTS, windowsPathToWsl } from '../wsl';
 
 export interface SpawnFolder {
   /** Caminho absoluto no computador do app do Claude. */
@@ -35,23 +36,54 @@ export function projectFolder(raw: string | undefined): string | undefined {
   return wt ? wt[1] || undefined : p;
 }
 
-/** Junta sessões e salas em pastas únicas, da atividade mais recente para a mais antiga. */
+/** Caminho montado de uma unidade do Windows (/mnt/c, /mnt/c/...). */
+const DRIVE_MOUNT = new RegExp(`^${WSL_MOUNTS}/[a-z](/|$)`, 'i');
+
+/**
+ * Chave da pasta: `C:\x`, `c:\x` e `/mnt/c/x` são a mesma pasta (o Habblaud no WSL vê as salas do Windows pelo caminho
+ * montado, sources/watcher.ts, e o histórico guarda o cwd como o Claude Code do Windows gravou). Nas unidades do
+ * Windows a maiúscula não diferencia; fora delas, sim.
+ */
+function folderKey(path: string): string {
+  const wsl = windowsPathToWsl(path);
+  return DRIVE_MOUNT.test(wsl) ? wsl.toLowerCase() : wsl;
+}
+
+/**
+ * Junta sessões e salas em pastas únicas, da atividade mais recente para a mais antiga. O caminho mostrado é o da
+ * sessão mais recente naquela pasta (é o que o computador da sessão entende, e é para ele que o Novo agente vai); a
+ * sala só dá o caminho quando a pasta não tem sessão.
+ */
 export function recentFolders(
   sessions: ReadonlyArray<{ project?: string; lastAt: number }>,
   rooms: ReadonlyArray<{ path?: string; lastAt?: number }>,
   limit = FOLDERS_LIMIT,
 ): SpawnFolder[] {
-  const byPath = new Map<string, SpawnFolder>();
+  const byKey = new Map<string, { folder: SpawnFolder; pathAt: number }>();
   const add = (raw: string | undefined, lastAt: number, session: boolean) => {
     const path = projectFolder(raw);
     if (!path) return;
-    const cur = byPath.get(path);
-    if (cur) {
-      cur.lastAt = Math.max(cur.lastAt, lastAt);
-      if (session) cur.sessions++;
-    } else byPath.set(path, { path, name: path.split(/[\\/]/).pop() || path, lastAt, sessions: session ? 1 : 0 });
+    const key = folderKey(path);
+    // Caminho vindo de sala nunca vence o de uma sessão.
+    const pathAt = session ? lastAt : -Infinity;
+    const cur = byKey.get(key);
+    if (!cur) {
+      const folder = { path, name: path.split(/[\\/]/).pop() || path, lastAt, sessions: session ? 1 : 0 };
+      byKey.set(key, { folder, pathAt });
+      return;
+    }
+    cur.folder.lastAt = Math.max(cur.folder.lastAt, lastAt);
+    if (session) cur.folder.sessions++;
+    if (pathAt > cur.pathAt) {
+      cur.folder.path = path;
+      cur.folder.name = path.split(/[\\/]/).pop() || path;
+      cur.pathAt = pathAt;
+    }
   };
   for (const s of sessions) add(s.project, s.lastAt, true);
   for (const r of rooms) add(r.path, r.lastAt ?? 0, false);
-  return [...byPath.values()].sort((a, b) => b.lastAt - a.lastAt || a.path.localeCompare(b.path)).slice(0, limit);
+  return [...byKey.values()]
+    .map((e) => e.folder)
+    .sort((a, b) => b.lastAt - a.lastAt || a.path.localeCompare(b.path))
+    .slice(0, limit);
 }
