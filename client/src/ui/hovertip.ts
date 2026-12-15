@@ -29,6 +29,8 @@ export class HoverTip implements UiComponent {
   private activity: HTMLElement;
   private mood: HTMLElement;
   private task: HTMLElement;
+  /** Cargo do agente do Paperclip (o nome no escritório mostra só o começo). */
+  private role: HTMLElement;
   private since: HTMLElement;
 
   constructor(private ctx: UiContext) {
@@ -40,11 +42,13 @@ export class HoverTip implements UiComponent {
     this.activity = createActivityLine();
     this.mood = h('div', { class: 'ui-tip__mood', hidden: true });
     this.task = h('div', { class: 'ui-tip__task', hidden: true });
+    this.role = h('div', { class: 'ui-tip__task', hidden: true });
     this.since = h('span', { class: 'ui-tip__since' });
     this.el = h(
       'div',
       { class: 'ui-tip', attrs: { 'aria-hidden': 'true' } },
       h('div', { class: 'ui-tip__top' }, this.name, this.chip, this.prov),
+      this.role,
       this.task,
       h('div', { class: 'ui-tip__line' }, this.dot, this.status, this.since),
       this.activity,
@@ -90,6 +94,9 @@ export class HoverTip implements UiComponent {
       return;
     }
     setText(this.name, a.name);
+    const role = a.id.startsWith('paperclip:') ? a.role : '';
+    setText(this.role, role);
+    setHidden(this.role, !role);
     updateAccountChip(this.chip, this.ctx.account(a.account), a.account, a.provider);
     updateProviderTag(this.prov, providerOf(a));
     // Esperando um shell: o que ele espera (com o tempo correndo) e o que anda fazendo enquanto isso.
