@@ -19,9 +19,11 @@ export interface Acl {
   roles: ReadonlyMap<string, ReadonlyMap<string, Role>>;
   /** email -> arquivo com a chave do Paperclip dessa pessoa ("paperclipKey"); sem ele, ela não age. */
   keys: ReadonlyMap<string, string>;
+  /** email -> nomes dos agentes (minúsculos) em que o papel vale ("agents"); fora deles, só vê. */
+  agents: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-const EMPTY: Acl = { users: new Map(), roles: new Map(), keys: new Map() };
+const EMPTY: Acl = { users: new Map(), roles: new Map(), keys: new Map(), agents: new Map() };
 
 /** Valida o conteúdo do arquivo; undefined = formato inválido (nada vale). */
 export function parseAcl(text: string): Acl | undefined {
@@ -36,6 +38,7 @@ export function parseAcl(text: string): Acl | undefined {
   const out = new Map<string, AccountSet>();
   const roles = new Map<string, Map<string, Role>>();
   const keys = new Map<string, string>();
+  const agents = new Map<string, Set<string>>();
   for (const [rawEmail, rule] of Object.entries(users)) {
     const email = rawEmail.trim().toLowerCase();
     // Repetido (só muda a caixa): os papéis de uma entrada sobrariam na outra. Arquivo inválido.
@@ -47,6 +50,11 @@ export function parseAcl(text: string): Acl | undefined {
       const file = resolve(keyFile);
       if ([...keys.values()].includes(file)) return undefined;
       keys.set(email, file);
+    }
+    const names = (rule as Record<string, unknown> | null)?.agents;
+    if (names !== undefined) {
+      if (!Array.isArray(names) || !names.length || !names.every((n) => typeof n === 'string' && n.trim())) return undefined;
+      agents.set(email, new Set(names.map((n: string) => n.trim().toLowerCase())));
     }
     const accounts = (rule as Record<string, unknown> | null)?.accounts;
     if (accounts === '*') out.set(email, '*');
@@ -61,7 +69,19 @@ export function parseAcl(text: string): Acl | undefined {
       out.set(email, byAccount.has('*') ? '*' : new Set(byAccount.keys()));
     } else return undefined;
   }
-  return { users: out, roles, keys };
+  return { users: out, roles, keys, agents };
+}
+
+/**
+ * Papel do email na conta, para um agente: com a lista "agents", o papel só vale nos agentes dela (por nome; item sem
+ * agente = só vê). ponytail: por nome, dois agentes de contas diferentes com o mesmo nome contam juntos.
+ */
+export function roleIn(acl: Acl, email: string, account: string | undefined, agent: string | undefined): Role {
+  const key = email.trim().toLowerCase();
+  const byAccount = acl.roles.get(key);
+  const role = (account && byAccount?.get(account)) || byAccount?.get('*') || 'viewer';
+  const only = acl.agents.get(key);
+  return only && !(agent && only.has(agent.trim().toLowerCase())) ? 'viewer' : role;
 }
 
 /** Uma conta está liberada no conjunto? */
@@ -118,10 +138,9 @@ export class AclFile {
   }
 
   /** Contas liberadas para o email; undefined = sem regra (sem acesso). */
-  roleOf(email: string, account: string | undefined): Role {
+  roleOf(email: string, account: string | undefined, agent: string | undefined): Role {
     this.reload();
-    const byAccount = this.acl.roles.get(email.toLowerCase());
-    return (account && byAccount?.get(account)) || byAccount?.get('*') || 'viewer';
+    return roleIn(this.acl, email, account, agent);
   }
 
   /** Opera ou administra alguma conta? (independe de quais contas a fonte já leu) */

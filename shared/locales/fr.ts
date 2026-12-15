@@ -4148,4 +4148,5 @@ export const FR: Readonly<Record<string, string>> = {
   "Criar tarefa no Paperclip": "Créer la tâche dans Paperclip",
   "Vai para o Paperclip atribuída a {0}, criada por você.": "Part dans Paperclip, assignée à {0}, créée par vous.",
   "Não deu para conferir agora. Última leitura: {0}": "Vérification impossible pour le moment. Dernière lecture : {0}",
+  'Só leitura: seu papel não permite agir neste agente': 'Lecture seule : votre rôle ne permet pas d\'agir sur cet agent',
 };

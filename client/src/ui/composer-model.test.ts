@@ -63,6 +63,7 @@ describe('caixa de mensagem (peças puras)', () => {
     for (const status of ['working', 'waiting', 'shell'] as const) expect(composerMode(agent({ status }), ON).kind).toBe('ready');
     // Recurso ligado, mas a sessão sem o plugin: a dica de instalação.
     expect(composerMode(agent({ canMessage: undefined }), ON)).toEqual({ kind: 'hint', text: PLUGIN_HINT });
+    expect(composerMode(agent({ id: 'paperclip:x', canMessage: undefined }), ON)).toEqual({ kind: 'hint', text: 'Só leitura: seu papel não permite agir neste agente' });
     expect(PLUGIN_HINT).toBe('Para mandar mensagens daqui: npm run mod:install (plugin habblaud-mensagens)');
   });
 

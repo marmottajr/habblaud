@@ -5,7 +5,7 @@ import type { AgentInfo } from '../../shared/types';
 import { PaperclipActions } from '../sources/paperclip/actions';
 import type { PaperclipTarget } from '../sources/paperclip/source';
 import { actionRoute, TeamActions } from './actions';
-import { parseAcl } from './acl';
+import { parseAcl, roleIn } from './acl';
 import type { AuditEntry } from './audit';
 
 const ORIGIN = 'https://office.example.com';
@@ -15,6 +15,7 @@ const ACL = parseAcl(
       'adm@example.com': { accounts: { '*': 'admin' } },
       'op@example.com': { accounts: { 'paperclip-a': 'operator', 'paperclip-b': 'viewer' } },
       'ver@example.com': { accounts: ['paperclip-a'] },
+      'setor@example.com': { accounts: { '*': 'admin' }, agents: ['b'] },
     },
   }),
 )!;
@@ -51,7 +52,7 @@ function setup(status = 200) {
     }),
     acl: {
       accountsOf: (e) => ACL.users.get(e),
-      roleOf: (e, a) => (a && ACL.roles.get(e)?.get(a)) || ACL.roles.get(e)?.get('*') || 'viewer',
+      roleOf: (e, a, n) => roleIn(ACL, e, a, n),
       canOperate: (e) => [...(ACL.roles.get(e)?.values() ?? [])].some((r) => r !== 'viewer'),
       keyFile: (e) => (e in state.keys ? state.keys[e] : `/keys/${e}`),
     },
@@ -194,6 +195,19 @@ describe('ações do modo equipe', () => {
     expect(t.actions.decorate(hire, mine, 'adm@example.com').permission?.id).toBe('hire');
     expect(t.actions.decorate(hire, mine, 'op@example.com').team).toMatchObject({ role: 'operator', paused: false, running: true });
     expect(JSON.stringify(t.actions.decorate(hire, mine, 'op@example.com').team)).not.toContain('i1');
+  });
+
+  it('com a lista "agents", o papel só vale nos agentes dela', async () => {
+    const t = setup();
+    const card = (id: string) => t.actions.decorate({ id } as unknown as AgentInfo, { id } as unknown as AgentInfo, 'setor@example.com');
+    expect(card('paperclip:a1').team).toBeUndefined();
+    expect(card('paperclip:b1').team?.role).toBe('admin');
+    expect((await t.run('setor@example.com', '/api/messages', { ...t.message('oi') })).status).toBe(403);
+    expect((await t.run('setor@example.com', decide('routine'), { behavior: 'allow' })).status).toBe(403);
+    expect((await t.run('setor@example.com', '/api/team/agents/paperclip%3Aa1/issues', { title: 'x' })).status).toBe(403);
+    expect(t.calls).toEqual([]);
+    expect((await t.run('setor@example.com', decide('other'), { behavior: 'allow' })).status).toBe(200);
+    for (const agents of ['[]', '"b"', '[""]', '[1]']) expect(parseAcl(`{"users":{"a@example.com":{"accounts":"*","agents":${agents}}}}`)).toBeUndefined();
   });
 
   it('email repetido com outra caixa derruba o arquivo', () => {

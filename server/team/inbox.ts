@@ -45,7 +45,7 @@ export interface InboxDeps {
   paperclip(keyFile: string): { call: PaperclipCall; files: PaperclipFiles; key: string } | undefined;
   acl: {
     accountsOf(email: string): AccountSet | undefined;
-    roleOf(email: string, account: string | undefined): Role;
+    roleOf(email: string, account: string | undefined, agent: string | undefined): Role;
     keyFile(email: string): string | undefined;
   };
   audit: Audit;
@@ -244,6 +244,18 @@ export class TeamInbox {
     return undefined;
   }
 
+  /**
+   * Papel da pessoa na tarefa: o menor entre o agente do item, o responsável atual e quem recebe de volta. Com a lista
+   * "agents" da ACL, basta um deles fora (ou sem nome conhecido) para ela só ver.
+   */
+  private roleOn(email: string, entry: Entry, issue: Rec, returnTo: string | undefined): Role {
+    const ids = [str(issue.assigneeAgentId), returnTo].filter((id): id is string => !!id);
+    const names = [...(entry.item.agent ? [entry.item.agent] : []), ...ids.map((id) => this.deps.source.agentName(id))];
+    const roles = (names.length ? names : [undefined]).map((n) => this.deps.acl.roleOf(email, entry.account, n));
+    const rank: Role[] = ['viewer', 'operator', 'admin'];
+    return roles.reduce((a, b) => (rank.indexOf(b) < rank.indexOf(a) ? b : a));
+  }
+
   /** Tarefa concluída da visão "Recentes". */
   private finished(raw: Rec, company: { companyId: string; account: string }): Entry | undefined {
     const id = str(raw.id);
@@ -358,7 +370,9 @@ export class TeamInbox {
     const comments = recs(await this.get(mine.call, `${path}/comments`))
       .filter((c) => !c.deletedAt)
       .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-    const role = this.deps.acl.roleOf(email, entry.account);
+    const last = [...comments].reverse().find((c) => str(c.authorAgentId));
+    const returnTo = str(rec(issue.executionState).returnAssignee ? rec(rec(issue.executionState).returnAssignee).agentId : undefined) ?? str(last?.authorAgentId) ?? str(issue.createdByAgentId);
+    const role = this.roleOn(email, entry, issue, undefined);
     const actionable = role !== 'viewer' && (entry.kind === 'review' || entry.kind === 'question' || entry.kind === 'done');
     // Só quem vai agir precisa saber das perguntas pendentes; para ler, não.
     const interactions = actionable ? recs(await this.get(mine.call, `${path}/interactions`)) : [];
@@ -382,8 +396,6 @@ export class TeamInbox {
     const reach = this.deps.source.companies();
     const trusted = !!set && [...mine.companies].every((id) => reach.some((c) => c.companyId === id && allows(set, c.account)));
     for (const [id, label] of trusted ? linked : []) if (!files.has(id)) files.set(id, { id, name: shown(cleanName(label), 200), open: true });
-    const last = [...comments].reverse().find((c) => str(c.authorAgentId));
-    const returnTo = str(rec(issue.executionState).returnAssignee ? rec(rec(issue.executionState).returnAssignee).agentId : undefined) ?? str(last?.authorAgentId) ?? str(issue.createdByAgentId);
     const rev = hash(status, String(issue.assigneeAgentId), String(issue.assigneeUserId), String(issue.updatedAt), String(comments.at(-1)?.id), String(interaction?.status)).slice(0, 16);
     const detail: InboxDetail = {
       ...base,
@@ -409,7 +421,8 @@ export class TeamInbox {
       if (entry.kind === 'review' && status === 'in_review') {
         detail.approve = true;
         const name = returnTo ? this.deps.source.agentName(returnTo) : undefined;
-        if (name) detail.changes = name;
+        // Pedir mudanças devolve a tarefa a esse agente: ele também precisa ser da pessoa.
+        if (name && this.roleOn(email, entry, issue, returnTo) !== 'viewer') detail.changes = name;
       }
       // Há pergunta que um comentário cancela (supersedeOnUserComment): então também não há caixa de comentário.
       const cancels = interactions.some((i) => i.status === 'pending' && rec(i.payload).supersedeOnUserComment === true);
@@ -505,10 +518,12 @@ export class TeamInbox {
       if (!found) return fail(404, tr('este item não está mais esperando por você'));
       log.account = found.account;
       log.target = found.issueId;
-      log.role = this.deps.acl.roleOf(email, log.account);
-      if (log.role === 'viewer') return fail(403, tr('seu papel não permite esta ação'));
       const loaded = await this.load(email, mine, found);
       if (body.rev !== loaded.detail.rev) return fail(409, tr('o item mudou; confira antes de agir'));
+      // Mesma regra do detalhe: o papel vale para os agentes que a ação mexe (o responsável acorda; em "pedir
+      // mudanças", quem recebe de volta assume).
+      log.role = this.roleOn(email, found, loaded.issue, verb === 'changes' ? loaded.returnTo : undefined);
+      if (log.role === 'viewer') return fail(403, tr('seu papel não permite esta ação'));
       const uploads = verb === 'comment' || verb === 'changes' ? uploadsFrom(body.files) : [];
       if (!uploads) return fail(400, tr('arquivos demais ou grandes demais (até 5, 10 MB cada, 20 MB no total)'));
       const draft = text(body.draft, 100);
@@ -660,7 +675,7 @@ export class TeamInbox {
     // As próximas primeiro; pausadas e sem horário no fim. A permissão pode ter mudado durante as leituras.
     return out
       .filter((r) => this.allowedNow(email, r.item.account))
-      .map((r) => ((r.item.canRun = this.deps.acl.roleOf(email, r.item.account) !== 'viewer'), r))
+      .map((r) => ((r.item.canRun = this.deps.acl.roleOf(email, r.item.account, r.item.agent) !== 'viewer'), r))
       .sort((a, b) => (a.item.next ?? Infinity) - (b.item.next ?? Infinity));
   }
 
@@ -702,7 +717,7 @@ export class TeamInbox {
       if (!found) return done(fail(404, tr('esta rotina não está mais na agenda')));
       log.account = found.item.account;
       log.target = found.id;
-      log.role = this.deps.acl.roleOf(email, log.account);
+      log.role = this.deps.acl.roleOf(email, log.account, found.item.agent);
       // Papel antes da trava: quem só lê não segura a rotina de quem pode rodar.
       if (log.role === 'viewer') return done(fail(403, tr('seu papel não permite esta ação')));
       const lock = `routine|${found.id}`;
@@ -711,7 +726,10 @@ export class TeamInbox {
       try {
         // A chave pode ter sido trocada ou desligada durante as leituras: confere antes de escrever.
         const again = await this.mine(email);
-        if (!again || again.me !== mine.me || !again.companies.has(found.companyId) || this.deps.acl.roleOf(email, log.account) === 'viewer') return done(fail(409, tr('o item mudou; confira antes de agir')));
+        if (!again || again.me !== mine.me || !again.companies.has(found.companyId)) return done(fail(409, tr('o item mudou; confira antes de agir')));
+        // A rotina pode ter mudado de responsável durante as leituras: relê e confere o papel no atual.
+        const now = (await this.routines(email, again)).find((r) => r.item.ref === ref);
+        if (!now || now.item.agentId !== found.item.agentId || !now.item.canRun) return done(fail(409, tr('o item mudou; confira antes de agir')));
         if (!entry('attempt', 0)) return done(fail(503, tr('o registro de ações está indisponível; nada foi feito')));
         // Última conferência, sem espera até o envio: a chave validada continua a da pessoa.
         const file = this.deps.acl.keyFile(email);

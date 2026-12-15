@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import type { AgendaList, InboxDetail, InboxList, RunView } from '../../shared/types';
-import { parseAcl } from './acl';
+import { parseAcl, roleIn } from './acl';
 import { fileHeaders } from './inbox-files';
 import type { AuditEntry } from './audit';
 import { answersFor, inboxRoute, taskLink, TeamInbox, teamRoute, type InboxVerb } from './inbox';
@@ -18,6 +18,8 @@ const ACL = parseAcl(
       'vera@example.com': { accounts: { c1: 'viewer' }, paperclipKey: '/keys/vera' },
       'sem@example.com': { accounts: { c1: 'operator' } },
       'fora@example.com': { accounts: { c2: 'operator' }, paperclipKey: '/keys/fora' },
+      'lia@example.com': { accounts: { c1: 'operator' }, paperclipKey: '/keys/lia', agents: ['ada'] },
+      'rui@example.com': { accounts: { c1: 'operator' }, paperclipKey: '/keys/rui', agents: ['Outro'] },
     },
   }),
 )!;
@@ -51,7 +53,7 @@ function setup() {
     logBytes: undefined as number | undefined,
     keyGone: [] as string[],
     dropKey: '',
-    attentionDown: false };
+    attentionDown: false, onRoutines: undefined as undefined | (() => void) };
   const inbox = new TeamInbox({
     source: {
       companies: () => [{ companyId: 'co', account: 'c1' }, { companyId: 'outra', account: 'c1' }],
@@ -71,7 +73,9 @@ function setup() {
       if (path.includes('/issues?status=done')) return ok(state.done);
       if (path.endsWith('/routines')) {
         if (state.dropKey) state.keyGone.push(state.dropKey);
-        return ok(state.routines);
+        const r = ok(structuredClone(state.routines));
+        state.onRoutines?.();
+        return r;
       }
       if (path.includes('/heartbeat-runs?agentId=a1')) return ok([{ id: state.run, status: 'running', startedAt: '2026-01-02T03:00:00.000Z', logBytes: state.logBytes ?? Buffer.byteLength(state.log) }]);
       if (path.startsWith(`/heartbeat-runs/${state.run}/log`)) {
@@ -100,7 +104,7 @@ function setup() {
     },
     acl: {
       accountsOf: (e) => ACL.users.get(e),
-      roleOf: (e, a) => (a && ACL.roles.get(e)?.get(a)) || 'viewer',
+      roleOf: (e, a, n) => roleIn(ACL, e, a, n),
       keyFile: (e) => ACL.keys.get(e),
     },
     audit: (e) => audit.push(e) > 0,
@@ -147,6 +151,16 @@ describe('agenda e execução', () => {
     const key = (t.writes.at(-1)!.body as { idempotencyKey: string }).idempotencyKey;
     await post(t, 'ana@example.com', ref, { draft: 'd' });
     expect((t.writes.at(-1)!.body as { idempotencyKey: string }).idempotencyKey).toBe(key);
+    // Papel só nos agentes da lista: o resto (e rotina sem agente) só se vê.
+    expect(((await t.inbox.agenda('lia@example.com')).body as AgendaList).items.map((i) => i.canRun)).toEqual([false, true, false]);
+    expect(((await t.inbox.agenda('rui@example.com')).body as AgendaList).items.some((i) => i.canRun)).toBe(false);
+    const writes = t.writes.length;
+    expect((await post(t, 'rui@example.com', ref, { draft: 'r' })).status).toBe(403);
+    expect(t.writes.length).toBe(writes);
+    // Reatribuída durante as leituras para um agente fora da lista: não roda.
+    t.state.onRoutines = () => ((t.state.routines[0].assigneeAgentId = 'a9'), (t.state.onRoutines = undefined));
+    expect((await post(t, 'lia@example.com', ref, { draft: 'l' })).status).toBe(409);
+    expect(t.writes.length).toBe(writes);
     expect(t.audit.filter((e) => e.kind === 'agenda-run').map((e) => e.result)).toContain('attempt');
     // Chave desligada durante as leituras: nada é enviado.
     const before = t.writes.length;
@@ -325,6 +339,19 @@ describe('pendências de cada pessoa', () => {
     expect(t.writes).toEqual([{ key: 'ana', method: 'PATCH', path: '/issues/i1', body: expect.objectContaining({ status: 'in_progress' }) }]);
     t.state.reply = 403;
     expect((await t.act('ana@example.com', p.ref, 'approve', { rev: p.rev })).status).toBe(403);
+  });
+
+  it('com a lista "agents", só age se todo agente que a tarefa envolve estiver nela', async () => {
+    const t = setup();
+    expect((await t.open('lia@example.com')).approve).toBe(true);
+    expect((await t.open('rui@example.com')).approve).toBeUndefined();
+    // Responsável fora da lista (o comentário o acordaria): só vê, e a ação é recusada.
+    t.state.issue.assigneeAgentId = 'a9';
+    const d = await t.open('lia@example.com');
+    expect(d.approve).toBeUndefined();
+    expect(d.comment).toBeUndefined();
+    expect((await t.act('lia@example.com', d.ref, 'comment', { rev: d.rev, text: 'oi', draft: 'x' })).status).toBe(403);
+    expect(t.writes).toEqual([]);
   });
 
   it('não oferece comentário quando ele cancelaria uma pergunta pendente', async () => {

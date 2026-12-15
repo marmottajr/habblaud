@@ -12,6 +12,8 @@ do meio (0.**3**.0).
 
 ### Adicionado
 
+- **Papel por agente no modo equipe:** o campo opcional `"agents"` na regra de um email da ACL limita o papel aos agentes
+  da lista; nos outros a pessoa só vê (sem mensagem, aprovação, tarefa nova ou "Rodar agora").
 - **Modo equipe:** um Habblaud central, atrás do Cloudflare Access, com o que cada pessoa vê definido por email e conta
   (`HABBLAUD_TEAM=1`), e os agentes do Paperclip no escritório, uma conta por empresa.
 - **Salas por setor no modo equipe:** com HABBLAUD_PAPERCLIP_SECTORS_FILE (JSON com os setores e os agentes de cada

@@ -43,7 +43,7 @@ export interface ActionDeps {
   paperclip(keyFile: string): PaperclipActions | undefined;
   acl: {
     accountsOf(email: string): AccountSet | undefined;
-    roleOf(email: string, account: string | undefined): Role;
+    roleOf(email: string, account: string | undefined, agent: string | undefined): Role;
     canOperate(email: string): boolean;
     keyFile(email: string): string | undefined;
   };
@@ -135,7 +135,7 @@ export class TeamActions {
   decorate(original: AgentInfo, mine: AgentInfo, email: string): AgentInfo {
     const t = this.deps.source.target(original.id);
     if (!t) return mine;
-    const role = this.deps.acl.roleOf(email, t.account);
+    const role = this.deps.acl.roleOf(email, t.account, t.name);
     // Sem a própria chave do Paperclip a pessoa só vê: a ação dela não sairia em nome de ninguém.
     if (role === 'viewer' || !this.client(email)) return mine;
     const out: AgentInfo = { ...mine, team: { role, paused: t.paused, running: !!t.runId, ...(t.issueId ? { task: opaque(t.issueId) } : {}), ...(t.runId ? { run: opaque(t.runId) } : {}) } };
@@ -205,7 +205,7 @@ export class TeamActions {
     const set = this.deps.acl.accountsOf(email);
     if (!agent || !set || !allows(set, agent.account)) return done(fail(404, tr('agente não encontrado')));
     account = agent.account;
-    role = this.deps.acl.roleOf(email, account);
+    role = this.deps.acl.roleOf(email, account, agent.name);
     const needsAdmin = route.kind === 'pause' || route.kind === 'resume' || route.kind === 'cancel' || (!!approval && approvalNeedsAdmin(approval.type));
     if (role === 'viewer' || (needsAdmin && role !== 'admin')) return done(fail(403, tr('seu papel não permite esta ação')));
 
