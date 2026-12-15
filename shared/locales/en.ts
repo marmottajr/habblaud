@@ -4131,4 +4131,5 @@ export const EN: Readonly<Record<string, string>> = {
   "Criar tarefa no Paperclip": "Create task in Paperclip",
   "Vai para o Paperclip atribuída a {0}, criada por você.": "Goes to Paperclip assigned to {0}, created by you.",
   "Não deu para conferir agora. Última leitura: {0}": "Could not check now. Last read: {0}",
+  'Só leitura: seu papel não permite agir neste agente': 'Read only: your role does not allow acting on this agent',
 };

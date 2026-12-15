@@ -335,6 +335,19 @@ describe('pendências de cada pessoa', () => {
     expect((await t.act('ana@example.com', p.ref, 'approve', { rev: p.rev })).status).toBe(403);
   });
 
+  it('com a lista "agents", só age se todo agente que a tarefa envolve estiver nela', async () => {
+    const t = setup();
+    expect((await t.open('lia@example.com')).approve).toBe(true);
+    expect((await t.open('rui@example.com')).approve).toBeUndefined();
+    // Responsável fora da lista (o comentário o acordaria): só vê, e a ação é recusada.
+    t.state.issue.assigneeAgentId = 'a9';
+    const d = await t.open('lia@example.com');
+    expect(d.approve).toBeUndefined();
+    expect(d.comment).toBeUndefined();
+    expect((await t.act('lia@example.com', d.ref, 'comment', { rev: d.rev, text: 'oi', draft: 'x' })).status).toBe(403);
+    expect(t.writes).toEqual([]);
+  });
+
   it('não oferece comentário quando ele cancelaria uma pergunta pendente', async () => {
     const t = setup();
     t.state.supersede = true;

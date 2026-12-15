@@ -244,6 +244,18 @@ export class TeamInbox {
     return undefined;
   }
 
+  /**
+   * Papel da pessoa na tarefa: o menor entre o agente do item, o responsável atual e quem recebe de volta. Com a lista
+   * "agents" da ACL, basta um deles fora (ou sem nome conhecido) para ela só ver.
+   */
+  private roleOn(email: string, entry: Entry, issue: Rec, returnTo: string | undefined): Role {
+    const ids = [str(issue.assigneeAgentId), returnTo].filter((id): id is string => !!id);
+    const names = [...(entry.item.agent ? [entry.item.agent] : []), ...ids.map((id) => this.deps.source.agentName(id))];
+    const roles = (names.length ? names : [undefined]).map((n) => this.deps.acl.roleOf(email, entry.account, n));
+    const rank: Role[] = ['viewer', 'operator', 'admin'];
+    return roles.reduce((a, b) => (rank.indexOf(b) < rank.indexOf(a) ? b : a));
+  }
+
   /** Tarefa concluída da visão "Recentes". */
   private finished(raw: Rec, company: { companyId: string; account: string }): Entry | undefined {
     const id = str(raw.id);
@@ -358,7 +370,9 @@ export class TeamInbox {
     const comments = recs(await this.get(mine.call, `${path}/comments`))
       .filter((c) => !c.deletedAt)
       .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-    const role = this.deps.acl.roleOf(email, entry.account, entry.item.agent);
+    const last = [...comments].reverse().find((c) => str(c.authorAgentId));
+    const returnTo = str(rec(issue.executionState).returnAssignee ? rec(rec(issue.executionState).returnAssignee).agentId : undefined) ?? str(last?.authorAgentId) ?? str(issue.createdByAgentId);
+    const role = this.roleOn(email, entry, issue, returnTo);
     const actionable = role !== 'viewer' && (entry.kind === 'review' || entry.kind === 'question' || entry.kind === 'done');
     // Só quem vai agir precisa saber das perguntas pendentes; para ler, não.
     const interactions = actionable ? recs(await this.get(mine.call, `${path}/interactions`)) : [];
@@ -382,8 +396,6 @@ export class TeamInbox {
     const reach = this.deps.source.companies();
     const trusted = !!set && [...mine.companies].every((id) => reach.some((c) => c.companyId === id && allows(set, c.account)));
     for (const [id, label] of trusted ? linked : []) if (!files.has(id)) files.set(id, { id, name: shown(cleanName(label), 200), open: true });
-    const last = [...comments].reverse().find((c) => str(c.authorAgentId));
-    const returnTo = str(rec(issue.executionState).returnAssignee ? rec(rec(issue.executionState).returnAssignee).agentId : undefined) ?? str(last?.authorAgentId) ?? str(issue.createdByAgentId);
     const rev = hash(status, String(issue.assigneeAgentId), String(issue.assigneeUserId), String(issue.updatedAt), String(comments.at(-1)?.id), String(interaction?.status)).slice(0, 16);
     const detail: InboxDetail = {
       ...base,
@@ -509,6 +521,9 @@ export class TeamInbox {
       if (log.role === 'viewer') return fail(403, tr('seu papel não permite esta ação'));
       const loaded = await this.load(email, mine, found);
       if (body.rev !== loaded.detail.rev) return fail(409, tr('o item mudou; confira antes de agir'));
+      // O papel vale para todos os agentes que a ação mexe (o responsável acorda, quem recebe de volta assume).
+      log.role = this.roleOn(email, found, loaded.issue, loaded.returnTo);
+      if (log.role === 'viewer') return fail(403, tr('seu papel não permite esta ação'));
       const uploads = verb === 'comment' || verb === 'changes' ? uploadsFrom(body.files) : [];
       if (!uploads) return fail(400, tr('arquivos demais ou grandes demais (até 5, 10 MB cada, 20 MB no total)'));
       const draft = text(body.draft, 100);
