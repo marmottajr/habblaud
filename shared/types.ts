@@ -230,6 +230,9 @@ export interface AgentInfo {
   canMessage?: boolean;
   /** Pergunta de fim de turno esperando resposta (ver PendingReply). Responder = mandar uma mensagem. */
   reply?: PendingReply;
+  /** Modo equipe: o que este usuário (operador ou admin) pode fazer com um agente do Paperclip. */
+  /** `task` e `run` são referências opacas da tarefa e da execução mostradas: a ação devolve a que a pessoa viu. */
+  team?: { role: 'operator' | 'admin'; paused: boolean; running: boolean; task?: string; run?: string };
 }
 
 export interface RoomInfo {
@@ -761,7 +764,7 @@ export interface PermissionDecision {
    * allow = aprovar; deny = recusar; terminal = devolver o pedido ao terminal (o hook sai sem decidir);
    * answer = responder as perguntas de um AskUserQuestion (`answers`).
    */
-  behavior: 'allow' | 'deny' | 'terminal' | 'answer';
+  behavior: 'allow' | 'deny' | 'terminal' | 'answer' | 'revise';
   /** Recusa: motivo repassado ao agente. */
   message?: string;
   /** Recusa: interrompe o agente (ele para e espera você). */

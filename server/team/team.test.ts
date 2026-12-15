@@ -359,3 +359,17 @@ describe('registro sincronizado parado', () => {
     expect(r.poll().entries).toHaveLength(0);
   });
 });
+
+describe('configuração das ações', () => {
+  const env = {
+    HABBLAUD_TEAM: '1', HABBLAUD_TEAM_ACCESS_TEAM: 'time.cloudflareaccess.com', HABBLAUD_TEAM_ACCESS_AUD: 'aud', HABBLAUD_TEAM_ACL: '/x', HABBLAUD_TEAM_PEERS: '192.0.2.2',
+    HABBLAUD_PAPERCLIP_URL: 'http://127.0.0.1:3100', HABBLAUD_PAPERCLIP_TOKEN_FILE: '/r', HABBLAUD_PAPERCLIP_ACTIONS: '1',
+  };
+  const pre = { host: '127.0.0.1', remote: false, world: false, external: false };
+  const parse = (extra: Record<string, string>) => parseTeamConfig({ ...env, ...extra }, pre, () => 'chave');
+  it('sem HABBLAUD_TEAM_ORIGIN (https) o servidor não sobe', () => {
+    expect(parse({}).error).toBeTruthy();
+    expect(parse({ HABBLAUD_TEAM_ORIGIN: 'http://office.example.com' }).error).toBeTruthy();
+    expect(parse({ HABBLAUD_TEAM_ORIGIN: 'https://office.example.com/' }).config?.actions).toEqual({ origin: 'https://office.example.com' });
+  });
+});

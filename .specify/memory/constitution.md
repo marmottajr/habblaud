@@ -32,8 +32,11 @@ O servidor MUST usar só módulos nativos do Node, como o upstream. Validação 
 - No modo central, nenhum dado (snapshot, SSE, estáticos da API) MUST sair antes de a identidade do
   usuário ser validada (JWT do Cloudflare Access: assinatura, `aud`, `iss`, `exp`).
 - Falha de validação, configuração ausente ou chave indisponível MUST negar o acesso (falha fecha).
-- Terminal, aprovação de permissões e envio de mensagens MUST seguir só para loopback; o modo central
-  não abre nenhum deles.
+- Terminal e "assumir" sessão MUST seguir só para loopback; o modo central não abre nenhum deles.
+- No modo central, ações sobre agentes (responder pedidos, mensagens, trabalho novo, controle) MUST passar só
+  pela interface oficial de cada sistema de agentes, nunca pelo processo do agente; MUST exigir papel de
+  operador ou acima na conta do agente, origem do próprio escritório e limite por usuário; e MUST ficar
+  registradas com autor e resultado, sem o texto digitado.
 - Entrada de eventos de fora da máquina MUST exigir token por origem.
 
 ### V. Cada usuário vê só o que é dele
@@ -77,4 +80,4 @@ Esta constituição prevalece sobre outras práticas do repo. Emenda: PR que alt
 motivo e a versão nova. Versionamento semântico: MAJOR remove ou redefine princípio; MINOR adiciona
 princípio ou seção; PATCH esclarece texto. Toda revisão de PR confere os princípios II, IV e V.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-14 | **Last Amended**: 2026-12-14
+**Version**: 2.0.0 | **Ratified**: 2026-12-14 | **Last Amended**: 2026-12-14

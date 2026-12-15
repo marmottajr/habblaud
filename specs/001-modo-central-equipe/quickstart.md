@@ -14,7 +14,8 @@ API simulada, resolvedor de identidade do OpenBot, e a suíte do upstream sem `H
 
 ## Ensaio na VM central
 
-1. Syncthing da VM do OpenBot com as pastas de sessão e os `AGENTS.md` chegando (contagem de arquivos igual).
+1. Syncthing da VM do OpenBot com as pastas de sessão e os `AGENTS.md` chegando (contagem de arquivos igual). Na pasta
+   `sessions/` do Claude, ignorar `*.key` nos dois lados: são chaves locais de sessão e o escritório não precisa delas.
 2. Serviço com `HABBLAUD_TEAM=1`; `curl` na porta central sem cabeçalho: 401 sem dado.
 3. Navegador pelo endereço público, como administrador: agentes do Paperclip na sala da empresa, com nome e cargo;
    um agente do OpenBot ativo aparece em até 30 s com o nome do `AGENTS.md`.

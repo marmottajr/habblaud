@@ -3,16 +3,25 @@
 //
 // Falha fecha: arquivo ausente, ilegível ou fora do formato = ninguém vê nada (e um aviso no log). O arquivo é relido
 // quando muda (mtime, tamanho ou inode), no máximo uma conferência por segundo.
+import { resolve } from 'node:path';
 import { readFileSync, statSync } from 'node:fs';
 import { tr } from '../../shared/i18n';
 
 export type AccountSet = '*' | ReadonlySet<string>;
 
+/** O que dá para fazer numa conta: só ver; responder e mandar mensagem; ou também pausar e cancelar. */
+export type Role = 'viewer' | 'operator' | 'admin';
+const ROLES: readonly string[] = ['viewer', 'operator', 'admin'];
+
 export interface Acl {
   users: ReadonlyMap<string, AccountSet>;
+  /** email -> conta (ou "*") -> papel; só existe no formato {"accounts": {"conta": "papel"}}. */
+  roles: ReadonlyMap<string, ReadonlyMap<string, Role>>;
+  /** email -> arquivo com a chave do Paperclip dessa pessoa ("paperclipKey"); sem ele, ela não age. */
+  keys: ReadonlyMap<string, string>;
 }
 
-const EMPTY: Acl = { users: new Map() };
+const EMPTY: Acl = { users: new Map(), roles: new Map(), keys: new Map() };
 
 /** Valida o conteúdo do arquivo; undefined = formato inválido (nada vale). */
 export function parseAcl(text: string): Acl | undefined {
@@ -25,15 +34,34 @@ export function parseAcl(text: string): Acl | undefined {
   const users = (j as Record<string, unknown> | null)?.users;
   if (!users || typeof users !== 'object' || Array.isArray(users)) return undefined;
   const out = new Map<string, AccountSet>();
+  const roles = new Map<string, Map<string, Role>>();
+  const keys = new Map<string, string>();
   for (const [rawEmail, rule] of Object.entries(users)) {
     const email = rawEmail.trim().toLowerCase();
-    if (!email.includes('@')) return undefined;
+    // Repetido (só muda a caixa): os papéis de uma entrada sobrariam na outra. Arquivo inválido.
+    if (!email.includes('@') || out.has(email)) return undefined;
+    const keyFile = (rule as Record<string, unknown> | null)?.paperclipKey;
+    if (keyFile !== undefined) {
+      if (typeof keyFile !== 'string' || !keyFile.startsWith('/')) return undefined;
+      // Um arquivo por pessoa: repetido, as duas sairiam no Paperclip com o nome de uma só.
+      const file = resolve(keyFile);
+      if ([...keys.values()].includes(file)) return undefined;
+      keys.set(email, file);
+    }
     const accounts = (rule as Record<string, unknown> | null)?.accounts;
     if (accounts === '*') out.set(email, '*');
     else if (Array.isArray(accounts) && accounts.every((a) => typeof a === 'string' && a.trim())) out.set(email, new Set(accounts.map((a: string) => a.trim())));
-    else return undefined;
+    else if (accounts && typeof accounts === 'object' && !Array.isArray(accounts)) {
+      const byAccount = new Map<string, Role>();
+      for (const [account, role] of Object.entries(accounts)) {
+        if (!account.trim() || typeof role !== 'string' || !ROLES.includes(role)) return undefined;
+        byAccount.set(account.trim(), role as Role);
+      }
+      roles.set(email, byAccount);
+      out.set(email, byAccount.has('*') ? '*' : new Set(byAccount.keys()));
+    } else return undefined;
   }
-  return { users: out };
+  return { users: out, roles, keys };
 }
 
 /** Uma conta está liberada no conjunto? */
@@ -90,6 +118,23 @@ export class AclFile {
   }
 
   /** Contas liberadas para o email; undefined = sem regra (sem acesso). */
+  roleOf(email: string, account: string | undefined): Role {
+    this.reload();
+    const byAccount = this.acl.roles.get(email.toLowerCase());
+    return (account && byAccount?.get(account)) || byAccount?.get('*') || 'viewer';
+  }
+
+  /** Opera ou administra alguma conta? (independe de quais contas a fonte já leu) */
+  canOperate(email: string): boolean {
+    this.reload();
+    return [...(this.acl.roles.get(email.toLowerCase())?.values() ?? [])].some((r) => r !== 'viewer');
+  }
+
+  keyFile(email: string): string | undefined {
+    this.reload();
+    return this.acl.keys.get(email.trim().toLowerCase());
+  }
+
   accountsOf(email: string): AccountSet | undefined {
     this.reload();
     return this.acl.users.get(email.trim().toLowerCase());

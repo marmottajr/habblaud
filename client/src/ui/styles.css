@@ -11795,3 +11795,19 @@ html.is-replay #world {
   width: 10px;
   height: 10px;
 }
+
+/* Modo equipe: pedir trabalho e controles do agente (ui/team-controls.ts). */
+.ui-work,
+.ui-work__form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.ui-work__form,
+.ui-work__form .ui-perm__reason {
+  width: 100%;
+}
+.ui-work__title {
+  min-height: 0;
+}

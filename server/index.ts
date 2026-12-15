@@ -3,6 +3,7 @@
 //   npm run dev    -> tsx server/index.ts --dev (Vite em middleware mode, HMR no mesmo servidor)
 //   npm run demo   -> idem, com --demo (simulador ligado, como HABBLAUD_DEMO=1)
 //   npm start      -> node dist/server/index.js (serve dist/client)
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { basename, dirname, join } from 'node:path';
 import { codexDirsRefused, isDefaultDir } from './accounts/detect';
@@ -49,6 +50,9 @@ import { GrokSource } from './sources/grok/source';
 import { OpenCodeSource } from './sources/opencode/source';
 import { ExternalSource } from './sources/external/source';
 import { createPaperclipGet, PaperclipSource } from './sources/paperclip/source';
+import { createPaperclipPost, PaperclipActions } from './sources/paperclip/actions';
+import { TeamActions } from './team/actions';
+import { createAudit } from './team/audit';
 import { parseTeamConfig } from './team/config';
 import { AccessVerifier } from './team/access-jwt';
 import { AclFile } from './team/acl';
@@ -101,7 +105,7 @@ const roomAliases = new RoomAliases(join(config.dataDir, 'rooms.json'));
 roomAliases.load();
 
 // Office, contas e fontes de agentes se referenciam (avisos de mudança / fontes): ligação tardia.
-const late: { office?: Office; agents?: SourceSet; permissions?: PermissionRegistry; messages?: MessageRegistry; codexAppServer?: CodexAppServerService; ptys?: PtyManager; ptyOff?: string } = {};
+const late: { office?: Office; agents?: SourceSet; permissions?: PermissionRegistry; messages?: MessageRegistry; codexAppServer?: CodexAppServerService; ptys?: PtyManager; ptyOff?: string; paperclip?: PaperclipSource } = {};
 // Versão nova: consulta a release mais recente no GitHub a cada 6 h (HABBLAUD_UPDATE_CHECK=0 desliga).
 const updates = new UpdateChecker({
   current: config.version,
@@ -158,7 +162,8 @@ const office = new Office({
   sources: () => late.agents?.sources() ?? [],
   accountName: (id) => accounts.find(id)?.detected.name,
   terminal: config.terminal,
-  permissions: () => late.permissions?.snapshot() ?? new Map(),
+  // No modo equipe as aprovações pendentes do Paperclip entram como pedidos (server/sources/paperclip/source.ts).
+  permissions: () => new Map([...(late.permissions?.snapshot() ?? []), ...(late.paperclip?.permissions() ?? [])]),
   messages: config.messages ? () => late.messages?.reachable() ?? new Set() : undefined,
   ptys: () => (late.ptys ? { status: late.ptys.status(), list: late.ptys.list() } : { status: { enabled: false, reason: late.ptyOff ?? tr('desligado') }, list: [] }),
   updates: () => updates.status(),
@@ -194,17 +199,18 @@ const codexLive: CodexLive | undefined = codex;
 const external = config.external ? new ExternalSource({ accounts, office, ttlMin: config.externalTtlMin }) : undefined;
 if (external) agents.add(external);
 // Agentes do Paperclip (modo equipe): pela API dele, só leitura (sources/paperclip/source.ts).
-if (team?.paperclip) {
-  agents.add(
-    new PaperclipSource({
+const paperclip = team?.paperclip
+  ? new PaperclipSource({
       accounts,
       office,
       get: createPaperclipGet(team.paperclip.url, team.paperclip.token),
       nameRoom: (path, name) => roomAliases.setDefault(path, name),
       warn: (m) => log.warn(m),
-    }),
-  );
-}
+      showPaused: !!team.actions,
+    })
+  : undefined;
+if (paperclip) agents.add(paperclip);
+late.paperclip = paperclip;
 // Chave local do hook do Codex (codex/key.ts), só com o Codex no escritório: a prova das chamadas do hook que não vêm
 // pelo loopback (no Docker, todas). Fora do Docker, ~/.habblaud/codex-hook.key (a pasta do codex-hook.json que o hook lê),
 // criada se faltar, depois da migração do ~/.codetown lá em cima; no Docker, só lida do arquivo que o docker:up monta
@@ -465,7 +471,27 @@ let teamHttp: TeamHttp | undefined;
 if (team) {
   const acl = new AclFile(team.aclFile, (m) => log.warn(m));
   const serveTeamStatic = createStaticHandler(join(config.rootDir, 'dist', 'client'));
+  // Ações sobre os agentes do Paperclip (specs/002-acoes-equipe/): só com a chave de ações configurada.
+  const paperclipUrl = team.paperclip?.url ?? '';
+  const actions =
+    team.actions && team.paperclip && paperclip
+      ? new TeamActions({
+          source: paperclip,
+          paperclip: (keyFile) => {
+            try {
+              const token = readFileSync(keyFile, 'utf8').trim();
+              return token ? new PaperclipActions(createPaperclipPost(paperclipUrl, token)) : undefined;
+            } catch {
+              return undefined;
+            }
+          },
+          acl,
+          audit: createAudit(config.dataDir, (m) => log.warn(m)),
+          origin: team.actions.origin,
+        })
+      : undefined;
   const th = new TeamHttp({
+    actions,
     verifier: new AccessVerifier({ teamDomain: team.accessTeam, aud: team.accessAud }),
     acl,
     allowedPeers: team.allowedPeers,
@@ -476,6 +502,7 @@ if (team) {
     warn: (m) => log.warn(m),
   });
   teamHttp = th;
+  acl.onChange(() => th.reconnect());
   hub.onSnapshot((snap) => th.pushSnapshot(snap));
   hub.onFeed((items) => th.pushFeed(items));
   hub.onNotice((n) => th.pushNotice(n));
@@ -492,7 +519,7 @@ if (team) {
     log.error(tr('Modo equipe: não deu para escutar na porta {0} ({1}).', [team.port, errMsg(err)]));
     process.exit(1);
   });
-  teamListener.listen(team.port, team.host, () => log.info(tr('   Modo equipe: porta {0} ({1}), só leitura, atrás do Cloudflare Access.', [team.port, team.host])));
+  teamListener.listen(team.port, team.host, () => log.info(tr('   Modo equipe: porta {0} ({1}), atrás do Cloudflare Access.', [team.port, team.host])));
 }
 if (timeline) {
   timeline.start();

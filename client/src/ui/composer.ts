@@ -97,6 +97,10 @@ export class MessageComposer {
   /** Rascunho que recebe o ditado em andamento (o agente pode mudar enquanto o Mac transcreve). */
   private dictKey = '';
   private canDictate = false;
+  /** Agente do Paperclip (modo equipe): a mensagem vira comentário na tarefa, sem anexos. */
+  private paperclip = false;
+  /** Por agente do Paperclip: identidade do rascunho (reenvio não duplica) e a tarefa para a qual foi escrito. */
+  private draftRefs = new Map<string, { ref: string; task?: string }>();
   /** Menu de comandos de barra: a lista de cada agente (com a hora da busca), o que está na tela e o destaque. */
   private menu: HTMLElement;
   private commandLists = new Map<string, { at: number; list: SessionCommand[] }>();
@@ -125,6 +129,9 @@ export class MessageComposer {
     });
     this.box.addEventListener('input', () => {
       this.drafts.set(this.agentId, this.box.value);
+      // O rascunho nasce preso à tarefa que está na tela (modo equipe).
+      if (!this.box.value) this.draftRefs.delete(this.agentId);
+      else if (this.paperclip) this.draftRef(this.agentId);
       this.resize();
       this.syncButton();
       this.menuClosed = false;
@@ -142,7 +149,7 @@ export class MessageComposer {
     // Colar: imagem ou arquivo na área de transferência vira anexo (texto colado segue o caminho normal).
     this.box.addEventListener('paste', (e) => {
       const files = [...(e.clipboardData?.files ?? [])];
-      if (!files.length || this.mode.kind !== 'ready') return;
+      if (!files.length || this.mode.kind !== 'ready' || this.paperclip) return;
       e.preventDefault();
       this.addFiles(files);
     });
@@ -186,7 +193,7 @@ export class MessageComposer {
     const anchor = h('div', { class: 'ui-msg__anchor' }, this.menu, this.row);
     this.el = h('div', { class: `ui-msg ui-msg--${variant}` }, this.hint, this.fileList, anchor, this.dictStatus, this.status, this.tip);
     // Arrastar para a caixa: só arquivos (um texto arrastado segue o caminho normal do navegador).
-    const dragging = (e: DragEvent) => this.mode.kind === 'ready' && !!e.dataTransfer?.types.includes('Files');
+    const dragging = (e: DragEvent) => this.mode.kind === 'ready' && !this.paperclip && !!e.dataTransfer?.types.includes('Files');
     this.el.addEventListener('dragover', (e) => {
       if (!dragging(e)) return;
       e.preventDefault();
@@ -216,6 +223,7 @@ export class MessageComposer {
       replaying: store.replaying,
     });
     this.mode = mode;
+    this.paperclip = !!agent?.team;
     const ready = mode.kind === 'ready';
     const term = this.variant === 'terminal';
     this.provider = agent?.provider === 'codex' ? 'codex' : 'claude';
@@ -252,7 +260,7 @@ export class MessageComposer {
     setHidden(this.row, !term && !ready);
     if (this.tip) {
       setHidden(this.tip, !ready);
-      setText(this.tip, `${composerTip(this.provider)} ${ATTACH_TIP}`);
+      setText(this.tip, this.paperclip ? tr('Vira um comentário na tarefa em andamento do agente. Enter manda; Shift+Enter quebra a linha.') : `${composerTip(this.provider)} ${ATTACH_TIP}`);
     }
     setHidden(this.hint, term || mode.kind !== 'hint');
     setText(this.hint, mode.kind === 'hint' ? mode.text : '');
@@ -531,6 +539,15 @@ export class MessageComposer {
     this.ctx.invalidate();
   }
 
+  private draftRef(agentId: string): { ref: string; task?: string } {
+    let ref = this.draftRefs.get(agentId);
+    if (!ref) {
+      ref = { ref: crypto.randomUUID(), task: this.ctx.store.agent(agentId)?.team?.task };
+      this.draftRefs.set(agentId, ref);
+    }
+    return ref;
+  }
+
   private async send(): Promise<void> {
     const agentId = this.agentId;
     const raw = this.box.value;
@@ -538,7 +555,9 @@ export class MessageComposer {
     if (this.mode.kind !== 'ready' || !canSend(raw, files.length) || this.states.get(agentId)?.phase === 'sending') return;
     this.providers.set(agentId, this.provider);
     this.setState(agentId, { phase: 'sending', at: Date.now() });
-    let r: { message: OutboxMessage } | { error: string };
+    let r: { message: OutboxMessage } | { error: string; code?: string };
+    // A referência que foi neste envio: um rascunho novo, escrito enquanto ele ia, tem outra.
+    const sent = this.paperclip ? this.draftRef(agentId) : undefined;
     try {
       // Os anexos vão antes, um por vez; a mensagem leva os ids. Um que falhe e nada é mandado.
       const ids: string[] = [];
@@ -551,12 +570,15 @@ export class MessageComposer {
         }
         ids.push(up.id);
       }
-      r = failed ? { error: failed } : await this.ctx.store.sendMessage(agentId, messageText(raw), ids);
+      r = failed ? { error: failed } : await this.ctx.store.sendMessage(agentId, messageText(raw), ids, sent);
     } catch {
       r = { error: OFFLINE_ERROR };
     }
     if ('error' in r) {
-      // Recusada: o texto continua na caixa para tentar de novo.
+      // Recusada: o texto continua na caixa para tentar de novo. Só o aviso de tarefa trocada passa o rascunho para
+      // a tarefa de agora; qualquer outra falha mantém a tarefa para a qual ele foi escrito.
+      const ref = this.draftRefs.get(agentId);
+      if (ref && r.code === 'task-changed') ref.task = this.ctx.store.agent(agentId)?.team?.task;
       this.setState(agentId, { phase: 'rejected', error: r.error, at: Date.now() });
       return;
     }
@@ -570,6 +592,8 @@ export class MessageComposer {
         this.resize();
       }
     }
+    // Sobrou texto na caixa: ele segue preso à tarefa em que foi escrito.
+    if (!this.drafts.has(agentId) && this.draftRefs.get(agentId) === sent) this.draftRefs.delete(agentId);
     const m = r.message;
     this.setState(agentId, { phase: m.status, id: m.id, error: m.error, at: Date.now() });
     if (!isSettled(m.status)) this.poll(agentId, m.id, Date.now());
