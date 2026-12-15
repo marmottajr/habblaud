@@ -350,12 +350,12 @@ export class Inbox implements UiComponent {
       const approve = h('button', {
         class: 'ui-btn',
         type: 'button',
-        text: tr('Aprovar'),
+        text: d.kind === 'task' ? tr('Concluir') : tr('Aprovar'),
         on: {
           click: () => {
             if (armed) return void send('approve', {});
             armed = true;
-            approve.textContent = tr('Confirmar aprovação');
+            approve.textContent = d.kind === 'task' ? tr('Confirmar conclusão') : tr('Confirmar aprovação');
           },
         },
       });

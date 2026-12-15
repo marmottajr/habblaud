@@ -23,6 +23,7 @@ const ACL = parseAcl(
 const TARGETS: Record<string, PaperclipTarget> = {
   'paperclip:a1': { companyId: 'ca', agentId: 'a1', account: 'paperclip-a', name: 'A', issueId: 'i1', runId: 'r1', paused: false },
   'paperclip:b1': { companyId: 'cb', agentId: 'b1', account: 'paperclip-b', name: 'B', issueId: 'i2', paused: false },
+  'person:u1': { companyId: 'ca', agentId: '', account: 'paperclip-a', name: 'Carla', paused: false, userId: 'u1' },
 };
 const APPROVALS: Record<string, { agentKey: string; type: string }> = {
   routine: { agentKey: 'paperclip:a1', type: 'request_board_approval' },
@@ -163,6 +164,21 @@ describe('ações do modo equipe', () => {
     const t = setup();
     t.state.data = { status: 'rejected' };
     expect((await t.run('adm@example.com', decide('routine'), { behavior: 'allow' })).status).toBe(409);
+  });
+
+  it('pessoa da equipe: só tarefa nova, atribuída a ela, de quem tem papel (a lista "agents" não limita)', async () => {
+    const t = setup(201);
+    const card = (email: string) => t.actions.decorate({ id: 'person:u1' } as unknown as AgentInfo, { id: 'person:u1' } as unknown as AgentInfo, email);
+    expect(card('setor@example.com').team).toEqual({ role: 'admin', paused: false, running: false, person: true });
+    expect(card('ver@example.com').team).toBeUndefined();
+    expect(card('op@example.com').canMessage).toBeUndefined();
+    expect((await t.run('ver@example.com', '/api/team/agents/person%3Au1/issues', { title: 'x' })).status).toBe(403);
+    for (const kind of ['pause', 'cancel']) expect((await t.run('adm@example.com', `/api/team/agents/person%3Au1/${kind}`, {})).status).toBe(404);
+    expect((await t.run('op@example.com', '/api/messages', { agentId: 'person:u1', text: 'oi', ref: 'r' })).status).toBe(404);
+    expect(t.calls).toEqual([]);
+    expect((await t.run('setor@example.com', '/api/team/agents/person%3Au1/issues', { title: 'Ligar para o cliente' })).status).toBe(201);
+    expect(t.calls).toMatchObject([{ path: '/companies/ca/issues', body: { title: 'Ligar para o cliente', assigneeUserId: 'u1' }, keyFile: '/keys/setor@example.com' }]);
+    expect(t.calls[0].body.assigneeAgentId).toBeUndefined();
   });
 
   it('tarefa sem resposta não é criada de novo', async () => {

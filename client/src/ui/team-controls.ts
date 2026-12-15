@@ -69,9 +69,10 @@ export class TeamControls {
     const admin = team.role === 'admin';
     this.run = team.run;
     setHidden(this.form, team.paused);
-    setHidden(this.pause, !admin || team.paused);
-    setHidden(this.resume, !admin || !team.paused);
-    setHidden(this.cancel, !admin || !team.running);
+    // Pessoa da equipe: só tarefa nova.
+    setHidden(this.pause, !admin || team.paused || !!team.person);
+    setHidden(this.resume, !admin || !team.paused || !!team.person);
+    setHidden(this.cancel, !admin || !team.running || !!team.person);
     return true;
   }
 

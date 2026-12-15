@@ -6,13 +6,13 @@ import { setQuiet } from '../../log';
 import { NameStore } from '../../model/names';
 import { Office, type AgentIdentity } from '../../model/office';
 import { parseSectors, sectorSlug, type Sectors } from './sectors';
-import { PaperclipSource } from './source';
+import { PaperclipSource, type PaperclipPerson } from './source';
 
 setQuiet(true);
 
 const tick = () => new Promise((r) => setImmediate(r));
 
-function setup(api: Record<string, unknown>, identity?: (cwd: string) => AgentIdentity | undefined, sectors?: () => Sectors | undefined) {
+function setup(api: Record<string, unknown>, identity?: (cwd: string) => AgentIdentity | undefined, sectors?: () => Sectors | undefined, people?: () => Promise<readonly PaperclipPerson[]>) {
   let clock = 1_800_000_000_000;
   const now = () => clock;
   const late: { office?: Office } = {};
@@ -45,6 +45,7 @@ function setup(api: Record<string, unknown>, identity?: (cwd: string) => AgentId
     now,
     poll: false,
     ...(sectors ? { sectors } : {}),
+    ...(people ? { people } : {}),
   });
   return { office, source, rooms, calls, warns, api, advance: (ms: number) => (clock += ms) };
 }
@@ -218,6 +219,26 @@ describe('setores', () => {
     file = '{"sectors":{"Vendas":["cmo"]}}';
     await t.source.poll();
     expect(roomOf(t.office, 'CMO')).not.toBe(before);
+  });
+
+  it('pessoa online vira boneco na sala do setor, trabalhando com a tarefa dela; offline sai', async () => {
+    let online: PaperclipPerson[] = [{ userId: 'u1', name: 'Carla', companyIds: ['c1'], sector: 'Marketing' }];
+    const t = setup(
+      { ...BASE, '/companies/c1/issues?assigneeUserId=u1&status=in_progress,todo,blocked&sortField=updated&sortDir=desc&limit=20': [{ id: 'i1', title: 'Revisar proposta', status: 'todo' }, { id: 'i2', title: 'Ligar para cliente', status: 'in_progress' }] },
+      undefined,
+      () => parseSectors('{"sectors":{"Marketing":["cmo"]}}'),
+      async () => online,
+    );
+    await t.source.poll();
+    const carla = t.office.get('person:u1')!;
+    expect(carla).toMatchObject({ name: 'Carla', status: 'working' });
+    expect(carla.activity?.text).toBe('Ligar para cliente');
+    expect(roomOf(t.office, 'Carla')).toBe(roomOf(t.office, 'CMO'));
+    expect(t.source.target('person:u1')).toMatchObject({ userId: 'u1', agentId: '', paused: false });
+    expect(t.source.target('person:u1')?.issueId).toBeUndefined();
+    online = [];
+    await t.source.poll();
+    expect(t.office.get('person:u1')?.status).toBe('offline');
   });
 
   it('sem arquivo de setores, uma sala por empresa como antes', async () => {

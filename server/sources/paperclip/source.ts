@@ -45,6 +45,16 @@ export interface PaperclipTarget {
   issueId?: string;
   runId?: string;
   paused: boolean;
+  /** Pessoa da equipe (não agente): só recebe tarefa nova, atribuída a este usuário do Paperclip. */
+  userId?: string;
+}
+
+/** Pessoa da equipe com o escritório aberto (server/team/people.ts). */
+export interface PaperclipPerson {
+  userId: string;
+  name: string;
+  companyIds: readonly string[];
+  sector?: string;
 }
 
 type Rec = Record<string, unknown>;
@@ -63,6 +73,8 @@ export interface PaperclipSourceOptions {
   showPaused?: boolean;
   /** Setores (sala de trabalho por setor), relidos a cada rodada; undefined = uma sala por empresa. */
   sectors?: () => Sectors | undefined;
+  /** Pessoas que viram boneco (as que estão com o escritório aberto), lidas a cada rodada. */
+  people?: () => Promise<readonly PaperclipPerson[]>;
 }
 
 /** GET autenticado na API do Paperclip (base sem barra final, ex.: http://127.0.0.1:3100). */
@@ -110,6 +122,8 @@ interface AgentState {
   paused?: boolean;
   /** Sala (caminho virtual) em que o personagem está. */
   room: string;
+  /** Pessoa da equipe: o usuário do Paperclip. */
+  userId?: string;
 }
 
 export class PaperclipSource implements AgentSource {
@@ -173,6 +187,11 @@ export class PaperclipSource implements AgentSource {
       const companies = list(await this.opts.get('/companies'), '/companies').filter((c) => str(c.id));
       this.syncAccounts(companies);
       const sectors = this.opts.sectors?.();
+      // Sem as pessoas (falha ao ler as chaves) a rodada segue só com os agentes.
+      const people = await (this.opts.people?.() ?? Promise.resolve([])).catch((err: unknown) => {
+        this.warnOnce('people', tr('Paperclip: não deu para ler a API ({0}).', [err instanceof Error ? err.message : String(err)]));
+        return [] as readonly PaperclipPerson[];
+      });
       for (const company of companies) {
         const companyId = str(company.id) as string;
         const companyPath = `/paperclip/${companyId}`;
@@ -201,6 +220,15 @@ export class PaperclipSource implements AgentSource {
           const roomPath = sector ? `${companyPath}/${sectorSlug(sector)}` : companyPath;
           if (sector) this.opts.nameRoom(roomPath, companies.length > 1 ? `${truncate(companyName, 40 - sector.length - 3)} · ${sector}` : sector);
           this.sync(key, companyId, roomPath, name, str(a.title) ?? str(a.role), liveByAgent.get(agentId), paused, pending.has(key));
+        }
+        // Pessoas da equipe: uma vez só, na primeira empresa delas que o escritório lê.
+        for (const p of people) {
+          const key = `person:${p.userId}`;
+          if (seen.has(key) || !p.companyIds.includes(companyId)) continue;
+          seen.add(key);
+          const roomPath = p.sector ? `${companyPath}/${sectorSlug(p.sector)}` : companyPath;
+          if (p.sector) this.opts.nameRoom(roomPath, companies.length > 1 ? `${truncate(companyName, 40 - p.sector.length - 3)} · ${p.sector}` : p.sector);
+          await this.syncPerson(key, companyId, roomPath, p);
         }
       }
       for (const [key] of [...this.agents]) {
@@ -300,6 +328,9 @@ export class PaperclipSource implements AgentSource {
   target(officeId: string): PaperclipTarget | undefined {
     const s = this.agents.get(officeId);
     if (!s) return undefined;
+    const account = this.accountOf.get(s.companyId) ?? companyAccountId({ id: s.companyId });
+    // Pessoa: sem agente, execução ou tarefa em andamento para as ações de agente usarem.
+    if (s.userId) return { companyId: s.companyId, agentId: '', account, name: s.name, paused: false, userId: s.userId };
     return {
       companyId: s.companyId,
       agentId: officeId.slice('paperclip:'.length),
@@ -376,6 +407,50 @@ export class PaperclipSource implements AgentSource {
     if (s.status !== status) {
       s.status = status;
       office.setStatus(key, status, asking ? tr('aprovação no Paperclip') : undefined);
+    }
+  }
+
+  /**
+   * Boneco de uma pessoa: trabalhando com a tarefa atribuída a ela (em andamento, senão a mais recente a fazer ou
+   * bloqueada), ociosa sem nenhuma. Falha ao ler as tarefas deixa como está.
+   */
+  private async syncPerson(key: string, companyId: string, roomPath: string, p: PaperclipPerson): Promise<void> {
+    const office = this.opts.office;
+    const name = truncate(p.name, 40);
+    const role = tr('Pessoa da equipe');
+    let s = this.agents.get(key);
+    if (!s || !office.has(key)) {
+      s = { key, companyId, status: 'idle', name, role, room: roomPath, userId: p.userId };
+      this.agents.set(key, s);
+      office.addMain({ id: key, provider: 'external', account: this.accountOf.get(companyId) ?? companyAccountId({ id: companyId }), sessionId: key, cwd: roomPath, role, name, startedAt: this.now(), status: 'idle' });
+      office.setIdentity(key, { name, role });
+      office.moveMain(key, roomPath);
+    }
+    if (s.room !== roomPath) {
+      s.room = roomPath;
+      office.moveMain(key, roomPath);
+    }
+    if (s.name !== name) {
+      s.name = name;
+      office.setIdentity(key, { name, role });
+    }
+    let rows: Rec[];
+    try {
+      const path = `/companies/${encodeURIComponent(companyId)}/issues?assigneeUserId=${encodeURIComponent(p.userId)}&status=in_progress,todo,blocked&sortField=updated&sortDir=desc&limit=20`;
+      rows = list(await this.opts.get(path), '/issues');
+    } catch {
+      return;
+    }
+    const task = rows.find((r) => str(r.status) === 'in_progress') ?? rows[0];
+    const issueId = str(task?.id);
+    const status: AgentStatus = issueId ? 'working' : 'idle';
+    if (issueId && issueId !== s.issueId) {
+      this.opts.office.addActivity(key, { id: `${key}#${issueId}`, at: this.now(), kind: 'plan', icon: '🗒️', text: truncate(str(task?.title) ?? tr('trabalhando'), 46) }, true);
+    }
+    s.issueId = issueId;
+    if (s.status !== status) {
+      s.status = status;
+      office.setStatus(key, status);
     }
   }
 

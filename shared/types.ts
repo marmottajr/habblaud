@@ -232,7 +232,7 @@ export interface AgentInfo {
   reply?: PendingReply;
   /** Modo equipe: o que este usuário (operador ou admin) pode fazer com um agente do Paperclip. */
   /** `task` e `run` são referências opacas da tarefa e da execução mostradas: a ação devolve a que a pessoa viu. */
-  team?: { role: 'operator' | 'admin'; paused: boolean; running: boolean; task?: string; run?: string };
+  team?: { role: 'operator' | 'admin'; paused: boolean; running: boolean; task?: string; run?: string; person?: true };
 }
 
 export interface RoomInfo {
@@ -852,7 +852,7 @@ export interface SessionCommand {
 export interface InboxItem {
   /** Referência opaca: o id do Paperclip não vai à página. */
   ref: string;
-  kind: 'review' | 'question' | 'blocked' | 'recovery' | 'other' | 'done';
+  kind: 'review' | 'question' | 'blocked' | 'recovery' | 'other' | 'done' | 'task';
   title: string;
   identifier?: string;
   since?: number;

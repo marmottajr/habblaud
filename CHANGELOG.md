@@ -12,6 +12,11 @@ do meio (0.**3**.0).
 
 ### Adicionado
 
+- **Pessoas no escritório e tarefas entre pessoas (modo equipe):** quem tem chave do Paperclip ligada aparece como boneco
+  enquanto está com o escritório aberto, na sala do setor (campo opcional `"sector"` na regra do email da ACL),
+  trabalhando com a tarefa atribuída a ela no Paperclip. O cartão da pessoa tem "Nova tarefa", que cria no Paperclip
+  uma tarefa atribuída a ela; as tarefas recebidas aparecem nas Pendências como "Tarefa para você", com comentário e
+  "Concluir".
 - **Papel por agente no modo equipe:** o campo opcional `"agents"` na regra de um email da ACL limita o papel aos agentes
   da lista; nos outros a pessoa só vê (sem mensagem, aprovação, tarefa nova ou "Rodar agora"). Pendência atribuída à
   própria pessoa é dela, mesmo feita por agente de fora da lista ("pedir mudanças" ainda exige o agente que recebe).

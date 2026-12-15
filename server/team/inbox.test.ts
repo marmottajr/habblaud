@@ -53,7 +53,7 @@ function setup() {
     logBytes: undefined as number | undefined,
     keyGone: [] as string[],
     dropKey: '',
-    attentionDown: false, noAgent: false, onRoutines: undefined as undefined | (() => void) };
+    attentionDown: false, noAgent: false, tasks: [] as Record<string, unknown>[], onRoutines: undefined as undefined | (() => void) };
   const inbox = new TeamInbox({
     source: {
       companies: () => [{ companyId: 'co', account: 'c1' }, { companyId: 'outra', account: 'c1' }],
@@ -71,6 +71,7 @@ function setup() {
       }
       if (path === '/cli-auth/me') return ok({ user: { id: `u-${key}` }, companyIds: ['co'] });
       if (path.includes('/issues?status=done')) return ok(state.done);
+      if (path.includes('/issues?assigneeUserId=')) return path.includes(`assigneeUserId=u-${key}&`) ? ok(state.tasks) : ok([]);
       if (path.endsWith('/routines')) {
         if (state.dropKey) state.keyGone.push(state.dropKey);
         const r = ok(structuredClone(state.routines));
@@ -365,6 +366,24 @@ describe('pendências de cada pessoa', () => {
     expect(d.comment).toBeUndefined();
     expect((await t.act('lia@example.com', d.ref, 'comment', { rev: d.rev, text: 'oi', draft: 'x' })).status).toBe(403);
     expect(t.writes).toEqual([]);
+  });
+
+  it('tarefa atribuída à pessoa entra nas pendências, com comentário e "Concluir"', async () => {
+    const t = setup();
+    t.state.tasks = [
+      { id: 'i1', title: 'já no feed', status: 'todo', assigneeUserId: 'u-ana' },
+      { id: 't1', title: 'Ligar para o cliente', identifier: 'T-9', status: 'todo', assigneeUserId: 'u-ana', updatedAt: '2026-01-02T00:00:00.000Z' },
+      { id: 't2', title: 'de outra pessoa', status: 'todo', assigneeUserId: 'u-outro' },
+    ];
+    t.state.issue = { status: 'todo', assigneeUserId: 'u-ana', assigneeAgentId: null, updatedAt: 't1', description: '' };
+    const items = (await t.list('ana@example.com')).items;
+    expect(items.filter((i) => i.kind === 'task').map((i) => i.title)).toEqual(['Ligar para o cliente']);
+    const d = await t.open('ana@example.com', items.findIndex((i) => i.kind === 'task'));
+    expect([d.kind, d.approve, d.comment]).toEqual(['task', true, 'silent']);
+    expect((await t.act('ana@example.com', d.ref, 'approve', { rev: d.rev })).status).toBe(200);
+    expect(t.writes.at(-1)).toMatchObject({ key: 'ana', method: 'PATCH', body: { status: 'done' } });
+    // Só leitura para quem não tem papel.
+    expect((await t.list('vera@example.com')).items.some((i) => i.kind === 'task')).toBe(false);
   });
 
   it('não oferece comentário quando ele cancelaria uma pergunta pendente', async () => {

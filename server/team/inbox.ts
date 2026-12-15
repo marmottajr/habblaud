@@ -23,6 +23,7 @@ const LOG_CHUNK = 512 * 1024;
 const LOG_CHUNKS_MAX = 4;
 /** Concluídas mostradas por empresa em "Recentes". */
 const RECENT_MAX = 50;
+const TASKS_MAX = 50;
 const WRITES_PER_MIN = 20;
 const READS_PER_MIN = 120;
 /** Corpo com arquivos em base64 (20 MB viram ~27 MB) e quantas transferências ao mesmo tempo. */
@@ -226,6 +227,14 @@ export class TeamInbox {
         cursor = str(feed.nextCursor);
         if (!cursor) break;
       }
+      // Tarefas atribuídas à pessoa (de outra pessoa ou dela mesma): o feed de atenção não as traz. Falha aqui não
+      // derruba as pendências.
+      const known = new Set(out.map((e) => e.issueId));
+      const tasks = recs(await this.get(mine.call, `/companies/${enc(c.companyId)}/issues?assigneeUserId=${enc(mine.me)}&status=todo,in_progress,blocked&sortField=updated&sortDir=desc&limit=${TASKS_MAX}`).catch(() => []));
+      for (const raw of tasks.slice(0, TASKS_MAX)) {
+        const entry = this.task(raw, c, mine.me);
+        if (entry && !known.has(entry.issueId)) out.push(entry);
+      }
     }
     if (view === 'recent') out.sort((a, b) => (b.item.since ?? 0) - (a.item.since ?? 0));
     this.cache.set(`${view}|${email}`, { at: this.now(), me: mine.me, list: out });
@@ -261,6 +270,32 @@ export class TeamInbox {
     const roles = ids.map((id) => this.deps.acl.roleOf(email, entry.account, this.deps.source.agentName(id)));
     const rank: Role[] = ['viewer', 'operator', 'admin'];
     return roles.reduce((a, b) => (rank.indexOf(b) < rank.indexOf(a) ? b : a));
+  }
+
+  /** Tarefa atribuída à própria pessoa (specs/006), fora do feed de atenção. */
+  private task(raw: Rec, company: { companyId: string; account: string }, me: string): Entry | undefined {
+    const id = str(raw.id);
+    if (!id || str(raw.assigneeUserId) !== me) return undefined;
+    const ref = opaque(`${company.companyId}|task|${id}`);
+    const identifier = str(raw.identifier);
+    const prefix = identifier?.split('-')[0];
+    const since = Date.parse(str(raw.updatedAt) ?? '');
+    return {
+      ref,
+      kind: 'task',
+      companyId: company.companyId,
+      account: company.account,
+      issueId: id,
+      href: identifier && prefix ? `/${prefix}/issues/${identifier}` : undefined,
+      item: {
+        ref,
+        kind: 'task',
+        title: shown(str(raw.title) ?? identifier ?? tr('sem título'), 200),
+        account: company.account,
+        ...(identifier ? { identifier } : {}),
+        ...(Number.isFinite(since) ? { since } : {}),
+      },
+    };
   }
 
   /** Tarefa concluída da visão "Recentes". */
@@ -382,7 +417,7 @@ export class TeamInbox {
     const last = [...comments].reverse().find((c) => str(c.authorAgentId));
     const returnTo = str(rec(issue.executionState).returnAssignee ? rec(rec(issue.executionState).returnAssignee).agentId : undefined) ?? str(last?.authorAgentId) ?? str(issue.createdByAgentId);
     const role = this.roleOn(email, mine.me, entry, issue, undefined);
-    const actionable = role !== 'viewer' && (entry.kind === 'review' || entry.kind === 'question' || entry.kind === 'done');
+    const actionable = role !== 'viewer' && (entry.kind === 'review' || entry.kind === 'question' || entry.kind === 'done' || entry.kind === 'task');
     // Só quem vai agir precisa saber das perguntas pendentes; para ler, não.
     const interactions = actionable ? recs(await this.get(mine.call, `${path}/interactions`)) : [];
     const interaction = entry.interactionId ? interactions.find((i) => i.id === entry.interactionId) : undefined;
@@ -427,6 +462,8 @@ export class TeamInbox {
     if (actionable) {
       // Revisão por política pendente: um comentário pode concluir a tarefa, então só há os botões.
       const policy = rec(issue.executionState).status === 'pending';
+      // Tarefa para a pessoa (specs/006): ela mesma conclui.
+      if (entry.kind === 'task' && ['todo', 'in_progress', 'blocked'].includes(status)) detail.approve = true;
       if (entry.kind === 'review' && status === 'in_review') {
         detail.approve = true;
         const name = returnTo ? this.deps.source.agentName(returnTo) : undefined;
