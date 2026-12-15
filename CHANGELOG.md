@@ -12,8 +12,34 @@ do meio (0.**3**.0).
 
 ### Alterado
 
-- **Agentes do Codex:** o nome do perfil informado pelo Codex aparece em destaque na lista, na gaveta e nas etiquetas do escritório.
-- **Agente principal do Codex:** quando o Codex omite o perfil, o Habblaud reconhece o nome indicado nas instruções do turno por `Habblaud-Agent` ou por um link para um único perfil TOML.
+- **Agentes do Codex:** o nome do perfil informado pelo Codex aparece em destaque na lista, na gaveta e nas etiquetas do escritório. A dica mostra também o nome do personagem. Contribuição de @saulotarsobc (#307)
+- **Agente principal do Codex:** quando o Codex omite o perfil, o Habblaud reconhece o nome indicado nas instruções do turno por `Habblaud-Agent` ou por um link para um único perfil TOML. Contribuição de @saulotarsobc (#307)
+
+## [1.0.10] - 2026-12-15
+
+### Adicionado
+
+- **Codex lançado por um agente aparece na sala de quem o lançou.** Um `codex exec` rodado por uma sessão do Claude
+  Code (um revisor numa cópia isolada do projeto, por exemplo) entra na sala dessa sessão, e não numa sala com o nome
+  da pasta temporária. O hook do Codex manda junto a sessão que o lançou (`CLAUDE_CODE_SESSION_ID`); se ela não estiver
+  no escritório, vale a sala da pasta, como antes. Depois de atualizar, rode `npm run codex:install` de novo.
+  Contribuição de @gabrielphdc (#303).
+
+### Corrigido
+
+- **Novo agente não repete a mesma pasta.** Com o Habblaud no WSL, um projeto do Windows aparecia duas ou três vezes
+  (`C:\projeto`, `c:\projeto` e `/mnt/c/projeto`); agora entra uma vez, com o caminho da sessão mais recente.
+  Contribuição de @gabrielphdc (#302).
+- **Codex e Claude Code do Windows na mesma pasta ficam na mesma sala.** Com o Habblaud no WSL ou no Docker, a sessão
+  do Codex abria uma sala à parte (`C:/projeto`) ao lado da sala das sessões do Claude Code (`c/projeto`).
+  Contribuição de @gabrielphdc (#302).
+- **O cartão do Codex mostra o uso de agora.** Os números vinham só dos arquivos de sessão, que guardam o uso de quando
+  a sessão gravou (e um `codex exec --ephemeral` nem grava): o cartão podia mostrar 8% com a janela de 5 h já esgotada.
+  Agora, no começo e no fim de cada sessão e no fim de cada turno, o hook do Codex pergunta ao próprio Codex
+  (`codex app-server`, `account/rateLimits/read`, sem rodar modelo nenhum), em segundo plano, e manda para a rota nova
+  `POST /api/codex/usage`. A leitura acontece no máximo a cada 5 minutos por conta (`CODEX_HOME`) e só na sessão
+  principal, para não multiplicar processos com várias sessões abertas. Depois de atualizar, rode
+  `npm run codex:install` de novo. Contribuição de @gabrielphdc (#304).
 
 ## [1.0.9] - 2026-12-14
 
@@ -1258,7 +1284,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.9...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.10...HEAD
+[1.0.10]: https://github.com/marmottajr/habblaud/compare/v1.0.9...v1.0.10
 [1.0.9]: https://github.com/marmottajr/habblaud/compare/v1.0.8...v1.0.9
 [1.0.8]: https://github.com/marmottajr/habblaud/compare/v1.0.7...v1.0.8
 [1.0.7]: https://github.com/marmottajr/habblaud/compare/v1.0.6...v1.0.7

@@ -2,7 +2,7 @@
 import type { UiComponent, UiContext } from './context';
 import { h, setHidden, setText, setVariant } from './dom';
 import { formatDuration } from './format';
-import { shellStage, shellWaitIn, statusLabel } from './model';
+import { agentNameTip, shellStage, shellWaitIn, statusLabel } from './model';
 import { providerOf } from './provider';
 import {
   createAccountChip,
@@ -89,7 +89,7 @@ export class HoverTip implements UiComponent {
       this.setTarget(null);
       return;
     }
-    setText(this.name, a.codexProfileName ?? a.name);
+    setText(this.name, agentNameTip(a));
     updateAccountChip(this.chip, this.ctx.account(a.account), a.account, a.provider);
     updateProviderTag(this.prov, providerOf(a));
     // Esperando um shell: o que ele espera (com o tempo correndo) e o que anda fazendo enquanto isso.

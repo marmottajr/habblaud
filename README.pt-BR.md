@@ -735,9 +735,19 @@ O Habblaud usa o texto do link sem abrir o arquivo TOML. O personagem da sala ma
   na fila da sessão e o Codex a pega quando termina o que está fazendo (até uns 10 segundos depois). No modo Node o
   próprio Habblaud roda o comando; **no Docker**, deixe `npm run codex:bridge` rodando no Mac (o container não
   enxerga o seu Codex).
-- **Uso do plano:** vem dos próprios arquivos do Codex e só se renova enquanto alguma sessão roda (sem sessão aberta, o
-  Habblaud relê a cada minuto, para pegar uma sessão curta que já fechou); o cartão mostra só os medidores que o plano
-  tem (num plano só semanal, só a semana), a idade dos números e "sem cota" quando o workspace ficou sem créditos.
+- **Uso do plano:** com os hooks, no começo e no fim de cada sessão e no fim de cada turno, o hook pergunta ao próprio
+  Codex, em segundo plano (`codex app-server`, `account/rateLimits/read`, que não roda modelo nenhum), e manda os
+  números para `POST /api/codex/usage`: o cartão mostra o uso de agora, inclusive o de execuções que não gravam arquivo
+  (`codex exec --ephemeral`). Cada conta (`CODEX_HOME`) é lida no máximo a cada 5 minutos, e só pelos eventos da sessão
+  principal (os de um subagente não leem). O hook usa `HABBLAUD_CODEX_BIN`; no Windows, o `codex.exe` da extensão do
+  VS Code de versão mais nova; senão o `codex` do PATH. Sem os hooks, o uso vem dos próprios arquivos do Codex e só se
+  renova enquanto alguma sessão roda (sem sessão aberta, o Habblaud relê a cada minuto, para pegar uma sessão curta que
+  já fechou). O cartão mostra só os medidores que o plano tem (num plano só semanal, só a semana), a idade dos números e
+  "sem cota" quando o workspace ficou sem créditos.
+- **Lançado por uma sessão do Claude Code:** um `codex exec` que uma sessão do Claude Code roda (um revisor numa cópia
+  isolada do projeto, por exemplo) entra na sala dessa sessão, e não numa sala com o nome da pasta temporária. O
+  processo herda `CLAUDE_CODE_SESSION_ID`, e o hook o manda junto; se essa sessão não estiver no escritório, vale a sala
+  da pasta, como antes.
 - **Quando a sessão entra:** com a primeira mensagem (é quando o Codex grava a pasta do projeto); uma CLI aberta e
   ainda sem conversa não aparece.
 - **Enquanto está aberta:** o Habblaud confere se o Codex ainda segura a trava da sessão (sem nunca travá-la). No
@@ -870,8 +880,8 @@ Quer ver o escritório cheio sem ter sessões abertas?
 ## Contas e uso (5 horas e semanal)
 
 > As contas do **Codex** entram sozinhas (cada pasta `~/.codex*` ou `CODEX_HOME` é uma conta; a letra vem de um
-> `alias x='CODEX_HOME=… codex'`, se houver) e o uso delas vem dos arquivos do Codex; veja [Codex](#codex). O resto
-> desta seção é sobre o Claude Code.
+> `alias x='CODEX_HOME=… codex'`, se houver) e o uso delas vem do próprio Codex (com os hooks) ou dos arquivos dele;
+> veja [Codex](#codex). O resto desta seção é sobre o Claude Code.
 
 Se você usa mais de uma conta do Claude Code (por exemplo, um atalho `c` com `~/.claude` e um `d` com
 `CLAUDE_CONFIG_DIR=~/.claude-conta2`), o Habblaud mostra todas juntas: cada agente leva o chip da sua conta e o topo
@@ -1272,7 +1282,10 @@ organização) são lidos no host pelo `docker:up` e passados ao container.
   o canal não grava nada na pasta do Codex. Fora o `codex:install`, a
   única escrita lá é a do próprio Codex: o `codex queue` que entrega uma mensagem guarda a fila no estado dele (só
   quando você manda uma). As mensagens ao Codex têm o mesmo aviso das do Claude Code: qualquer programa desta máquina
-  que fale com o Habblaud consegue deixar uma mensagem na fila de uma sessão.
+  que fale com o Habblaud consegue deixar uma mensagem na fila de uma sessão. Para o uso do plano, o hook roda
+  `codex app-server` com a pasta da sessão e pergunta `account/rateLimits/read`: quem consulta a OpenAI é o próprio
+  Codex, com o login dele, e o hook manda ao Habblaud só as janelas, os percentuais, o plano e se o limite foi
+  atingido (nenhum id de conta nem token).
 - **O que aparece na tela:** resumos das atividades (ferramenta, arquivo, comando ou consulta), títulos das sessões,
   tarefas e estatísticas (e, no terminal, a conversa). Não exponha a porta em redes em que você não
   confia.

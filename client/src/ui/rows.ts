@@ -6,7 +6,7 @@ import type { AccountInfo, AgentInfo } from '../../../shared/types';
 import { createAvatar, updateAvatar, type AvatarSize } from './avatar';
 import { h, setAttr, setHidden, setStyleVar, setText, setTitle, setVariant } from './dom';
 import { formatDuration } from './format';
-import { activityFallback, shellLine, shellWaitIn, statusLabel } from './model';
+import { activityFallback, agentNameTip, shellLine, shellWaitIn, statusLabel } from './model';
 import { replyActivity } from './reply';
 import {
   createAccountChip,
@@ -78,7 +78,7 @@ export function updateAgentRow(
   setStyleVar(row, '--acc', account?.color ?? '#8b98b3');
   const name = agent.codexProfileName ?? agent.name;
   setText(r.name, name);
-  setTitle(r.name, name);
+  setTitle(r.name, agentNameTip(agent));
   r.name.classList.toggle('ui-agent__name--profile', !!agent.codexProfileName);
   updateAccountChip(r.chip, account, agent.account, agent.provider);
   updateRoleBadge(r.role, agent);
@@ -109,6 +109,6 @@ export function updateAgentRow(
   setAttr(
     row,
     'aria-label',
-    `${name}, ${agent.kind === 'main' ? tr('agente principal') : agent.codexProfileName ? tr('Subagente') : tr('subagente {0}', [agent.role])}, ${account?.name ?? agent.account}${agent.provider === 'codex' ? ' (Codex)' : ''}${agent.provider === 'grok' ? ' (Grok Build)' : ''}, ${statusLabel(status)}${doing ? `: ${doing}` : ''}`,
+    `${agentNameTip(agent)}, ${agent.kind === 'main' ? tr('agente principal') : agent.codexProfileName ? tr('Subagente') : tr('subagente {0}', [agent.role])}, ${account?.name ?? agent.account}${agent.provider === 'codex' ? ' (Codex)' : ''}${agent.provider === 'grok' ? ' (Grok Build)' : ''}, ${statusLabel(status)}${doing ? `: ${doing}` : ''}`,
   );
 }

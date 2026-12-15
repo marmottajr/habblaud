@@ -27,6 +27,10 @@ export function profileFromInstructions(text: string): string | null {
     if (pos < 0 || text.lastIndexOf(path) !== pos || !text.includes('developer_instructions')) return null;
     name = PROFILE_LINK.exec(text)?.[1];
   }
+  return profileName(name);
+}
+
+export function profileName(name?: string): string | null {
   const label = name?.trim();
   return label && PROFILE_NAME.test(label) ? maskedCut(label, 40) : null;
 }
@@ -117,7 +121,8 @@ export function parseSessionMeta(payload: Rec, at?: number): RolloutMeta {
   const nickname = str(src.spawn ? looseGet(src.spawn, 'agent_nickname') : undefined) ?? str(payload.agent_nickname);
   const role = str(src.spawn ? (looseGet(src.spawn, 'agent_role') ?? looseGet(src.spawn, 'agent_type')) : undefined) ?? str(payload.agent_role);
   if (nickname) meta.agentNickname = truncate(nickname, 40);
-  if (role) meta.agentRole = truncate(role, 40);
+  const profile = profileName(role);
+  if (profile) meta.agentRole = profile;
   const agentPath = str(src.spawn ? looseGet(src.spawn, 'agent_path') : undefined);
   if (agentPath && AGENT_PATH.test(agentPath)) meta.agentPath = agentPath;
   const historyStart = num(payload.subagent_history_start_ordinal);

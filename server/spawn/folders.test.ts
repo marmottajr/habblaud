@@ -33,4 +33,24 @@ describe('pastas sugeridas no Novo agente', () => {
     ]);
     expect(recentFolders(sessions, rooms, 1).map((f) => f.path)).toEqual(['/Users/a/loja']);
   });
+
+  it('a mesma pasta do Windows (C:\\ ou /mnt/c, qualquer maiúscula) entra uma vez, com o caminho da sessão mais recente', () => {
+    const sessions = [
+      { project: 'C:\\projetos\\vitrine', lastAt: 100 },
+      { project: 'c:\\projetos\\vitrine', lastAt: 300 },
+      { project: 'c:\\Users\\a\\projetos\\vitrine', lastAt: 50 },
+    ];
+    // A sala de uma sessão do Windows vista pelo Habblaud no WSL (sources/watcher.ts traduz o cwd).
+    const rooms = [{ path: '/mnt/c/projetos/vitrine', lastAt: 400 }];
+    expect(recentFolders(sessions, rooms)).toEqual([
+      { path: 'c:\\projetos\\vitrine', name: 'vitrine', lastAt: 400, sessions: 2 },
+      { path: 'c:\\Users\\a\\projetos\\vitrine', name: 'vitrine', lastAt: 50, sessions: 1 },
+    ]);
+  });
+
+  it('sala sem sessão fica com o caminho da sala; fora das unidades do Windows a maiúscula ainda separa', () => {
+    expect(recentFolders([], [{ path: '/mnt/d/jogo', lastAt: 1 }]).map((f) => f.path)).toEqual(['/mnt/d/jogo']);
+    const posix = [{ project: '/Users/a/Loja', lastAt: 2 }, { project: '/Users/a/loja', lastAt: 1 }];
+    expect(recentFolders(posix, []).map((f) => f.path)).toEqual(['/Users/a/Loja', '/Users/a/loja']);
+  });
 });
