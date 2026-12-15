@@ -227,8 +227,10 @@ export class TeamInbox {
     const allowed = (account: string) => !!set && allows(set, account) && (view !== 'team' || this.adminOf(email, account));
     const cached = this.cache.get(`${view}|${email}`);
     if (!fresh && cached && cached.me === mine.me && this.now() - cached.at < CACHE_MS) {
-      if (cached.partial) this.partial.add(email);
-      else this.partial.delete(email);
+      if (view === 'team') {
+        if (cached.partial) this.partial.add(email);
+        else this.partial.delete(email);
+      }
       return cached.list.filter((e) => allowed(e.account) && mine.companies.has(e.companyId));
     }
     const out: Entry[] = [];
@@ -353,6 +355,7 @@ export class TeamInbox {
   /**
    * Visão Equipe de uma pessoa numa empresa: as abertas atribuídas a ela (`held`) e as que ela criou para um agente e
    * ainda não terminaram (`asked`). Só leitura; lida com a chave do administrador. Falha numa pessoa não derruba as outras.
+   * ponytail: o limite de TASKS_MAX vale por empresa; com várias empresas, cortar depois de juntar por pessoa.
    */
   private async teamOf(mine: Mine, c: { companyId: string; account: string }, p: { userId: string; name: string }, reads: { ok: number; failed: number }): Promise<Entry[]> {
     const open = 'status=todo,in_progress,blocked,in_review&sortField=updated&sortDir=desc';
@@ -363,6 +366,8 @@ export class TeamInbox {
     // ponytail: "tocadas por ela" filtradas por autora (o Paperclip não filtra por quem criou), lendo até TOUCHED_MAX;
     // pedido dela atrás de mais que isso em tarefas tocadas some. Paginar se acontecer.
     const touched = await read(`${base}touchedByUserId=${enc(p.userId)}&${open}&limit=${TOUCHED_MAX}`);
+    // No teto, pode haver pedido dela mais atrás: a lista sai marcada como incompleta.
+    if (touched.length >= TOUCHED_MAX) reads.failed++;
     const out: Entry[] = [];
     const seen = new Set<string>();
     let asked = 0;

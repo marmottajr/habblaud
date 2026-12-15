@@ -82,6 +82,10 @@ export class Inbox implements UiComponent {
   /** Arquivos escolhidos para o envio: ficam aqui para sobreviver ao redesenho. */
   private picked: File[] = [];
   private started = false;
+  /** Releitura periódica (visão Equipe) em andamento. */
+  private polling = false;
+  /** Geração das leituras da lista: resposta de uma anterior é descartada. */
+  private loads = 0;
 
   constructor(
     private readonly ctx: UiContext,
@@ -122,9 +126,10 @@ export class Inbox implements UiComponent {
     // Equipe: relida enquanto aberta (a ACL pode tirar uma conta sem tirar a visão); a conversa aberta é conferida.
     if (this.view === 'team')
       return void setInterval(() => {
-        if (!this.isOpen || document.visibilityState !== 'visible') return;
-        if (this.detail) void this.recheck(this.detail.ref);
-        else void this.load();
+        if (!this.isOpen || document.visibilityState !== 'visible' || this.polling) return;
+        // Uma releitura por vez: a do Paperclip pode passar de um minuto.
+        this.polling = true;
+        void (this.detail ? this.recheck(this.detail.ref) : this.load()).finally(() => (this.polling = false));
       }, POLL_MS);
     // Recentes não tem selo: só lê ao abrir.
     if (this.view === 'recent') return;
@@ -174,9 +179,10 @@ export class Inbox implements UiComponent {
 
   private async load(): Promise<void> {
     try {
+      const gen = ++this.loads;
       const list = await this.call<InboxList>(this.view === 'mine' ? '' : `?view=${this.view}`);
-      // Equipe: o acesso pode ter caído enquanto a leitura vinha.
-      if (this.view === 'team' && !access().teamView) return;
+      // Chegou uma leitura mais nova antes desta; ou (Equipe) o acesso caiu enquanto ela vinha.
+      if (gen !== this.loads || (this.view === 'team' && !access().teamView)) return;
       this.list = list;
       this.error = '';
       // Conta desligada: a conversa aberta sai da tela.
