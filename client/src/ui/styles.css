@@ -11979,3 +11979,37 @@ html.is-replay #world {
 .ui-inbox__text .ui-inbox__heading {
   font-weight: 600;
 }
+
+/* ---------------------------------------------------------------- execução (modo equipe, ui/runlog.ts) */
+.ui-run__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.ui-run__text {
+  margin: 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ui-run__result {
+  font-weight: 600;
+}
+
+.ui-run__tool {
+  margin: 0;
+  padding: 2px 6px;
+  border-left: 2px solid var(--ui-line);
+  font-size: 12px;
+  font-family: var(--font-mono, monospace);
+  color: var(--ui-fg-soft, inherit);
+  overflow-wrap: anywhere;
+}
+
+.ui-run__tool.is-failed {
+  border-left-color: #d64545;
+}

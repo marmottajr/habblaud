@@ -267,6 +267,8 @@ class AgentView {
   private linesPlus: HTMLElement;
   private linesMinus: HTMLElement;
   private termRo: HTMLElement;
+  /** Modo equipe: a próxima rotina do agente. */
+  private routine = h('p', { class: 'ui-inbox__meta', hidden: true });
 
   constructor(
     private ctx: UiContext,
@@ -437,6 +439,7 @@ class AgentView {
       statusRow,
       this.termBtn,
       this.termWhy,
+      this.routine,
       this.alert,
       this.perm.el,
       this.shellBox,
@@ -530,6 +533,7 @@ class AgentView {
       return;
     }
     setHidden(this.termWhy, true);
+    if (this.isRun()) return this.ctx.toggleRun!(this.id);
     if (this.ctx.terminals) this.ctx.terminals.toggle(this.id, this.termBtn);
     else this.terminal.toggle(this.id, this.termBtn);
   }
@@ -738,7 +742,27 @@ class AgentView {
     );
   }
 
+  /** Modo equipe com agente do Paperclip: o botão do terminal vira "Ver execução". */
+  private isRun(): boolean {
+    return !!this.ctx.toggleRun && !!access().inbox && this.id.startsWith('paperclip:');
+  }
+
   private renderTerminalButton(live: boolean, provider = providerOf(this.last)): void {
+    const next = this.ctx.nextRoutine?.(this.id);
+    setText(this.routine, next?.next ? tr('Próxima rotina: {0} · {1}', [formatDateTime(next.next), next.title]) : '');
+    setHidden(this.routine, !next?.next);
+    if (this.isRun()) {
+      const open = !!this.ctx.isRunOpen?.(this.id);
+      setHidden(this.termWhy, true);
+      setAttr(this.termBtn, 'aria-disabled', null);
+      this.termBtn.classList.remove('is-disabled');
+      setAttr(this.termBtn, 'aria-pressed', String(open));
+      this.termBtn.classList.toggle('is-on', open);
+      setText(this.termLabel, open ? tr('Fechar execução') : tr('Ver execução'));
+      setText(this.termRo, '');
+      setTitle(this.termBtn, tr('Ver o que o agente está fazendo agora, ou fez na última execução (T)'));
+      return;
+    }
     const router = this.ctx.terminals;
     const available = (router ? router.available : !!this.ctx.store.snapshot?.meta.terminal) && access().terminal;
     const open = (router ? router.openAgentId : this.terminal.agentId) === this.id;

@@ -21,7 +21,9 @@ import { FeedPanel } from './feed';
 import { HelpDialog } from './help';
 import { HistoryPopover } from './history';
 import { Deliveries } from './deliveries';
+import { Agenda } from './agenda';
 import { Inbox } from './inbox';
+import { RunPanel } from './runlog';
 import { HoverTip } from './hovertip';
 import { hasRunningShells } from './model';
 import { hasCodexPermission } from './provider';
@@ -304,6 +306,16 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   // Pendências da própria pessoa (modo equipe): o botão só aparece quando o servidor diz que há.
   const inbox = new Inbox(ctx);
   topbar.addPanelButton(inbox.button);
+  // Modo equipe: no lugar de "Meu dia", do timelapse e do terminal (que lá não funcionam), Agenda, Recentes e execução.
+  const agenda = new Agenda(ctx);
+  topbar.addPanelButton(agenda.button);
+  const recent = new Inbox(ctx, 'recent');
+  topbar.addPanelButton(recent.button);
+  const run = new RunPanel(ctx);
+  ctx.toggleRun = (id) => (run.toggle(id), ctx.invalidate());
+  ctx.isRunOpen = (id) => run.openAgentId === id;
+  ctx.nextRoutine = (id) => agenda.nextFor(id);
+  const team = () => !!access().inbox;
   // Cidade dos projetos: um prédio por projeto; clicar mostra no escritório só as salas dele (o selo na barra desfaz).
   const projectCity = new ProjectCity(ctx);
   topbar.addPanelButton(projectCity.button);
@@ -326,7 +338,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   const scrim = h('div', { class: 'ui-scrim', attrs: { 'aria-hidden': 'true' }, on: { click: () => ctx.togglePanel('sidebar', false) } });
 
   root.classList.add('ui-root');
-  root.append(topbar.el, sidebar.el, scrim, feed.el, drawer.el, terminal.el, pty.el, toasts.el, banner.el, update.el, empty.el, popups.el, tip.el, settings.el, worldDialog.el, history.el, deliveries.el, inbox.el, projectCity.el, help.el, renamer.el, live, splash.el);
+  root.append(topbar.el, sidebar.el, scrim, feed.el, drawer.el, terminal.el, pty.el, toasts.el, banner.el, update.el, empty.el, popups.el, tip.el, settings.el, worldDialog.el, history.el, deliveries.el, inbox.el, agenda.el, recent.el, run.el, projectCity.el, help.el, renamer.el, live, splash.el);
   area = new FreeArea(world, { root, topbar: topbar.el, sidebar: sidebar.el, drawer: drawer.el, feed: feed.el }, () => ({
     sidebar: panels.sidebar,
     feed: panels.feed,
@@ -335,7 +347,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   }));
   drawer.onLayoutChange = () => applyLayout();
 
-  const components: UiComponent[] = [inbox, topbar, sidebar, drawer, terminal, pty, history, deliveries, feed, toasts, settings, empty, banner, tip, notifier, splash, timelapse, sound, day, projectCity, updateToaster, quotaToaster, worldDialog, popups, worldChip];
+  const components: UiComponent[] = [inbox, agenda, recent, run, topbar, sidebar, drawer, terminal, pty, history, deliveries, feed, toasts, settings, empty, banner, tip, notifier, splash, timelapse, sound, day, projectCity, updateToaster, quotaToaster, worldDialog, popups, worldChip];
   if (scene) components.push(scene);
   root.append(worldSocial.el);
   components.push(worldSocial);
@@ -493,7 +505,8 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
       case 'L':
         if (store.mock) break;
         e.preventDefault();
-        ctx.toggleTimelapse();
+        if (team()) recent.toggle();
+        else ctx.toggleTimelapse();
         break;
       case 'p':
       case 'P': {
@@ -512,7 +525,8 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
       case 'm':
       case 'M':
         e.preventDefault();
-        day.toggle();
+        if (team()) agenda.toggle();
+        else day.toggle();
         break;
       case '[':
         e.preventDefault();
@@ -530,6 +544,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
    */
   function toggleTerminal(): void {
     const id = selection?.type === 'agent' ? selection.id : null;
+    if (team() && (id?.startsWith('paperclip:') || (id === null && run.isOpen))) return id === null ? run.hide() : ctx.toggleRun!(id);
     if (id !== null && pty.enabled && ctx.agent(id)?.kind === 'main') return router.toggle(id);
     if (id === null && pty.isOpen) return pty.close();
     if (terminal.isOpen && (id === null || terminal.agentId === id)) terminal.close();

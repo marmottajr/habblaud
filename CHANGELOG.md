@@ -16,6 +16,10 @@ do meio (0.**3**.0).
   (`HABBLAUD_TEAM=1`), e os agentes do Paperclip no escritório, uma conta por empresa.
 - **Salas por setor no modo equipe:** com HABBLAUD_PAPERCLIP_SECTORS_FILE (JSON com os setores e os agentes de cada
   um), cada setor vira uma sala de trabalho; mudar o arquivo move o personagem, sem reiniciar.
+- **Recentes, Agenda e execução no modo equipe:** no lugar de "Meu dia", do timelapse e do terminal, que lá não
+  funcionam: "Recentes" lista as tarefas concluídas (comentar reabre com o agente, com anexos), "Agenda" mostra as
+  próximas rotinas do Paperclip por dia, com "Rodar agora" e a próxima de cada agente no card dele, e "Ver execução"
+  mostra ao vivo o que o agente escreve e as ferramentas que usa, sem a saída delas.
 - **Suas pendências no modo equipe:** um botão mostra o que está esperando por você no Paperclip, com a conversa da
   tarefa; dá para aprovar, pedir mudanças, comentar e responder perguntas do agente, em seu nome. Os anexos da tarefa
   podem ser abertos ou baixados, e dá para anexar arquivos ao comentar ou pedir mudanças. Se os anexos não carregarem ou só
