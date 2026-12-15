@@ -248,12 +248,14 @@ export class TeamInbox {
 
   /**
    * Papel da pessoa na tarefa: o menor entre o agente do item, o responsável atual e quem recebe de volta. Com a lista
-   * "agents" da ACL, basta um deles fora (ou sem nome conhecido) para ela só ver; tarefa sem agente nenhum e atribuída à
-   * própria pessoa segue o papel da conta.
+   * "agents" da ACL, basta um deles fora (ou sem nome conhecido) para ela só ver. Tarefa atribuída à própria pessoa é
+   * dela (decisão do Igor, 2026-12-15): quem fez o trabalho não conta, só o agente que a ação mexe (o responsável, que
+   * o comentário acorda, e quem recebe de volta em "pedir mudanças"); sem nenhum, vale o papel da conta.
    */
   private roleOn(email: string, me: string, entry: Entry, issue: Rec, returnTo: string | undefined): Role {
-    const ids = [entry.agentId, str(issue.assigneeAgentId), returnTo].filter((id): id is string => !!id);
-    if (!ids.length) return this.deps.acl.roleOf(email, entry.account, str(issue.assigneeUserId) === me ? null : undefined);
+    const own = str(issue.assigneeUserId) === me;
+    const ids = [own ? undefined : entry.agentId, str(issue.assigneeAgentId), returnTo].filter((id): id is string => !!id);
+    if (!ids.length) return this.deps.acl.roleOf(email, entry.account, own ? null : undefined);
     const roles = ids.map((id) => this.deps.acl.roleOf(email, entry.account, this.deps.source.agentName(id)));
     const rank: Role[] = ['viewer', 'operator', 'admin'];
     return roles.reduce((a, b) => (rank.indexOf(b) < rank.indexOf(a) ? b : a));

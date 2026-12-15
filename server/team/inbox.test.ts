@@ -352,6 +352,10 @@ describe('pendências de cada pessoa', () => {
     const d0 = await own.open('rui@example.com');
     expect([d0.approve, d0.comment, d0.changes]).toEqual([true, 'silent', undefined]);
     expect((await own.act('rui@example.com', d0.ref, 'comment', { rev: d0.rev, text: 'oi', draft: 'o' })).status).toBe(200);
+    // Da própria pessoa, feita por agente fora da lista: também é dela.
+    const mine = setup();
+    mine.state.issue.assigneeUserId = 'u-rui';
+    expect((await mine.open('rui@example.com')).approve).toBe(true);
     expect((await t.open('lia@example.com')).approve).toBe(true);
     expect((await t.open('rui@example.com')).approve).toBeUndefined();
     // Responsável fora da lista (o comentário o acordaria): só vê, e a ação é recusada.
