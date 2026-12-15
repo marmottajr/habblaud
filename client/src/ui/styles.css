@@ -11953,3 +11953,29 @@ html.is-replay #world {
   font-size: 12px;
   color: var(--ui-muted);
 }
+
+.ui-inbox__text > p,
+.ui-inbox__text > ul,
+.ui-inbox__text > ol {
+  margin: 0 0 6px;
+}
+
+.ui-inbox__text ul,
+.ui-inbox__text ol {
+  padding-left: 18px;
+}
+
+.ui-inbox__text code {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--ui-bg-soft);
+  font-size: 11.5px;
+}
+
+.ui-inbox__text a {
+  color: var(--ui-accent);
+}
+
+.ui-inbox__text .ui-inbox__heading {
+  font-weight: 600;
+}

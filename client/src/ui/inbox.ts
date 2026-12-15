@@ -9,7 +9,7 @@ import type { UiComponent, UiContext } from './context';
 import { h, iconButton, setAttr, setText } from './dom';
 import { formatDateTime } from './format';
 import { ICONS } from './icons';
-import { answerOf, commentHint, kindLabel } from './inbox-model';
+import { answerOf, commentHint, kindLabel, markdownBlocks, type Span } from './inbox-model';
 
 const POLL_MS = 60_000;
 const INBOX_ICON =
@@ -17,6 +17,21 @@ const INBOX_ICON =
   '<path fill="currentColor" d="M1 1h8v1H1zM0 2h1v7H0zM9 2h1v7H9zM1 8h8v1H1zM1 5h2v1h1v1h2V6h1V5h2v1H7v1H6v1H4V7H3V6H1z"/></svg>';
 
 type Answer = ReturnType<typeof answerOf>;
+
+const span = (s: Span): Node =>
+  s.kind === 'text' ? document.createTextNode(s.text)
+  : s.kind === 'link' ? h('a', { text: s.text, attrs: { href: s.href, target: '_blank', rel: 'noopener noreferrer' } })
+  : h(s.kind === 'bold' ? 'strong' : s.kind === 'italic' ? 'em' : 'code', { text: s.text });
+
+/** O markdown da tarefa como elementos: texto sempre por textContent, links só http(s). */
+function markdown(source: string): HTMLElement {
+  const box = h('div', { class: 'ui-inbox__text' });
+  for (const b of markdownBlocks(source)) {
+    if ('items' in b) box.append(h(b.kind, {}, ...b.items.map((i) => h('li', {}, ...i.map(span)))));
+    else box.append(h('p', { class: b.kind === 'h' ? 'ui-inbox__heading' : '' }, ...b.spans.map(span)));
+  }
+  return box;
+}
 
 const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
@@ -228,14 +243,14 @@ export class Inbox implements UiComponent {
     const files = d.files ? this.fileList(d.ref, d.files) : null;
     if (d.href) children.push(h('a', { class: 'ui-link-btn', text: tr('Abrir no Paperclip'), attrs: { href: d.href, target: '_blank', rel: 'noopener noreferrer' } }));
     if (d.why) children.push(h('p', { class: 'ui-inbox__note', text: d.why }));
-    if (d.description) children.push(h('p', { class: 'ui-inbox__text', text: d.description }));
+    if (d.description) children.push(markdown(d.description));
     for (const c of d.comments) {
       children.push(
         h(
           'div',
           { class: `ui-inbox__comment${c.mine ? ' is-mine' : ''}` },
           h('p', { class: 'ui-inbox__meta', text: `${c.mine ? tr('Você') : c.author} · ${formatDateTime(c.at)}` }),
-          h('p', { class: 'ui-inbox__text', text: c.body }),
+          markdown(c.body),
         ),
       );
     }
