@@ -35,6 +35,11 @@ const REMOTE = 'x-test-remote';
 const ALLOW = { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } };
 /** Thread de um subagente da sessão CODEX_THREAD (sintético). */
 const SUB_THREAD = '0199b0c0-5678-7abc-8def-0123456789ab';
+/**
+ * Testes que rodam o app-server falso de fakeCodex(): no Windows o hook o abre com spawn sem shell, que não executa um
+ * script com shebang (nem um .cmd, desde a correção do CVE-2024-27980), e só aceitaria um .exe de verdade.
+ */
+const itFakeCodex = it.skipIf(process.platform === 'win32');
 
 /** Funções exportadas pelo hook (JavaScript puro, sem tipos). */
 interface HookModule {
@@ -629,7 +634,7 @@ describe('rotas de permissão: guarda do hook do Codex', () => {
 });
 
 describe('hook.mjs do Codex: uso do plano lido no próprio Codex', () => {
-  it('SessionStart, Stop e SessionEnd (o `codex exec` não manda Stop): em segundo plano, pergunta ao app-server (com o CODEX_HOME da sessão) e manda para /api/codex/usage; o hook não espera', async () => {
+  itFakeCodex('SessionStart, Stop e SessionEnd (o `codex exec` não manda Stop): em segundo plano, pergunta ao app-server (com o CODEX_HOME da sessão) e manda para /api/codex/usage; o hook não espera', async () => {
     srv = await serve();
     writeConfig({ port: srv.port });
     const bin = fakeCodex();
@@ -663,7 +668,7 @@ describe('hook.mjs do Codex: uso do plano lido no próprio Codex', () => {
     expect(live.usage).toEqual([]);
   });
 
-  it('no máximo uma leitura a cada 5 min por conta (CODEX_HOME), e só nos eventos da sessão principal', async () => {
+  itFakeCodex('no máximo uma leitura a cada 5 min por conta (CODEX_HOME), e só nos eventos da sessão principal', async () => {
     srv = await serve();
     writeConfig({ port: srv.port });
     const bin = fakeCodex();
@@ -690,7 +695,7 @@ describe('hook.mjs do Codex: uso do plano lido no próprio Codex', () => {
     expect(reads()).toHaveLength(3);
   }, 30_000);
 
-  it('--usage <CODEX_HOME>: lê e manda; app-server com erro ou sem binário: não manda nada e sai com 0', async () => {
+  itFakeCodex('--usage <CODEX_HOME>: lê e manda; app-server com erro ou sem binário: não manda nada e sai com 0', async () => {
     srv = await serve();
     writeConfig({ port: srv.port });
     const bin = fakeCodex();
@@ -704,7 +709,7 @@ describe('hook.mjs do Codex: uso do plano lido no próprio Codex', () => {
     expect(live.usage).toHaveLength(1);
   });
 
-  it('readRateLimits: initialize, initialized e account/rateLimits/read, com o CODEX_HOME dado; erro, mudo (prazo) ou sem binário: undefined', async () => {
+  itFakeCodex('readRateLimits: initialize, initialized e account/rateLimits/read, com o CODEX_HOME dado; erro, mudo (prazo) ou sem binário: undefined', async () => {
     const bin = fakeCodex();
     const env = { PATH: process.env.PATH, HOME: home };
     expect(await hook.readRateLimits(bin, codexHome, env)).toEqual(APP_RESULT);
@@ -714,6 +719,16 @@ describe('hook.mjs do Codex: uso do plano lido no próprio Codex', () => {
     expect(Date.now() - t0).toBeLessThan(2_000);
     expect(await hook.readRateLimits(bin, codexHome, { ...env, FAKE_CODEX_MODE: 'error' })).toBeUndefined();
     expect(await hook.readRateLimits(join(tmp.dir, 'sem-codex'), codexHome, env)).toBeUndefined();
+  });
+
+  it('sem o binário do Codex (também no Windows): readRateLimits dá undefined e --usage não manda nada e sai com 0', async () => {
+    srv = await serve();
+    writeConfig({ port: srv.port });
+    const missing = join(tmp.dir, 'sem-codex');
+    expect(await hook.readRateLimits(missing, codexHome, { PATH: process.env.PATH, HOME: home })).toBeUndefined();
+    const r = await runHook('', { HABBLAUD_CODEX_BIN: missing }, ['--usage', codexHome]);
+    expect(r).toMatchObject({ code: 0, stdout: '' });
+    expect(live.usage).toEqual([]);
   });
 
   it('rateLimitsOf: a resposta do app-server vira o rate_limits dos rollouts (a cota "codex"); sem snapshot: undefined', () => {
