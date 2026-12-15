@@ -48,6 +48,21 @@ export class TeamPeople {
     return [...out.values()];
   }
 
+  /**
+   * Todas as pessoas com chave ligada, online ou não (visão Equipe, specs/007), cada conta uma vez, na ordem da ACL.
+   * `failed`: quantas têm chave legível mas não deu para saber quem são agora (a lista da equipe sai incompleta).
+   */
+  async everyone(): Promise<{ list: { userId: string; name: string }[]; failed: number }> {
+    const out = new Map<string, { userId: string; name: string }>();
+    let failed = 0;
+    for (const p of this.deps.acl.people()) {
+      const id = await this.identity(p.email, p.keyFile);
+      if (!id && this.deps.paperclip(p.keyFile)) failed++;
+      if (id && !out.has(id.userId)) out.set(id.userId, { userId: id.userId, name: id.name });
+    }
+    return { list: [...out.values()], failed };
+  }
+
   private async identity(email: string, keyFile: string): Promise<Identity | undefined> {
     const client = this.deps.paperclip(keyFile);
     if (!client) return undefined;

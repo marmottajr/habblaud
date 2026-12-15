@@ -520,6 +520,7 @@ if (team) {
           audit,
           origin: team.actions.origin,
           publicUrl: team.actions.publicUrl,
+          people: async () => late.people?.everyone() ?? { list: [], failed: 0 },
         })
       : undefined;
   const actions =

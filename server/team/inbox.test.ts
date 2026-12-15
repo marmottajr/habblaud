@@ -490,3 +490,101 @@ describe('pendências de cada pessoa', () => {
     expect(answersFor(q, [{ questionId: 'q', optionIds: ['b'] }])).toEqual([{ questionId: 'q', optionIds: ['b'] }]);
   });
 });
+
+describe('visão Equipe (specs/007-aba-equipe)', () => {
+  const aclOf = (dono: string) =>
+    parseAcl(
+      JSON.stringify({
+        users: {
+          'dono@example.com': { accounts: { '*': dono }, paperclipKey: '/keys/dono' },
+          'carla@example.com': { accounts: { c1: 'operator' }, paperclipKey: '/keys/carla' },
+        },
+      }),
+    )!;
+  const issues = [
+    { id: 'h1', title: 'ligar para o cliente', status: 'todo', identifier: 'T-1', assigneeUserId: 'u-carla', createdByUserId: 'u-dono', updatedAt: '2026-01-02T00:00:00.000Z' },
+    { id: 'k1', title: 'proposta', status: 'in_review', identifier: 'T-2', assigneeAgentId: 'a1', createdByUserId: 'u-carla', updatedAt: '2026-01-03T00:00:00.000Z' },
+    { id: 'k2', title: 'só comentou', status: 'todo', assigneeAgentId: 'a1', createdByUserId: 'u-dono' },
+    { id: 'k3', title: 'para pessoa', status: 'todo', assigneeUserId: 'u-dono', createdByUserId: 'u-carla' },
+  ];
+  function make() {
+    const paths: string[] = [];
+    const s = { acl: aclOf('admin'), down: new Set<string>(), idFailed: 0, companies: [{ companyId: 'co', account: 'c1' }] };
+    const inbox = new TeamInbox({
+      source: { companies: () => s.companies, agentName: (id) => (id === 'a1' ? 'Ada' : undefined), target: () => undefined },
+      paperclip: (file) => {
+        const key = file.split('/').pop()!;
+        const call = async (method: string, path: string) => {
+          paths.push(path);
+          if (method !== 'GET') return { status: 500, data: {} };
+          if (path === '/cli-auth/me') return { status: 200, data: { user: { id: `u-${key}` }, companyIds: ['co'] } };
+          const m = /(assigneeUserId|touchedByUserId)=([^&]+)/.exec(path);
+          if (m && s.down.has(m[1])) return { status: 503, data: {} };
+          if (m) return { status: 200, data: m[2] === 'u-carla' ? issues : [] };
+          if (path.includes('/attention')) return { status: 200, data: { items: [] } };
+          if (path.endsWith('/comments')) return { status: 200, data: [] };
+          if (path.endsWith('/attachments')) return { status: 200, data: [] };
+          return { status: 200, data: { status: 'in_review', assigneeAgentId: 'a1', updatedAt: 't1', description: 'x' } };
+        };
+        return { call, files: { download: async () => ({ status: 404 }), upload: async () => ({ status: 500 }) }, key };
+      },
+      acl: { accountsOf: (e) => s.acl.users.get(e), roleOf: (e, a, n) => roleIn(s.acl, e, a, n), keyFile: (e) => s.acl.keys.get(e), isAdmin: (e) => [...(s.acl.roles.get(e)?.values() ?? [])].includes('admin') },
+      audit: () => true,
+      origin: ORIGIN,
+      people: async () => ({ list: [{ userId: 'u-dono', name: 'Dono' }, { userId: 'u-carla', name: 'Carla' }], failed: s.idFailed }),
+    });
+    return { inbox, paths, s };
+  }
+
+  it('o administrador vê o que está com cada pessoa e o que ela pediu a agentes, só para ler', async () => {
+    const { inbox, paths } = make();
+    expect(inbox.canSeeTeam('dono@example.com')).toBe(true);
+    const r = await inbox.list('dono@example.com', 'team');
+    const items = (r.body as InboxList).items;
+    expect(items.map((i) => [i.kind, i.person, i.title, i.agent])).toEqual([
+      ['asked', 'Carla', 'proposta', 'Ada'],
+      ['held', 'Carla', 'ligar para o cliente', undefined],
+    ]);
+    // Abertas também em revisão; a própria pessoa (o dono) não é consultada.
+    expect(paths.some((p) => p.includes('status=todo,in_progress,blocked,in_review'))).toBe(true);
+    expect(paths.some((p) => p.includes('u-dono&'))).toBe(false);
+    const d = (await inbox.detail('dono@example.com', items[0].ref)).body as InboxDetail;
+    expect([d.approve, d.comment, d.changes, d.questions]).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it('quem não é administrador não vê a visão', async () => {
+    const { inbox } = make();
+    expect(inbox.canSeeTeam('carla@example.com')).toBe(false);
+    expect((await inbox.list('carla@example.com', 'team')).status).toBe(403);
+  });
+
+  it('rebaixado, para de ver na hora, também o que estava no cache', async () => {
+    const { inbox, s } = make();
+    const items = ((await inbox.list('dono@example.com', 'team')).body as InboxList).items;
+    expect(items.length).toBe(2);
+    s.acl = aclOf('operator');
+    expect((await inbox.list('dono@example.com', 'team')).status).toBe(403);
+    expect((await inbox.detail('dono@example.com', items[0].ref)).status).toBe(404);
+  });
+
+  it('falha do Paperclip não vira equipe sem tarefas; falha de parte marca a lista como incompleta', async () => {
+    const { inbox, s } = make();
+    s.down = new Set(['assigneeUserId', 'touchedByUserId']);
+    expect((await inbox.list('dono@example.com', 'team')).status).toBe(502);
+    s.down = new Set(['touchedByUserId']);
+    const r = (await inbox.list('dono@example.com', 'team')).body as InboxList;
+    expect([r.partial, r.items.map((i) => i.kind)]).toEqual([true, ['held']]);
+    // Não deu para saber quem é uma das pessoas: também incompleta.
+    const t = make();
+    t.s.idFailed = 1;
+    expect(((await t.inbox.list('dono@example.com', 'team')).body as InboxList).partial).toBe(true);
+  });
+
+  it('antes de ler as empresas, só o administrador da ACL passa (e sem dados)', async () => {
+    const { inbox, s } = make();
+    s.companies = [];
+    expect((await inbox.list('carla@example.com', 'team')).status).toBe(403);
+    const r = await inbox.list('dono@example.com', 'team');
+    expect([r.status, (r.body as InboxList).items]).toEqual([200, []]);
+  });
+});

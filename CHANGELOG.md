@@ -12,6 +12,9 @@ do meio (0.**3**.0).
 
 ### Adicionado
 
+- **Aba "Equipe" para o administrador (modo equipe):** no lugar da cidade dos projetos, o administrador vê o que está
+  aberto com cada pessoa da equipe ("Com Carlos") e o que ela pediu aos agentes e ainda não terminou ("Carlos pediu",
+  com o agente), inclusive o que espera revisão. A conversa abre só para ler. Quem não é administrador não vê o botão.
 - **Pessoas no escritório e tarefas entre pessoas (modo equipe):** quem tem chave do Paperclip ligada aparece como boneco
   enquanto está com o escritório aberto, na sala do setor (campo opcional `"sector"` na regra do email da ACL),
   trabalhando com a tarefa atribuída a ela no Paperclip. O cartão da pessoa tem "Nova tarefa", que cria no Paperclip

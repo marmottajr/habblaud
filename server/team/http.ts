@@ -26,7 +26,7 @@ const PRESENCE_MS = 120_000;
 
 export interface TeamHttpDeps {
   verifier: Pick<AccessVerifier, 'verify'>;
-  acl: Pick<AclFile, 'accountsOf'>;
+  acl: Pick<AclFile, 'accountsOf'> & Partial<Pick<AclFile, 'isAdmin'>>;
   /** IPs de onde a porta aceita conexão (o cloudflared). Vazio = nenhum. */
   allowedPeers: ReadonlySet<string>;
   snapshot: () => OfficeSnapshot;
@@ -248,7 +248,7 @@ export class TeamHttp {
             ? { status: 405, body: { error: tr('método não permitido') } }
             : inbox.ref
               ? await this.deps.inbox!.detail(email, inbox.ref)
-              : await this.deps.inbox!.list(email, url.searchParams.get('view') === 'recent' ? 'recent' : 'mine');
+              : await this.deps.inbox!.list(email, (['recent', 'team'] as const).find((v) => v === url.searchParams.get('view')) ?? 'mine');
       return send(res, reply.status, reply.body);
     }
 
@@ -273,7 +273,7 @@ export class TeamHttp {
     if (path === '/api/access') {
       // remote: true mostra o "Sair" (vai ao logout do Access) e esconde o modo demonstração.
       const can = !!this.extras(email)?.messages;
-      return send(res, 200, { remote: true, local: false, permissions: can, messages: can, terminal: false, spawn: false, world: false, inbox: !!this.deps.inbox, team: true });
+      return send(res, 200, { remote: true, local: false, permissions: can, messages: can, terminal: false, spawn: false, world: false, inbox: !!this.deps.inbox, teamView: !!this.deps.inbox && !!this.deps.acl.isAdmin?.(email), team: true });
     }
     if (path === '/api/health') return send(res, 200, { ok: true });
     if (path === '/api/stream') return this.attach(req, res, email, set, exp);

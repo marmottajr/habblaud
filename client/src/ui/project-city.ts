@@ -9,6 +9,7 @@ import { h, iconButton, prefersReducedMotion, setAttr, setHidden, setText } from
 import { ICONS, pixelIcon } from './icons';
 import { drawStreet, STREET_H, streetBuildings, streetWidth, type StreetBuilding, type StreetHit } from '../world/projects/street';
 import { tr } from '../../../shared/i18n';
+import { access } from '../net/access';
 
 /** Prédios lado a lado, de alturas diferentes. */
 const STREET_ICON = pixelIcon(['.......##.', '.##....##.', '.##.#####.', '.##.#.#.#.', '####.....#', '#..##.#.##', '####.....#', '#..##.#.##', '##########']);
@@ -151,6 +152,8 @@ export class ProjectCity implements UiComponent {
   }
 
   render(): void {
+    // Modo equipe: as salas são setores, não pastas; o lugar do botão fica com "Equipe" (specs/007-aba-equipe/).
+    setHidden(this.button, !!access().team);
     const current = this.ctx.world.getProject?.() ?? null;
     const groups = groupProjects(this.ctx.store.snapshot ?? { rooms: [], agents: [] });
     const open = current ? groups.find((g) => sameRoot(g.root, current)) : undefined;

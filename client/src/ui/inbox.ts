@@ -1,6 +1,7 @@
 // "Suas pendências" (modo equipe, specs/003-pendencias/): o botão com o total e a janela com a lista, a conversa de cada
 // item e o que dá para fazer. Os dados são só da própria pessoa e vêm por pedidos próprios, fora do snapshot. A mesma
-// janela, na visão `recent`, é "Recentes" (specs/004-recentes-agenda-execucao/): as tarefas concluídas, sem selo.
+// janela, na visão `recent`, é "Recentes" (specs/004-recentes-agenda-execucao/): as tarefas concluídas, sem selo; na
+// visão `team`, é "Equipe" (specs/007-aba-equipe/): o que está aberto com as outras pessoas, só para o administrador.
 // Texto do Paperclip entra sempre como texto (textContent), nunca como HTML.
 import { tr } from '../../../shared/i18n';
 import { FILE_BYTES_MAX, FILES_BYTES_MAX, FILES_MAX } from '../../../shared/inbox-files';
@@ -19,6 +20,9 @@ const INBOX_ICON =
 const RECENT_ICON =
   '<svg class="ui-px-icon" width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true" focusable="false">' +
   '<path fill="currentColor" d="M1 1h8v1H1zM0 2h1v7H0zM9 2h1v7H9zM1 8h8v1H1zM2 5h1v1h1v1h1V6h1V5h1V4h1v1H7v1H6v1H5v1H4V7H3V6H2z"/></svg>';
+const TEAM_ICON =
+  '<svg class="ui-px-icon" width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true" focusable="false">' +
+  '<path fill="currentColor" d="M2 1h2v2H2zM1 4h4v4H1zM6 2h2v2H6zM6 5h3v3H6z"/></svg>';
 
 type Answer = ReturnType<typeof answerOf>;
 
@@ -78,32 +82,57 @@ export class Inbox implements UiComponent {
   /** Arquivos escolhidos para o envio: ficam aqui para sobreviver ao redesenho. */
   private picked: File[] = [];
   private started = false;
+  /** Releitura periódica (visão Equipe) em andamento. */
+  private polling = false;
+  /** Geração das leituras da lista: resposta de uma anterior é descartada. */
+  private loads = 0;
 
   constructor(
     private readonly ctx: UiContext,
     private readonly view: InboxView = 'mine',
   ) {
-    const recent = view === 'recent';
-    const title = recent ? tr('Recentes: tarefas concluídas') : tr('Suas pendências');
-    this.button = iconButton(recent ? RECENT_ICON : INBOX_ICON, title, () => this.toggle(), 'ui-btn-inbox');
+    const look = {
+      mine: { icon: INBOX_ICON, title: tr('Suas pendências'), head: tr('Suas pendências'), close: tr('Fechar pendências') },
+      recent: { icon: RECENT_ICON, title: tr('Recentes: tarefas concluídas'), head: tr('Recentes'), close: tr('Fechar recentes') },
+      team: { icon: TEAM_ICON, title: tr('Equipe: o que está com as outras pessoas'), head: tr('Equipe'), close: tr('Fechar equipe') },
+    }[view];
+    this.button = iconButton(look.icon, look.title, () => this.toggle(), 'ui-btn-inbox');
     this.button.setAttribute('aria-haspopup', 'dialog');
-    if (!recent) this.button.append(this.badge);
+    if (view === 'mine') this.button.append(this.badge);
     this.button.hidden = true;
-    const close = iconButton(ICONS.close, recent ? tr('Fechar recentes') : tr('Fechar pendências'), () => this.hide(), 'ui-icon-btn--sm');
+    const close = iconButton(ICONS.close, look.close, () => this.hide(), 'ui-icon-btn--sm');
     this.el = h(
       'div',
-      { class: 'ui-popover ui-inbox', role: 'dialog', tabIndex: -1, attrs: { 'aria-label': title, popover: 'auto' } },
-      h('div', { class: 'ui-popover__head' }, h('h2', { text: recent ? tr('Recentes') : tr('Suas pendências') }), close),
+      { class: 'ui-popover ui-inbox', role: 'dialog', tabIndex: -1, attrs: { 'aria-label': look.title, popover: 'auto' } },
+      h('div', { class: 'ui-popover__head' }, h('h2', { text: look.head }), close),
       this.body,
     );
   }
 
   render(): void {
-    const on = !!access().inbox;
+    const on = this.view === 'team' ? !!access().teamView : !!access().inbox;
     this.button.hidden = !on;
-    // Recentes não tem selo: só lê ao abrir.
-    if (!on || this.started || this.view === 'recent') return;
+    // Perdeu o acesso (a ACL mudou): fecha e esquece o que já tinha lido, também o que ainda está chegando.
+    if (!on && (this.list || this.detail || this.isOpen)) {
+      this.opening++;
+      this.list = null;
+      this.detail = null;
+      this.loading = false;
+      this.hide();
+      this.body.replaceChildren();
+    }
+    if (!on || this.started) return;
     this.started = true;
+    // Equipe: relida enquanto aberta (a ACL pode tirar uma conta sem tirar a visão); a conversa aberta é conferida.
+    if (this.view === 'team')
+      return void setInterval(() => {
+        if (!this.isOpen || document.visibilityState !== 'visible' || this.polling) return;
+        // Uma releitura por vez: a do Paperclip pode passar de um minuto.
+        this.polling = true;
+        void (this.detail ? this.recheck(this.detail.ref) : this.load()).finally(() => (this.polling = false));
+      }, POLL_MS);
+    // Recentes não tem selo: só lê ao abrir.
+    if (this.view === 'recent') return;
     void this.load();
     setInterval(() => {
       if (document.visibilityState === 'visible') void this.load();
@@ -150,7 +179,11 @@ export class Inbox implements UiComponent {
 
   private async load(): Promise<void> {
     try {
-      this.list = await this.call<InboxList>(this.view === 'recent' ? '?view=recent' : '');
+      const gen = ++this.loads;
+      const list = await this.call<InboxList>(this.view === 'mine' ? '' : `?view=${this.view}`);
+      // Chegou uma leitura mais nova antes desta; ou (Equipe) o acesso caiu enquanto ela vinha.
+      if (gen !== this.loads || (this.view === 'team' && !access().teamView)) return;
+      this.list = list;
       this.error = '';
       // Conta desligada: a conversa aberta sai da tela.
       if (!this.list.linked && this.detail) this.back();
@@ -162,7 +195,7 @@ export class Inbox implements UiComponent {
         if (this.detail) this.back(this.error);
       }
     }
-    if (this.view === 'recent') {
+    if (this.view !== 'mine') {
       if (this.isOpen && !this.detail && !this.loading) this.draw();
       return;
     }
@@ -181,15 +214,17 @@ export class Inbox implements UiComponent {
     if (this.error && this.list) children.push(h('p', { class: 'ui-inbox__note', text: tr('Última leitura: {0}', [formatDateTime(this.list.at)]) }));
     if (!this.list) {
       if (!this.error) children.push(h('p', { class: 'ui-inbox__note', text: tr('Carregando...') }));
+    } else if (!this.list.linked) children.push(h('p', { class: 'ui-inbox__note', text: tr('Sua conta do Paperclip ainda não está ligada ao escritório. Peça ao administrador.') }));
+    else {
+      if (this.list.partial) children.push(h('p', { class: 'ui-inbox__note', role: 'status', text: tr('Parte da equipe não pôde ser lida agora; a lista pode estar incompleta.') }));
+      if (!this.list.items.length) children.push(h('p', { class: 'ui-inbox__note', text: this.view === 'recent' ? tr('Nenhuma tarefa concluída por enquanto.') : this.view === 'team' ? tr('Nada aberto com a equipe.') : tr('Nada esperando por você.') }));
+      for (const item of this.list.items) children.push(this.row(item));
     }
-    else if (!this.list.linked) children.push(h('p', { class: 'ui-inbox__note', text: tr('Sua conta do Paperclip ainda não está ligada ao escritório. Peça ao administrador.') }));
-    else if (!this.list.items.length) children.push(h('p', { class: 'ui-inbox__note', text: this.view === 'recent' ? tr('Nenhuma tarefa concluída por enquanto.') : tr('Nada esperando por você.') }));
-    else for (const item of this.list.items) children.push(this.row(item));
     this.body.replaceChildren(...children);
   }
 
   private meta(item: InboxItem): string {
-    return [kindLabel(item.kind), item.identifier, item.agent, item.since ? formatDateTime(item.since) : ''].filter(Boolean).join(' · ');
+    return [kindLabel(item.kind, item.person), item.identifier, item.agent, item.since ? formatDateTime(item.since) : ''].filter(Boolean).join(' · ');
   }
 
   private row(item: InboxItem): HTMLElement {
