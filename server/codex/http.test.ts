@@ -149,6 +149,18 @@ describe('POST /api/codex/events', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('launchedBy (a sessão que lançou o Codex) segue para a fonte; texto longo demais é ignorado', async () => {
+    const calls: unknown[][] = [];
+    const { base } = await serve({ applyHookEvent: (...args: unknown[]) => (calls.push(args), true) });
+    await request(base, '/api/codex/events', { method: 'POST', body: { event: EVENT, launchedBy: ' sessao-claude ' } });
+    await request(base, '/api/codex/events', { method: 'POST', body: { event: EVENT } });
+    expect(calls).toEqual([
+      [undefined, EVENT, 'sessao-claude'],
+      [undefined, EVENT, undefined],
+    ]);
+    expect(parseCodexEvent({ event: EVENT, launchedBy: 'x'.repeat(201) })).toEqual({ event: EVENT });
+  });
+
   it('peças puras: parseCodexEvent e codexAccountOf', () => {
     expect(parseCodexEvent({ account: ' .codex ', codexHome: '/u/.codex', event: EVENT })).toEqual({ account: '.codex', codexHome: '/u/.codex', event: EVENT });
     expect(() => parseCodexEvent({ event: {} })).toThrow();

@@ -387,6 +387,7 @@ export class CodexSource implements AgentSource, CodexLive {
         startedAt: t.meta?.startedAt ?? t.state.firstAt ?? now,
         status: t.status,
         waitingFor: t.waitingFor,
+        launchedBy: t.launchedBy,
       });
       t.inOffice = office.has(t.key);
       if (!t.inOffice) return;
@@ -782,9 +783,9 @@ export class CodexSource implements AgentSource, CodexLive {
 
   // ---------------------------------------------------------------- hooks (CodexLive)
 
-  applyHookEvent(account: string | undefined, input: Record<string, unknown>): boolean {
+  applyHookEvent(account: string | undefined, input: Record<string, unknown>, launchedBy?: string): boolean {
     try {
-      return this.hooks.hookEvent(account, input);
+      return this.hooks.hookEvent(account, input, launchedBy);
     } catch (err) {
       log.warnOnce(`codex-hook:${errMsg(err)}`, tr('Codex: evento de hook ignorado ({0}).', [errMsg(err)]));
       return false;

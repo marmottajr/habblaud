@@ -741,6 +741,10 @@ chip de la cuenta de Codex es hueco y lleva el sello **CODEX**.
   (sin sesión abierta, Habblaud vuelve a leer cada minuto, para captar una sesión corta que ya se cerró); la tarjeta
   muestra solo los medidores que tiene el plan (en un plan solo semanal, solo la semana), la antigüedad de los números
   y "sin cuota" cuando el workspace se quedó sin créditos.
+- **Lanzado por una sesión de Claude Code:** un `codex exec` que ejecuta una sesión de Claude Code (un revisor en una
+  copia aislada del proyecto, por ejemplo) entra en la sala de esa sesión, y no en una sala con el nombre de la carpeta
+  temporal. El proceso hereda `CLAUDE_CODE_SESSION_ID` y el hook lo envía junto; si esa sesión no está en la oficina,
+  vale la sala de la carpeta, como antes.
 - **Cuándo entra la sesión:** con el primer mensaje (que es cuando Codex guarda la carpeta del proyecto); una CLI
   abierta y todavía sin conversación no aparece.
 - **Mientras está abierta:** Habblaud comprueba si Codex todavía sostiene el bloqueo de la sesión (sin bloquearlo

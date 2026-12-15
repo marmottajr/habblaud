@@ -744,6 +744,10 @@ seulement : Codex n'indique pas le coût). La pastille du compte Codex est évid
   session tourne (sans session ouverte, Habblaud relit toutes les minutes, pour attraper une session courte déjà
   fermée) ; la carte n'affiche que les jauges que le forfait comporte (avec un forfait uniquement hebdomadaire,
   seulement la semaine), l'âge des chiffres et « sans quota » quand l'espace de travail n'a plus de crédits.
+- **Lancé par une session de Claude Code :** un `codex exec` qu'une session de Claude Code lance (un relecteur dans une
+  copie isolée du projet, par exemple) entre dans la salle de cette session, et non dans une salle au nom du dossier
+  temporaire. Le processus hérite de `CLAUDE_CODE_SESSION_ID` et le hook l'envoie avec l'événement ; si cette session
+  n'est pas dans le bureau, c'est la salle du dossier qui compte, comme avant.
 - **Quand la session entre :** au premier message (c'est à ce moment que Codex enregistre le dossier du projet) ; une
   CLI ouverte mais encore sans conversation n'apparaît pas.
 - **Tant qu'elle est ouverte :** Habblaud vérifie que Codex tient toujours le verrou de la session (sans jamais le

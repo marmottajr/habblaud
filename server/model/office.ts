@@ -115,6 +115,8 @@ export interface MainInput {
   startedAt: number;
   status: AgentStatus;
   waitingFor?: string;
+  /** Sessão (sessionId) do agente que lançou este: estando no escritório, este entra na sala dela, não na do cwd. */
+  launchedBy?: string;
 }
 
 export interface SubInput {
@@ -338,7 +340,7 @@ export class Office {
       this.setStatus(p.id, p.status, p.waitingFor);
       return;
     }
-    const roomId = normalizeCwd(p.cwd);
+    const roomId = this.launcherRoom(p.launchedBy) ?? normalizeCwd(p.cwd);
     this.ensureRoom(roomId, now);
     const chosen = this.roomCharacter(roomId, p.id, p.sessionId);
     // A mesma sessão retomada noutro processo (ex.: "Assumir aqui") mantém o nome, mesmo com o processo antigo
@@ -387,9 +389,27 @@ export class Office {
    * cwd novo, e a sala antiga some se ficou vazia.
    */
   moveMain(id: string, cwd: string): void {
+    this.moveToRoom(id, normalizeCwd(cwd));
+  }
+
+  /** O principal já no escritório soube quem o lançou: vai para a sala dessa sessão, se ela estiver aqui. */
+  joinLauncher(id: string, launchedBy: string): void {
+    const roomId = this.launcherRoom(launchedBy);
+    if (roomId) this.moveToRoom(id, roomId);
+  }
+
+  /** Sala da sessão `sessionId` (um principal presente), se houver. */
+  private launcherRoom(sessionId: string | undefined): string | undefined {
+    if (!sessionId) return undefined;
+    for (const r of this.agents.values()) {
+      if (r.info.kind === 'main' && r.info.sessionId === sessionId && r.removeAt === undefined) return r.info.roomId;
+    }
+    return undefined;
+  }
+
+  private moveToRoom(id: string, roomId: string): void {
     const rec = this.agents.get(id);
     if (!rec || rec.info.kind !== 'main') return;
-    const roomId = normalizeCwd(cwd);
     const from = rec.info.roomId;
     if (roomId === from) return;
     const now = this.now();

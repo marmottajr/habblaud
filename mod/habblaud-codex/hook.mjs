@@ -14,7 +14,9 @@
 // O hook:
 // 1. lê do stdin o JSON do evento (session_id, hook_event_name, cwd, transcript_path...);
 // 2. manda o evento, com os textos cortados, para POST http://127.0.0.1:<porta>/api/codex/events (prazo curto), com
-//    a conta (basename do CODEX_HOME, como o servidor calcula) e o caminho do CODEX_HOME;
+//    a conta (basename do CODEX_HOME, como o servidor calcula) e o caminho do CODEX_HOME. Se o Codex foi lançado por
+//    uma sessão do Claude Code (um `codex exec` rodado por ela), o processo herda CLAUDE_CODE_SESSION_ID: vai junto
+//    como `launchedBy`, e o Habblaud põe o Codex na sala dessa sessão;
 // 3. só no PermissionRequest: registra o pedido em POST /api/permissions (provider "codex") e espera a decisão em
 //    GET /api/permissions/:id/wait até a espera do arquivo (padrão 25 s, entre 5 e 120). Aprovado: imprime a decisão
 //    allow; recusado: deny com o motivo. Qualquer outra coisa ("responder no terminal", tempo esgotado, Habblaud fora
@@ -161,9 +163,16 @@ function fitted(v, size) {
   return out;
 }
 
-/** Corpo de POST /api/codex/events: o stdin do hook inteiro, com os textos cortados. */
-export function eventBody(input, account, codexHome) {
+/** Sessão do Claude Code que lançou este Codex (CLAUDE_CODE_SESSION_ID herdado), só se for um id plausível. */
+export function launcherOf(env = process.env) {
+  const id = typeof env.CLAUDE_CODE_SESSION_ID === 'string' ? env.CLAUDE_CODE_SESSION_ID.trim() : '';
+  return /^[\w.-]{1,200}$/.test(id) ? id : undefined;
+}
+
+/** Corpo de POST /api/codex/events: o stdin do hook inteiro, com os textos cortados (e quem lançou, se houver). */
+export function eventBody(input, account, codexHome, launchedBy) {
   const body = { account, codexHome, event: input };
+  if (launchedBy) body.launchedBy = launchedBy;
   body.event = fitted(input, (event) => JSON.stringify({ ...body, event }).length);
   return body;
 }
@@ -260,7 +269,7 @@ export async function run(env = process.env, stdinText) {
     const codexHome = codexHomeOf(env, input);
     const account = accountOf(codexHome);
     const base = `http://127.0.0.1:${cfg.port}`;
-    const sent = await call(base, 'POST', '/api/codex/events', eventBody(input, account, codexHome), event === 'SessionEnd' ? SESSION_END_TIMEOUT_MS : EVENT_TIMEOUT_MS, key);
+    const sent = await call(base, 'POST', '/api/codex/events', eventBody(input, account, codexHome, launcherOf(env)), event === 'SessionEnd' ? SESSION_END_TIMEOUT_MS : EVENT_TIMEOUT_MS, key);
     debug(`${event}: ${sent ? `${sent.status} ${JSON.stringify(sent.json ?? null)}${sent.proven ? ' (provado)' : ''}` : 'Habblaud fora do ar'}`);
     if (event !== 'PermissionRequest' || typeof input.tool_name !== 'string' || !input.tool_name) return undefined;
     // Sem resposta nem ao evento: o Habblaud está fora do ar (ou travado); a aprovação segue no terminal.

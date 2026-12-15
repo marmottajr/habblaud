@@ -728,6 +728,10 @@ chip da conta do Codex é vazado e leva o selo **CODEX**.
 - **Uso do plano:** vem dos próprios arquivos do Codex e só se renova enquanto alguma sessão roda (sem sessão aberta, o
   Habblaud relê a cada minuto, para pegar uma sessão curta que já fechou); o cartão mostra só os medidores que o plano
   tem (num plano só semanal, só a semana), a idade dos números e "sem cota" quando o workspace ficou sem créditos.
+- **Lançado por uma sessão do Claude Code:** um `codex exec` que uma sessão do Claude Code roda (um revisor numa cópia
+  isolada do projeto, por exemplo) entra na sala dessa sessão, e não numa sala com o nome da pasta temporária. O
+  processo herda `CLAUDE_CODE_SESSION_ID`, e o hook o manda junto; se essa sessão não estiver no escritório, vale a sala
+  da pasta, como antes.
 - **Quando a sessão entra:** com a primeira mensagem (é quando o Codex grava a pasta do projeto); uma CLI aberta e
   ainda sem conversa não aparece.
 - **Enquanto está aberta:** o Habblaud confere se o Codex ainda segura a trava da sessão (sem nunca travá-la). No
