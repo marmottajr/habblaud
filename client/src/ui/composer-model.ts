@@ -32,7 +32,7 @@ export function composerMode(agent: AgentInfo | undefined, env: ComposerEnv): Co
   if (env.replaying) return { kind: 'off', text: tr('Sem mensagens no timelapse: o escritório mostrado é o de outro momento') };
   if (agent?.kind === 'sub') return { kind: 'off', text: tr('Subagentes não recebem mensagens: escreva para o agente principal') };
   if (!agent || agent.status === 'offline' || agent.status === 'done') return { kind: 'off', text: tr('Sessão encerrada') };
-  if (agent.id.startsWith('person:')) return { kind: 'hint', text: tr('Pessoas conversam pela tarefa: crie uma em "Nova tarefa"; a resposta chega nas Pendências') };
+  if (agent.id.startsWith('person:')) return { kind: 'hint', text: tr('Pessoas conversam pela tarefa: crie uma em "Nova tarefa"; ela e a resposta ficam nas Pendências') };
   if (agent.provider === 'grok') return { kind: 'off', text: tr('O Grok Build não recebe mensagens pelo escritório: escreva no terminal do grok') };
   const codex = agent.provider === 'codex';
   if (!env.enabled) return { kind: 'off', text: codex ? tr('Para responder, use o Codex') : tr('Para responder, use o terminal do Claude Code') };

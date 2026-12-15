@@ -14,6 +14,7 @@ describe('TeamPeople', () => {
           { email: 'off@example.com', keyFile: '/k/ana' },
           { email: 'dup@example.com', keyFile: '/k/dup' },
         ],
+        accountsOf: () => new Set(['paperclip-a']),
       },
       paperclip: (file) => {
         const key = keys[file];
@@ -28,7 +29,10 @@ describe('TeamPeople', () => {
       },
       online: (e) => online.has(e),
     });
-    expect(await people.list()).toEqual([{ userId: 'u1', name: 'Ana', companyIds: ['c1'], sector: 'Vendas' }]);
+    const [ana, ...rest] = await people.list();
+    expect(rest).toEqual([]);
+    expect(ana).toMatchObject({ userId: 'u1', name: 'Ana', companyIds: ['c1'], sector: 'Vendas' });
+    expect([ana.allows('paperclip-a'), ana.allows('paperclip-b')]).toEqual([true, false]);
     const before = calls;
     await people.list();
     expect(calls).toBe(before + 1); // só a chave inválida é perguntada de novo

@@ -18,15 +18,20 @@ nem mandam tarefa umas às outras: hoje isso só dá pelo Paperclip, a que parte
 2. **Nova tarefa para pessoa.** O cartão da pessoa tem "Nova tarefa para Fulano": cria no Paperclip, com a chave de quem
    pede, uma tarefa atribuída a ela (`assigneeUserId`). Vale de todos para todos (papel `operator` ou `admin` na conta;
    a lista `"agents"` da 005 não limita pessoas). Sem mensagem direta, pausa ou cancelamento no cartão da pessoa.
-3. **Tarefas recebidas nas Pendências.** As tarefas atribuídas à pessoa (a fazer, em andamento, bloqueadas) entram nas
-   Pendências como "Tarefa para você", com comentário (a conversa) e "Concluir" (marca como feita).
+3. **Tarefas entre pessoas nas Pendências.** As tarefas atribuídas à pessoa (a fazer, em andamento, bloqueadas) entram
+   como "Tarefa para você", com comentário (a conversa) e "Concluir" (marca como feita). As que ela pediu a outra pessoa
+   e ainda estão abertas entram como "Você pediu", com comentário: é ali que quem pediu acompanha a resposta.
 
 ## Fora do escopo
 
-- Quem pediu acompanha as respostas pelo Paperclip ou pelos Recentes quando a tarefa for concluída; uma visão "Pedi" fica
-  para depois.
 - Chat direto fora de tarefa.
 - Habblaud World: desligado no modo equipe; nada de pessoas vai para lá.
+
+## Permissão no Paperclip
+
+Criar tarefa atribuída a uma pessoa exige a permissão `tasks:assign` sem escopo no Paperclip: o escopo
+`tasks:assign_scope` por agente não cobre pessoas. Quem só tem o escopo por agente recebe "sua conta do Paperclip não tem
+permissão para isto". O escritório continua limitando cada pessoa aos agentes da lista `"agents"`.
 
 ## Aceite
 

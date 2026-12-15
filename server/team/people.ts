@@ -3,11 +3,12 @@
 // quando a chave muda.
 import type { PaperclipCall } from '../sources/paperclip/actions';
 import type { PaperclipPerson } from '../sources/paperclip/source';
+import { allows, type AccountSet } from './acl';
 
 const IDENTITY_MS = 10 * 60_000;
 
 export interface PeopleDeps {
-  acl: { people(): { email: string; keyFile: string; sector?: string }[] };
+  acl: { people(): { email: string; keyFile: string; sector?: string }[]; accountsOf(email: string): AccountSet | undefined };
   /** A chamada com a chave do arquivo e a impressão dela; undefined = arquivo ilegível ou vazio. */
   paperclip(keyFile: string): { call: PaperclipCall; key: string } | undefined;
   /** Está com o escritório aberto agora (TeamHttp.online)? */
@@ -41,7 +42,8 @@ export class TeamPeople {
     for (const p of this.deps.acl.people()) {
       if (!this.deps.online(p.email)) continue;
       const id = await this.identity(p.email, p.keyFile);
-      if (id && !out.has(id.userId)) out.set(id.userId, { userId: id.userId, name: id.name, companyIds: id.companyIds, ...(p.sector ? { sector: p.sector } : {}) });
+      const set = this.deps.acl.accountsOf(p.email);
+      if (id && set && !out.has(id.userId)) out.set(id.userId, { userId: id.userId, name: id.name, companyIds: id.companyIds, allows: (account) => allows(set, account), ...(p.sector ? { sector: p.sector } : {}) });
     }
     return [...out.values()];
   }

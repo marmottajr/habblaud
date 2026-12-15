@@ -55,6 +55,8 @@ export interface PaperclipPerson {
   name: string;
   companyIds: readonly string[];
   sector?: string;
+  /** A ACL libera esta conta para a pessoa? */
+  allows(account: string): boolean;
 }
 
 type Rec = Record<string, unknown>;
@@ -192,6 +194,7 @@ export class PaperclipSource implements AgentSource {
         this.warnOnce('people', tr('Paperclip: não deu para ler a API ({0}).', [err instanceof Error ? err.message : String(err)]));
         return [] as readonly PaperclipPerson[];
       });
+      // ponytail: pessoas lidas em série na rodada (poucas, identidade em cache); separar se a equipe crescer.
       for (const company of companies) {
         const companyId = str(company.id) as string;
         const companyPath = `/paperclip/${companyId}`;
@@ -224,7 +227,8 @@ export class PaperclipSource implements AgentSource {
         // Pessoas da equipe: uma vez só, na primeira empresa delas que o escritório lê.
         for (const p of people) {
           const key = `person:${p.userId}`;
-          if (seen.has(key) || !p.companyIds.includes(companyId)) continue;
+          // Só numa empresa que a ACL libera para a própria pessoa: lá os colegas mandam tarefa e ela vê nas Pendências.
+          if (seen.has(key) || !p.companyIds.includes(companyId) || !p.allows(this.accountOf.get(companyId) ?? companyAccountId({ id: companyId }))) continue;
           seen.add(key);
           const roomPath = p.sector ? `${companyPath}/${sectorSlug(p.sector)}` : companyPath;
           if (p.sector) this.opts.nameRoom(roomPath, companies.length > 1 ? `${truncate(companyName, 40 - p.sector.length - 3)} · ${p.sector}` : p.sector);
@@ -419,6 +423,12 @@ export class PaperclipSource implements AgentSource {
     const name = truncate(p.name, 40);
     const role = tr('Pessoa da equipe');
     let s = this.agents.get(key);
+    // Mudou de empresa: outro personagem (a conta é a da empresa, e o recorte de quem vê é por conta).
+    if (s && s.companyId !== companyId) {
+      this.agents.delete(key);
+      office.closeMain(key);
+      s = undefined;
+    }
     if (!s || !office.has(key)) {
       s = { key, companyId, status: 'idle', name, role, room: roomPath, userId: p.userId };
       this.agents.set(key, s);
@@ -445,7 +455,8 @@ export class PaperclipSource implements AgentSource {
     const issueId = str(task?.id);
     const status: AgentStatus = issueId ? 'working' : 'idle';
     if (issueId && issueId !== s.issueId) {
-      this.opts.office.addActivity(key, { id: `${key}#${issueId}`, at: this.now(), kind: 'plan', icon: '🗒️', text: truncate(str(task?.title) ?? tr('trabalhando'), 46) }, true);
+      // Id com a hora: voltar a uma tarefa já mostrada (ou reaparecer no escritório) mostra o balão de novo.
+      this.opts.office.addActivity(key, { id: `${key}#${issueId}#${this.now()}`, at: this.now(), kind: 'plan', icon: '🗒️', text: truncate(str(task?.title) ?? tr('trabalhando'), 46) }, true);
     }
     s.issueId = issueId;
     if (s.status !== status) {

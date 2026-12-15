@@ -222,7 +222,8 @@ describe('setores', () => {
   });
 
   it('pessoa online vira boneco na sala do setor, trabalhando com a tarefa dela; offline sai', async () => {
-    let online: PaperclipPerson[] = [{ userId: 'u1', name: 'Carla', companyIds: ['c1'], sector: 'Marketing' }];
+    const person: PaperclipPerson = { userId: 'u1', name: 'Carla', companyIds: ['c1'], sector: 'Marketing', allows: () => true };
+    let online: PaperclipPerson[] = [person];
     const t = setup(
       { ...BASE, '/companies/c1/issues?assigneeUserId=u1&status=in_progress,todo,blocked&sortField=updated&sortDir=desc&limit=20': [{ id: 'i1', title: 'Revisar proposta', status: 'todo' }, { id: 'i2', title: 'Ligar para cliente', status: 'in_progress' }] },
       undefined,
@@ -237,6 +238,15 @@ describe('setores', () => {
     expect(t.source.target('person:u1')).toMatchObject({ userId: 'u1', agentId: '', paused: false });
     expect(t.source.target('person:u1')?.issueId).toBeUndefined();
     online = [];
+    await t.source.poll();
+    expect(t.office.get('person:u1')?.status).toBe('offline');
+    // Volta: trabalhando de novo, com o balão da mesma tarefa.
+    online = [person];
+    t.advance(1000);
+    await t.source.poll();
+    expect(t.office.get('person:u1')).toMatchObject({ status: 'working', activity: { text: 'Ligar para cliente' } });
+    // Conta que a ACL não libera para ela: não aparece.
+    online = [{ ...person, allows: () => false }];
     await t.source.poll();
     expect(t.office.get('person:u1')?.status).toBe('offline');
   });

@@ -4149,9 +4149,10 @@ export const FR: Readonly<Record<string, string>> = {
   "Vai para o Paperclip atribuída a {0}, criada por você.": "Part dans Paperclip, assignée à {0}, créée par vous.",
   "Não deu para conferir agora. Última leitura: {0}": "Vérification impossible pour le moment. Dernière lecture : {0}",
   'Só leitura: seu papel não permite agir neste agente': 'Lecture seule : votre rôle ne permet pas d\'agir sur cet agent',
-  "Pessoas conversam pela tarefa: crie uma em \"Nova tarefa\"; a resposta chega nas Pendências": "Les personnes échangent par la tâche : créez-en une dans « Nouvelle tâche » ; la réponse arrive dans En attente",
   "Pessoa da equipe": "Membre de l'équipe",
   "Tarefa para você": "Tâche pour vous",
   "Concluir": "Terminer",
   "Confirmar conclusão": "Confirmer la fin",
+  "Pessoas conversam pela tarefa: crie uma em \"Nova tarefa\"; ela e a resposta ficam nas Pendências": "Les personnes échangent par la tâche : créez-en une dans « Nouvelle tâche » ; elle et la réponse restent dans En attente",
+  "Você pediu": "Vous avez demandé",
 };

@@ -852,7 +852,7 @@ export interface SessionCommand {
 export interface InboxItem {
   /** Referência opaca: o id do Paperclip não vai à página. */
   ref: string;
-  kind: 'review' | 'question' | 'blocked' | 'recovery' | 'other' | 'done' | 'task';
+  kind: 'review' | 'question' | 'blocked' | 'recovery' | 'other' | 'done' | 'task' | 'sent';
   title: string;
   identifier?: string;
   since?: number;

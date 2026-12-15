@@ -227,13 +227,18 @@ export class TeamInbox {
         cursor = str(feed.nextCursor);
         if (!cursor) break;
       }
-      // Tarefas atribuídas à pessoa (de outra pessoa ou dela mesma): o feed de atenção não as traz. Falha aqui não
-      // derruba as pendências.
-      const known = new Set(out.map((e) => e.issueId));
-      const tasks = recs(await this.get(mine.call, `/companies/${enc(c.companyId)}/issues?assigneeUserId=${enc(mine.me)}&status=todo,in_progress,blocked&sortField=updated&sortDir=desc&limit=${TASKS_MAX}`).catch(() => []));
-      for (const raw of tasks.slice(0, TASKS_MAX)) {
+      // Tarefas entre pessoas (specs/006), que o feed de atenção não traz (ou traz só como travada): as atribuídas a
+      // mim e as que pedi a outra pessoa. Falha aqui não derruba as pendências.
+      const open = 'status=todo,in_progress,blocked&sortField=updated&sortDir=desc';
+      const mineTasks = recs(await this.get(mine.call, `/companies/${enc(c.companyId)}/issues?assigneeUserId=${enc(mine.me)}&${open}&limit=${TASKS_MAX}`).catch(() => []));
+      const sentTasks = recs(await this.get(mine.call, `/companies/${enc(c.companyId)}/issues?touchedByUserId=${enc(mine.me)}&${open}&limit=${TASKS_MAX}`).catch(() => []));
+      for (const raw of [...mineTasks.slice(0, TASKS_MAX), ...sentTasks.slice(0, TASKS_MAX)]) {
         const entry = this.task(raw, c, mine.me);
-        if (entry && !known.has(entry.issueId)) out.push(entry);
+        if (!entry) continue;
+        const at = out.findIndex((e) => e.issueId === entry.issueId);
+        // A tarefa dela ganha da "travada" do feed (lá não há comentário nem "Concluir"); o resto do feed fica.
+        if (at < 0) out.push(entry);
+        else if (entry.kind === 'task' && (out[at].kind === 'blocked' || out[at].kind === 'other')) out[at] = entry;
       }
     }
     if (view === 'recent') out.sort((a, b) => (b.item.since ?? 0) - (a.item.since ?? 0));
@@ -266,7 +271,8 @@ export class TeamInbox {
     const own = str(issue.assigneeUserId) === me;
     // Pergunta continua: a resposta retoma o agente que perguntou, então ele conta mesmo em tarefa da pessoa.
     const ids = [own && entry.kind === 'review' ? undefined : entry.agentId, str(issue.assigneeAgentId), returnTo].filter((id): id is string => !!id);
-    if (!ids.length) return this.deps.acl.roleOf(email, entry.account, own ? null : undefined);
+    // Tarefa entre pessoas (para mim ou pedida por mim): sem agente, vale o papel da conta.
+    if (!ids.length) return this.deps.acl.roleOf(email, entry.account, own || entry.kind === 'sent' ? null : undefined);
     const roles = ids.map((id) => this.deps.acl.roleOf(email, entry.account, this.deps.source.agentName(id)));
     const rank: Role[] = ['viewer', 'operator', 'admin'];
     return roles.reduce((a, b) => (rank.indexOf(b) < rank.indexOf(a) ? b : a));
@@ -275,21 +281,24 @@ export class TeamInbox {
   /** Tarefa atribuída à própria pessoa (specs/006), fora do feed de atenção. */
   private task(raw: Rec, company: { companyId: string; account: string }, me: string): Entry | undefined {
     const id = str(raw.id);
-    if (!id || str(raw.assigneeUserId) !== me) return undefined;
-    const ref = opaque(`${company.companyId}|task|${id}`);
+    const to = str(raw.assigneeUserId);
+    // Para mim, ou pedida por mim a outra pessoa (sem agente).
+    const kind = to === me ? 'task' : to && str(raw.createdByUserId) === me && !str(raw.assigneeAgentId) ? 'sent' : undefined;
+    if (!id || !kind) return undefined;
+    const ref = opaque(`${company.companyId}|${kind}|${id}`);
     const identifier = str(raw.identifier);
     const prefix = identifier?.split('-')[0];
     const since = Date.parse(str(raw.updatedAt) ?? '');
     return {
       ref,
-      kind: 'task',
+      kind,
       companyId: company.companyId,
       account: company.account,
       issueId: id,
       href: identifier && prefix ? `/${prefix}/issues/${identifier}` : undefined,
       item: {
         ref,
-        kind: 'task',
+        kind,
         title: shown(str(raw.title) ?? identifier ?? tr('sem título'), 200),
         account: company.account,
         ...(identifier ? { identifier } : {}),
@@ -411,13 +420,15 @@ export class TeamInbox {
     if (!entry.issueId) return { entry, issue: {}, comments: [], detail: base };
     const path = `/issues/${enc(entry.issueId)}`;
     const issue = rec(await this.get(mine.call, path));
+    // Tarefa entre pessoas reatribuída depois da lista: deixa de ser dela (ou de quem pediu).
+    if ((entry.kind === 'task' && str(issue.assigneeUserId) !== mine.me) || (entry.kind === 'sent' && str(issue.createdByUserId) !== mine.me)) throw new Upstream(404);
     const comments = recs(await this.get(mine.call, `${path}/comments`))
       .filter((c) => !c.deletedAt)
       .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     const last = [...comments].reverse().find((c) => str(c.authorAgentId));
     const returnTo = str(rec(issue.executionState).returnAssignee ? rec(rec(issue.executionState).returnAssignee).agentId : undefined) ?? str(last?.authorAgentId) ?? str(issue.createdByAgentId);
     const role = this.roleOn(email, mine.me, entry, issue, undefined);
-    const actionable = role !== 'viewer' && (entry.kind === 'review' || entry.kind === 'question' || entry.kind === 'done' || entry.kind === 'task');
+    const actionable = role !== 'viewer' && (entry.kind === 'review' || entry.kind === 'question' || entry.kind === 'done' || entry.kind === 'task' || entry.kind === 'sent');
     // Só quem vai agir precisa saber das perguntas pendentes; para ler, não.
     const interactions = actionable ? recs(await this.get(mine.call, `${path}/interactions`)) : [];
     const interaction = entry.interactionId ? interactions.find((i) => i.id === entry.interactionId) : undefined;
