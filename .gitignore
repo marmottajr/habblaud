@@ -7,4 +7,6 @@ docker-compose.override.yml
 scripts/assets/.cache/
 
 # Configurações locais do Claude Code e caches de geração
-.claude/
+.claude/*
+!.claude/skills/
+graphify-out/

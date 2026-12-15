@@ -2,7 +2,7 @@
 // Eventos nomeados: snapshot | feed | notice (o `data` é o JSON do protocolo em shared/types.ts).
 // Snapshots saem com throttle (~200 ms); feed e avisos vão em lote logo depois do snapshot.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Notice, OfficeSnapshot } from '../../shared/types';
+import type { FeedItem, Notice, OfficeSnapshot } from '../../shared/types';
 import type { Office } from '../model/office';
 import { isLoopbackHost } from './guard';
 
@@ -19,6 +19,7 @@ export class Hub {
   private unsubscribe: (() => void) | null = null;
   private snapshotCbs = new Set<(snap: OfficeSnapshot) => void>();
   private noticeCbs = new Set<(notice: Notice) => void>();
+  private feedCbs = new Set<(items: FeedItem[]) => void>();
   private readonly throttleMs: number;
   private readonly pingMs: number;
   /** Quem pode responder pelo escritório; padrão: Host local. A porta remota (http/remote.ts) troca a regra. */
@@ -70,6 +71,12 @@ export class Hub {
     return () => void this.noticeCbs.delete(cb);
   }
 
+  /** Avisado a cada lote do feed transmitido (ex.: o modo equipe, que repassa a cada usuário o seu recorte). */
+  onFeed(cb: (items: FeedItem[]) => void): () => void {
+    this.feedCbs.add(cb);
+    return () => void this.feedCbs.delete(cb);
+  }
+
   /** Páginas conectadas por um Host local (localhost/127.x): quem pode responder pelo escritório. */
   get localSize(): number {
     let n = 0;
@@ -115,7 +122,16 @@ export class Hub {
         }
       }
     }
-    if (r.feed.length) this.writeAll(frame('feed', r.feed));
+    if (r.feed.length) {
+      this.writeAll(frame('feed', r.feed));
+      for (const cb of this.feedCbs) {
+        try {
+          cb(r.feed);
+        } catch {
+          // quem escuta não atrapalha a transmissão
+        }
+      }
+    }
     for (const n of r.notices) {
       this.writeAll(frame('notice', n));
       for (const cb of this.noticeCbs) {

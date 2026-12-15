@@ -1,0 +1,97 @@
+// Permissões do modo equipe: um JSON fora do repositório (HABBLAUD_TEAM_ACL) que liga cada email às contas que ele
+// vê. Formato: {"users": {"pessoa@example.com": {"accounts": "*" | ["paperclip-exp", ".claude-openbot"]}}}.
+//
+// Falha fecha: arquivo ausente, ilegível ou fora do formato = ninguém vê nada (e um aviso no log). O arquivo é relido
+// quando muda (mtime, tamanho ou inode), no máximo uma conferência por segundo.
+import { readFileSync, statSync } from 'node:fs';
+import { tr } from '../../shared/i18n';
+
+export type AccountSet = '*' | ReadonlySet<string>;
+
+export interface Acl {
+  users: ReadonlyMap<string, AccountSet>;
+}
+
+const EMPTY: Acl = { users: new Map() };
+
+/** Valida o conteúdo do arquivo; undefined = formato inválido (nada vale). */
+export function parseAcl(text: string): Acl | undefined {
+  let j: unknown;
+  try {
+    j = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const users = (j as Record<string, unknown> | null)?.users;
+  if (!users || typeof users !== 'object' || Array.isArray(users)) return undefined;
+  const out = new Map<string, AccountSet>();
+  for (const [rawEmail, rule] of Object.entries(users)) {
+    const email = rawEmail.trim().toLowerCase();
+    if (!email.includes('@')) return undefined;
+    const accounts = (rule as Record<string, unknown> | null)?.accounts;
+    if (accounts === '*') out.set(email, '*');
+    else if (Array.isArray(accounts) && accounts.every((a) => typeof a === 'string' && a.trim())) out.set(email, new Set(accounts.map((a: string) => a.trim())));
+    else return undefined;
+  }
+  return { users: out };
+}
+
+/** Uma conta está liberada no conjunto? */
+export function allows(set: AccountSet, account: string | undefined): boolean {
+  if (!account) return false;
+  return set === '*' || set.has(account);
+}
+
+export class AclFile {
+  private acl: Acl = EMPTY;
+  private stamp = '';
+  private checkedAt = 0;
+  private listeners = new Set<() => void>();
+
+  constructor(
+    private readonly file: string,
+    private readonly warn: (msg: string) => void,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** Avisado quando o conteúdo efetivo muda (as transmissões abertas reavaliam o acesso). */
+  onChange(cb: () => void): () => void {
+    this.listeners.add(cb);
+    return () => void this.listeners.delete(cb);
+  }
+
+  private reload(): void {
+    const t = this.now();
+    if (t - this.checkedAt < 1_000) return;
+    this.checkedAt = t;
+    let stamp: string;
+    try {
+      const st = statSync(this.file);
+      stamp = `${st.mtimeMs}:${st.ctimeMs}:${st.size}:${st.ino}:${st.mode}`;
+    } catch {
+      stamp = 'ausente';
+    }
+    if (stamp === this.stamp) return;
+    this.stamp = stamp;
+    let next: Acl = EMPTY;
+    if (stamp === 'ausente') this.warn(tr('ACL do modo equipe ausente: ninguém tem acesso.'));
+    else {
+      let parsed: Acl | undefined;
+      try {
+        parsed = parseAcl(readFileSync(this.file, 'utf8'));
+      } catch {
+        parsed = undefined;
+      }
+      if (parsed) next = parsed;
+      else this.warn(tr('ACL do modo equipe inválida: ninguém tem acesso até corrigir o arquivo.'));
+    }
+    this.acl = next;
+    for (const cb of this.listeners) cb();
+  }
+
+  /** Contas liberadas para o email; undefined = sem regra (sem acesso). */
+  accountsOf(email: string): AccountSet | undefined {
+    this.reload();
+    return this.acl.users.get(email.trim().toLowerCase());
+  }
+}

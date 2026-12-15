@@ -48,6 +48,12 @@ import { discoverGrokDirs } from './sources/grok/accounts';
 import { GrokSource } from './sources/grok/source';
 import { OpenCodeSource } from './sources/opencode/source';
 import { ExternalSource } from './sources/external/source';
+import { createPaperclipGet, PaperclipSource } from './sources/paperclip/source';
+import { parseTeamConfig } from './team/config';
+import { AccessVerifier } from './team/access-jwt';
+import { AclFile } from './team/acl';
+import { TeamHttp } from './team/http';
+import { OpenBotIdentity } from './team/identity';
 import { createBuildReader, readBuildInfo } from './build';
 import { UpdateChecker } from './updates/checker';
 import { getLocale, tr } from '../shared/i18n';
@@ -129,10 +135,21 @@ const accounts = new AccountsService({
   usageDir: config.usageDir,
   onChange: () => late.office?.markDirty(),
 });
+// Modo equipe (server/team/): servidor central, só leitura, atrás do Cloudflare Access. Configuração incompleta
+// derruba o boot (falha fecha).
+const teamParsed = parseTeamConfig(process.env, { host: config.host, remote: !!config.remote, world: config.world.enabled, external: config.external });
+if (teamParsed.error) {
+  log.error(teamParsed.error);
+  process.exit(1);
+}
+const team = teamParsed.config;
+const openbotIdentity = team?.openbotAgents ? new OpenBotIdentity(team.openbotAgents) : undefined;
 const office = new Office({
   names,
-  roomAlias: (path) => roomAliases.get(path),
-  roomTitles: config.roomTitles,
+  roomAlias: (path) => roomAliases.get(path) ?? openbotIdentity?.resolve(path)?.name,
+  identity: openbotIdentity ? (cwd) => openbotIdentity.resolve(cwd) : undefined,
+  // Modo equipe: título de sessão vira nome de sala e vazaria entre contas na mesma pasta.
+  roomTitles: team ? false : config.roomTitles,
   version: config.version,
   // No modo dev o Vite serve o cliente direto do código-fonte: não há build para comparar.
   build: config.dev ? undefined : createBuildReader(config.rootDir),
@@ -150,7 +167,10 @@ const office = new Office({
 // Fontes de agentes, uma por ferramenta (sources/source.ts): a do Claude Code e, depois dela, a do Codex (quando há
 // pastas do Codex; HABBLAUD_CODEX=0 desliga), com o histórico dela no HistorySet abaixo e as contas registradas por
 // ela mesma (accounts.setProviderAccounts). `codex` também recebe os eventos dos hooks do Codex (CodexLive).
-const claude = new ClaudeWatcher({ accounts, office, inDocker: config.inDocker });
+// Modo equipe: as pastas do Claude Code vêm de outra VM (Syncthing) e os PIDs delas não existem aqui; sem conferir o
+// PID, como no Docker (o registro some quando a sessão fecha). Registro parado há 12 h sai (origem caiu sem apagar).
+// ponytail: idade do arquivo; sessão ociosa por mais de 12 h some também. Batimento da origem se isso incomodar.
+const claude = new ClaudeWatcher({ accounts, office, inDocker: config.inDocker || !!team, registryMaxAgeMs: team ? 12 * 3_600_000 : undefined });
 const agents = new SourceSet([claude]);
 const codexDirs = config.codex ? discoverCodexDirs(process.env, config.home) : [];
 // O turno de cada thread vai ao canal paralelo (criado mais abaixo, só com ele ligado), que solta a thread de um TUI
@@ -173,6 +193,18 @@ const codexLive: CodexLive | undefined = codex;
 // HABBLAUD_EXTERNAL=0 desliga (a rota responde 404).
 const external = config.external ? new ExternalSource({ accounts, office, ttlMin: config.externalTtlMin }) : undefined;
 if (external) agents.add(external);
+// Agentes do Paperclip (modo equipe): pela API dele, só leitura (sources/paperclip/source.ts).
+if (team?.paperclip) {
+  agents.add(
+    new PaperclipSource({
+      accounts,
+      office,
+      get: createPaperclipGet(team.paperclip.url, team.paperclip.token),
+      nameRoom: (path, name) => roomAliases.setDefault(path, name),
+      warn: (m) => log.warn(m),
+    }),
+  );
+}
 // Chave local do hook do Codex (codex/key.ts), só com o Codex no escritório: a prova das chamadas do hook que não vêm
 // pelo loopback (no Docker, todas). Fora do Docker, ~/.habblaud/codex-hook.key (a pasta do codex-hook.json que o hook lê),
 // criada se faltar, depois da migração do ~/.codetown lá em cima; no Docker, só lida do arquivo que o docker:up monta
@@ -427,6 +459,41 @@ if (config.demo) office.setDemo(true);
 void agents.start();
 accounts.start();
 hub.start();
+// Porta do modo equipe: a única entrada de rede do servidor central (server/team/http.ts).
+let teamListener: http.Server | undefined;
+let teamHttp: TeamHttp | undefined;
+if (team) {
+  const acl = new AclFile(team.aclFile, (m) => log.warn(m));
+  const serveTeamStatic = createStaticHandler(join(config.rootDir, 'dist', 'client'));
+  const th = new TeamHttp({
+    verifier: new AccessVerifier({ teamDomain: team.accessTeam, aud: team.accessAud }),
+    acl,
+    allowedPeers: team.allowedPeers,
+    snapshot: () => hub.current(),
+    recentFeed: (n) => office.recentFeed(n),
+    detail: (id) => office.detail(id),
+    serveStatic: (req, res, url) => serveTeamStatic(req, res, url.pathname),
+    warn: (m) => log.warn(m),
+  });
+  teamHttp = th;
+  hub.onSnapshot((snap) => th.pushSnapshot(snap));
+  hub.onFeed((items) => th.pushFeed(items));
+  hub.onNotice((n) => th.pushNotice(n));
+  th.start();
+  teamListener = http.createServer((req, res) => {
+    const url = parseUrl(req);
+    th.handle(req, res, url).catch((err) => {
+      log.warn(tr('Erro ao responder (equipe) {0} {1}: {2}', [req.method, url.pathname, errMsg(err)]));
+      if (!res.headersSent) sendJson(res, 500, { error: tr('erro interno') });
+      else res.destroy();
+    });
+  });
+  teamListener.on('error', (err) => {
+    log.error(tr('Modo equipe: não deu para escutar na porta {0} ({1}).', [team.port, errMsg(err)]));
+    process.exit(1);
+  });
+  teamListener.listen(team.port, team.host, () => log.info(tr('   Modo equipe: porta {0} ({1}), só leitura, atrás do Cloudflare Access.', [team.port, team.host])));
+}
 if (timeline) {
   timeline.start();
   timeline.ingest(hub.current());
@@ -449,7 +516,8 @@ const projectSizes = createProjectSizes();
 // Notificações push (server/push/): a identidade VAPID vem de HABBLAUD_PUSH_VAPID_PRIVATE ou de
 // <dataDir>/push-vapid.json, gerado na primeira vez a 600. HABBLAUD_PUSH=0 devolve undefined: nenhuma rota
 // /api/push/* existe e a página não mostra a seção.
-const push = createPushService({ dataDir: config.dataDir, env: process.env, log: (msg) => log.info(msg) });
+// Modo equipe: sem push (o aviso iria a quem assinou, sem passar pela ACL).
+const push = team ? undefined : createPushService({ dataDir: config.dataDir, env: process.env, log: (msg) => log.info(msg) });
 if (push) {
   // Único tipo do Habblaud: alguém precisa de você. Extensões registram os seus com push.registerType.
   push.registerType({ id: NEEDS_YOU, label: tr('Alguém precisa de você'), enabled: true, ttlS: 600, urgency: 'high' });
@@ -713,6 +781,8 @@ function shutdown(signal: string): void {
   names.flush();
   void closeVite?.();
   remoteListener?.close();
+  teamHttp?.stop();
+  teamListener?.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 1_500).unref();
 }
