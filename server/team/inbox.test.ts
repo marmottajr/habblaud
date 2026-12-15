@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import type { AgendaList, InboxDetail, InboxList, RunView } from '../../shared/types';
-import { parseAcl } from './acl';
+import { parseAcl, roleIn } from './acl';
 import { fileHeaders } from './inbox-files';
 import type { AuditEntry } from './audit';
 import { answersFor, inboxRoute, taskLink, TeamInbox, teamRoute, type InboxVerb } from './inbox';
@@ -18,6 +18,8 @@ const ACL = parseAcl(
       'vera@example.com': { accounts: { c1: 'viewer' }, paperclipKey: '/keys/vera' },
       'sem@example.com': { accounts: { c1: 'operator' } },
       'fora@example.com': { accounts: { c2: 'operator' }, paperclipKey: '/keys/fora' },
+      'lia@example.com': { accounts: { c1: 'operator' }, paperclipKey: '/keys/lia', agents: ['ada'] },
+      'rui@example.com': { accounts: { c1: 'operator' }, paperclipKey: '/keys/rui', agents: ['Outro'] },
     },
   }),
 )!;
@@ -100,7 +102,7 @@ function setup() {
     },
     acl: {
       accountsOf: (e) => ACL.users.get(e),
-      roleOf: (e, a) => (a && ACL.roles.get(e)?.get(a)) || 'viewer',
+      roleOf: (e, a, n) => roleIn(ACL, e, a, n),
       keyFile: (e) => ACL.keys.get(e),
     },
     audit: (e) => audit.push(e) > 0,
@@ -147,6 +149,12 @@ describe('agenda e execução', () => {
     const key = (t.writes.at(-1)!.body as { idempotencyKey: string }).idempotencyKey;
     await post(t, 'ana@example.com', ref, { draft: 'd' });
     expect((t.writes.at(-1)!.body as { idempotencyKey: string }).idempotencyKey).toBe(key);
+    // Papel só nos agentes da lista: o resto (e rotina sem agente) só se vê.
+    expect(((await t.inbox.agenda('lia@example.com')).body as AgendaList).items.map((i) => i.canRun)).toEqual([false, true, false]);
+    expect(((await t.inbox.agenda('rui@example.com')).body as AgendaList).items.some((i) => i.canRun)).toBe(false);
+    const writes = t.writes.length;
+    expect((await post(t, 'rui@example.com', ref, { draft: 'r' })).status).toBe(403);
+    expect(t.writes.length).toBe(writes);
     expect(t.audit.filter((e) => e.kind === 'agenda-run').map((e) => e.result)).toContain('attempt');
     // Chave desligada durante as leituras: nada é enviado.
     const before = t.writes.length;

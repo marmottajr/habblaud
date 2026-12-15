@@ -45,7 +45,7 @@ export interface InboxDeps {
   paperclip(keyFile: string): { call: PaperclipCall; files: PaperclipFiles; key: string } | undefined;
   acl: {
     accountsOf(email: string): AccountSet | undefined;
-    roleOf(email: string, account: string | undefined): Role;
+    roleOf(email: string, account: string | undefined, agent: string | undefined): Role;
     keyFile(email: string): string | undefined;
   };
   audit: Audit;
@@ -358,7 +358,7 @@ export class TeamInbox {
     const comments = recs(await this.get(mine.call, `${path}/comments`))
       .filter((c) => !c.deletedAt)
       .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-    const role = this.deps.acl.roleOf(email, entry.account);
+    const role = this.deps.acl.roleOf(email, entry.account, entry.item.agent);
     const actionable = role !== 'viewer' && (entry.kind === 'review' || entry.kind === 'question' || entry.kind === 'done');
     // Só quem vai agir precisa saber das perguntas pendentes; para ler, não.
     const interactions = actionable ? recs(await this.get(mine.call, `${path}/interactions`)) : [];
@@ -505,7 +505,7 @@ export class TeamInbox {
       if (!found) return fail(404, tr('este item não está mais esperando por você'));
       log.account = found.account;
       log.target = found.issueId;
-      log.role = this.deps.acl.roleOf(email, log.account);
+      log.role = this.deps.acl.roleOf(email, log.account, found.item.agent);
       if (log.role === 'viewer') return fail(403, tr('seu papel não permite esta ação'));
       const loaded = await this.load(email, mine, found);
       if (body.rev !== loaded.detail.rev) return fail(409, tr('o item mudou; confira antes de agir'));
@@ -660,7 +660,7 @@ export class TeamInbox {
     // As próximas primeiro; pausadas e sem horário no fim. A permissão pode ter mudado durante as leituras.
     return out
       .filter((r) => this.allowedNow(email, r.item.account))
-      .map((r) => ((r.item.canRun = this.deps.acl.roleOf(email, r.item.account) !== 'viewer'), r))
+      .map((r) => ((r.item.canRun = this.deps.acl.roleOf(email, r.item.account, r.item.agent) !== 'viewer'), r))
       .sort((a, b) => (a.item.next ?? Infinity) - (b.item.next ?? Infinity));
   }
 
@@ -702,7 +702,7 @@ export class TeamInbox {
       if (!found) return done(fail(404, tr('esta rotina não está mais na agenda')));
       log.account = found.item.account;
       log.target = found.id;
-      log.role = this.deps.acl.roleOf(email, log.account);
+      log.role = this.deps.acl.roleOf(email, log.account, found.item.agent);
       // Papel antes da trava: quem só lê não segura a rotina de quem pode rodar.
       if (log.role === 'viewer') return done(fail(403, tr('seu papel não permite esta ação')));
       const lock = `routine|${found.id}`;
@@ -711,7 +711,7 @@ export class TeamInbox {
       try {
         // A chave pode ter sido trocada ou desligada durante as leituras: confere antes de escrever.
         const again = await this.mine(email);
-        if (!again || again.me !== mine.me || !again.companies.has(found.companyId) || this.deps.acl.roleOf(email, log.account) === 'viewer') return done(fail(409, tr('o item mudou; confira antes de agir')));
+        if (!again || again.me !== mine.me || !again.companies.has(found.companyId) || this.deps.acl.roleOf(email, log.account, found.item.agent) === 'viewer') return done(fail(409, tr('o item mudou; confira antes de agir')));
         if (!entry('attempt', 0)) return done(fail(503, tr('o registro de ações está indisponível; nada foi feito')));
         // Última conferência, sem espera até o envio: a chave validada continua a da pessoa.
         const file = this.deps.acl.keyFile(email);
