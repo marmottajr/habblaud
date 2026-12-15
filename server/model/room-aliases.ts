@@ -30,9 +30,12 @@ export class RoomAliases {
     }
   }
 
-  /** Nome fixo para uma pasta quando o usuário não escolheu outro. */
-  setDefault(path: string, name: string): void {
-    this.defaults.set(pathKey(path), name);
+  /** Nome fixo para uma pasta quando o usuário não escolheu outro. Devolve true se o nome mudou. */
+  setDefault(path: string, name: string): boolean {
+    const k = pathKey(path);
+    if (this.defaults.get(k) === name) return false;
+    this.defaults.set(k, name);
+    return true;
   }
 
   get(path: string): string | undefined {

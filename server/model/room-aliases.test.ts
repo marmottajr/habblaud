@@ -27,4 +27,12 @@ describe('RoomAliases', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('setDefault diz se o nome padrão mudou (a sala é renomeada quando a lista de empresas muda)', () => {
+    const a = new RoomAliases(null);
+    expect(a.setDefault('/paperclip/c1/vendas', 'Vendas')).toBe(true);
+    expect(a.setDefault('/paperclip/c1/vendas', 'Vendas')).toBe(false);
+    expect(a.setDefault('/paperclip/c1/vendas', 'Controled · Vendas')).toBe(true);
+    expect(a.get('/paperclip/c1/vendas')).toBe('Controled · Vendas');
+  });
 });
