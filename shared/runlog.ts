@@ -78,7 +78,8 @@ export function readRunLog(content: string, opts: { final?: boolean; now?: numbe
       const e = read[i - 1].e;
       if (e?.kind === 'text') held += e.text.length;
     }
-    const last = read.at(-1)?.ts ?? NaN;
+    // O prazo conta da última linha de texto: linhas que não aparecem (stderr, ignoradas) não o renovam.
+    const last = read.slice(i).findLast((r) => r.e?.kind === 'text')?.ts ?? NaN;
     const recent = opts.now === undefined || !Number.isFinite(last) || opts.now - last < HOLD_MS;
     // ponytail: um segredo que cruza a soltura (mais de HOLD_MAX de texto seguido) ainda sai partido; raro.
     if (held > 0 && held < HOLD_MAX && recent) take = i;
@@ -87,7 +88,13 @@ export function readRunLog(content: string, opts: { final?: boolean; now?: numbe
   let text = '';
   const flush = () => {
     const masked = maskSecrets(text);
-    for (let i = 0; i < masked.length; i += TEXT_MAX) events.push({ kind: 'text', text: masked.slice(i, i + TEXT_MAX) });
+    for (let i = 0; i < masked.length; ) {
+      // Não parte um par substituto (emoji) entre dois blocos.
+      let end = Math.min(i + TEXT_MAX, masked.length);
+      if (end < masked.length && /[\uD800-\uDBFF]/.test(masked[end - 1])) end--;
+      events.push({ kind: 'text', text: masked.slice(i, end) });
+      i = end;
+    }
     text = '';
   };
   for (const r of read.slice(0, take)) {
@@ -96,8 +103,14 @@ export function readRunLog(content: string, opts: { final?: boolean; now?: numbe
       text += r.e.text;
       continue;
     }
+    // Atualização de ferramenta já mostrada não separa o texto: o trecho continua um só para a máscara.
+    const e = r.e;
+    if (e.kind === 'tool' && events.some((x) => x.kind === 'tool' && x.id === e.id)) {
+      mergeRunEvents(events, [e]);
+      continue;
+    }
     flush();
-    mergeRunEvents(events, [r.e]);
+    mergeRunEvents(events, [e]);
   }
   flush();
   if (events.length > RUN_EVENTS_MAX) events.splice(0, events.length - RUN_EVENTS_MAX);

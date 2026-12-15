@@ -4131,4 +4131,5 @@ export const ES: Readonly<Record<string, string>> = {
   "Detalhes, contexto, links (opcional)": "Detalles, contexto, enlaces (opcional)",
   "Criar tarefa no Paperclip": "Crear tarea en Paperclip",
   "Vai para o Paperclip atribuída a {0}, criada por você.": "Va a Paperclip asignada a {0}, creada por usted.",
+  "Não deu para conferir agora. Última leitura: {0}": "No se pudo comprobar ahora. Última lectura: {0}",
 };

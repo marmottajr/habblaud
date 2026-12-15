@@ -64,8 +64,8 @@ export class TeamControls {
       this.agentId = agent.id;
       this.title.value = this.description.value = '';
       this.say('');
-      setText(this.note, tr('Vai para o Paperclip atribuída a {0}, criada por você.', [agent.name]));
     }
+    setText(this.note, tr('Vai para o Paperclip atribuída a {0}, criada por você.', [agent.name]));
     const admin = team.role === 'admin';
     this.run = team.run;
     setHidden(this.form, team.paused);

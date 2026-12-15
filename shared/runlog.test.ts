@@ -54,6 +54,21 @@ describe('registro da execução', () => {
     expect(readRunLog(split.slice(split.indexOf('\n') + 1), { now: now + 11_000 }).events).toEqual([{ kind: 'text', text: '123456789secretXYZ fim' }]);
   });
 
+  it('atualização de ferramenta e stderr não quebram a máscara nem prendem o texto; emoji não é partido', () => {
+    const at = (ts: string, chunk: unknown, stream = 'stdout') => JSON.stringify({ ts, stream, chunk: JSON.stringify(chunk) });
+    const t0 = '2026-01-02T03:00:00.000Z';
+    const tool = (status?: string) => ({ type: 'acpx.tool_call', tag: status ? 'tool_call_update' : 'tool_call', toolCallId: 'k', name: 'Bash', ...(status ? { status } : {}) });
+    const log = [at(t0, tool()), at(t0, { type: 'acpx.text_delta', text: 'Bearer abcdef' }), at(t0, tool('completed')), at(t0, { type: 'acpx.text_delta', text: '123456789secretXYZ' })].join('\n') + '\n';
+    const r = readRunLog(log, { final: true });
+    expect(JSON.stringify(r.events)).not.toMatch(/abcdef|secretXYZ/);
+    expect(r.events.map((e) => e.kind)).toEqual(['tool', 'text']);
+    // stderr depois do texto não renova o prazo de 10 s.
+    const late = [at(t0, { type: 'acpx.text_delta', text: 'oi' }), at('2026-01-02T03:00:30.000Z', 'x', 'stderr')].join('\n') + '\n';
+    expect(readRunLog(late, { now: Date.parse('2026-01-02T03:00:30.000Z') }).events).toEqual([{ kind: 'text', text: 'oi' }]);
+    const emoji = readRunLog(`${at(t0, { type: 'acpx.text_delta', text: `${'a'.repeat(3999)}😀b` })}\n`, { final: true });
+    expect(emoji.events.map((e) => (e.kind === 'text' ? e.text.length : 0))).toEqual([3999, 3]);
+  });
+
   it('continua entre pedidos e guarda só o final', () => {
     const list = mergeRunEvents([], [{ kind: 'tool', id: 'x', name: 'Bash', status: 'running' }, { kind: 'text', text: 'a' }]);
     mergeRunEvents(list, [{ kind: 'text', text: 'b' }, { kind: 'tool', id: 'x', status: 'failed' }, { kind: 'tool', id: 'x', status: 'running' }]);

@@ -187,8 +187,8 @@ export class TeamInbox {
   /** A chave da pessoa e quem ela é no Paperclip; undefined = não ligou a conta. */
   private async mine(email: string): Promise<Mine | undefined> {
     const file = this.deps.acl.keyFile(email);
-    const client = file ? this.deps.paperclip(file) : undefined;
-    if (!client) return undefined;
+    const client = file && this.deps.paperclip(file);
+    if (!file || !client) return undefined;
     const { call, files, key } = client;
     // Perguntado a cada vez: a chave do arquivo pode ter sido trocada (outra conta).
     const who = rec(await this.get(call, '/cli-auth/me'));
@@ -766,8 +766,10 @@ export class TeamInbox {
         }
         const bytes = new TextEncoder().encode(content).length;
         const full = bytes >= limit;
-        // Pedaço cheio: o fim é uma linha pela metade, então nada é segurado (senão a leitura não anda).
-        const read = readRunLog(content, { final: !running || full, now: this.now() });
+        let read = readRunLog(content, { final: !running, now: this.now() });
+        // Pedaço cheio sem nada lido: o texto segurado vem antes de uma linha maior que o pedaço, que nunca se
+        // completa aqui; só então ele vai sem esperar (senão a leitura não anda).
+        if (full && !read.consumed) read = readRunLog(content, { final: true });
         mergeRunEvents(events, read.events);
         const end = typeof log.nextOffset === 'number' && Number.isSafeInteger(log.nextOffset) ? log.nextOffset : at + bytes;
         // Alinhado, o Paperclip pode ter pulado o começo: o início é o fim dele menos o que veio.

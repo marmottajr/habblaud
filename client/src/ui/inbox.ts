@@ -73,6 +73,8 @@ export class Inbox implements UiComponent {
   private busy = false;
   /** Identifica o rascunho deste item: o reenvio não duplica o comentário. */
   private draft = '';
+  /** Hora da última leitura do detalhe aberto. */
+  private read = 0;
   /** Arquivos escolhidos para o envio: ficam aqui para sobreviver ao redesenho. */
   private picked: File[] = [];
   private started = false;
@@ -155,7 +157,7 @@ export class Inbox implements UiComponent {
     } catch (e) {
       this.error = e instanceof Error ? e.message : String(e);
       // Perdeu o acesso: a conversa aberta sai da tela.
-      if (e instanceof Refused && e.status === 403) {
+      if (e instanceof Refused && (e.status === 401 || e.status === 403)) {
         this.list = null;
         if (this.detail) this.back(this.error);
       }
@@ -210,6 +212,7 @@ export class Inbox implements UiComponent {
       if (mine !== this.opening) return;
       this.loading = false;
       this.detail = detail;
+      this.read = Date.now();
       this.draft = crypto.randomUUID();
       this.picked = [];
       this.draw();
@@ -218,13 +221,18 @@ export class Inbox implements UiComponent {
     }
   }
 
+  /** Reabriu com a conversa na tela: confere de novo (acesso e permissões) sem apagar texto, anexos ou rascunho. */
   private async recheck(ref: string): Promise<void> {
     const mine = this.opening;
     try {
-      await this.call<InboxDetail>(`/${ref}`);
+      const detail = await this.call<InboxDetail>(`/${ref}`);
+      if (mine === this.opening && this.detail) this.redraw(detail, '');
     } catch (e) {
-      // Só a recusa tira a conversa; falha de rede mantém o que está na tela.
-      if (mine === this.opening && e instanceof Refused && (e.status === 403 || e.status === 404)) this.back(e.message);
+      if (mine !== this.opening) return;
+      // Recusa (sessão, acesso ou item que sumiu) tira a conversa; falha de rede só avisa.
+      if (e instanceof Refused && [401, 403, 404].includes(e.status)) return this.back(e.message);
+      const status = this.body.querySelector('.ui-inbox__status');
+      if (status && this.detail) setText(status, tr('Não deu para conferir agora. Última leitura: {0}', [formatDateTime(this.read)]));
     }
   }
 
@@ -244,6 +252,20 @@ export class Inbox implements UiComponent {
     return new Map([...fields].map((f) => [f.dataset.key!, f instanceof HTMLInputElement ? f.checked : f.value]));
   }
 
+  /** Desenha o detalhe novo devolvendo o que estava escrito e marcado (anexos e rascunho ficam no objeto). */
+  private redraw(detail: InboxDetail, message: string, typed = this.typed()): void {
+    this.detail = detail;
+    this.read = Date.now();
+    this.draw();
+    for (const f of this.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-key]')) {
+      const v = typed.get(f.dataset.key!);
+      if (typeof v === 'string') f.value = v;
+      else if (v !== undefined && f instanceof HTMLInputElement) f.checked = v;
+    }
+    const status = this.body.querySelector('.ui-inbox__status');
+    if (status) setText(status, message);
+  }
+
   /** O item mudou: traz o estado novo sem apagar o que a pessoa escreveu. */
   private async refresh(ref: string, message: string): Promise<void> {
     const typed = this.typed();
@@ -251,15 +273,7 @@ export class Inbox implements UiComponent {
     try {
       const detail = await this.call<InboxDetail>(`/${ref}`);
       if (mine !== this.opening) return;
-      this.detail = detail;
-      this.draw();
-      for (const f of this.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-key]')) {
-        const v = typed.get(f.dataset.key!);
-        if (typeof v === 'string') f.value = v;
-        else if (v !== undefined && f instanceof HTMLInputElement) f.checked = v;
-      }
-      const status = this.body.querySelector('.ui-inbox__status');
-      if (status) setText(status, message);
+      this.redraw(detail, message, typed);
     } catch {
       if (mine === this.opening) this.back(message);
     }
