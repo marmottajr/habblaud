@@ -4138,4 +4138,11 @@ export const EN: Readonly<Record<string, string>> = {
   "Confirmar conclusão": "Confirm completion",
   "Pessoas conversam pela tarefa: crie uma em \"Nova tarefa\"; ela e a resposta ficam nas Pendências": "People talk through tasks: create one in \"New task\"; it and the reply stay in Pending",
   "Você pediu": "You asked",
+  "Com {0}": "With {0}",
+  "{0} pediu": "{0} asked",
+  "Equipe: o que está com as outras pessoas": "Team: what is with the other people",
+  "Equipe": "Team",
+  "Fechar equipe": "Close team",
+  "Nada aberto com a equipe.": "Nothing open with the team.",
+  "só o administrador vê a equipe": "only the administrator sees the team",
 };

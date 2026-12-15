@@ -451,6 +451,8 @@ export interface AccessInfo {
   spawn: boolean;
   /** Modo equipe: tem a lista de pendências (GET /api/team/inbox). */
   inbox?: boolean;
+  /** Modo equipe: é administrador e vê a visão Equipe (GET /api/team/inbox?view=team, specs/007-aba-equipe/). */
+  teamView?: boolean;
   /** Modo equipe (com ou sem as ações do Paperclip): mostra o cargo dos agentes do Paperclip. */
   team?: boolean;
   /**
@@ -852,8 +854,11 @@ export interface SessionCommand {
 export interface InboxItem {
   /** Referência opaca: o id do Paperclip não vai à página. */
   ref: string;
-  kind: 'review' | 'question' | 'blocked' | 'recovery' | 'other' | 'done' | 'task' | 'sent';
+  /** `held` e `asked`: visão Equipe (specs/007-aba-equipe/), com a pessoa em `person`. */
+  kind: 'review' | 'question' | 'blocked' | 'recovery' | 'other' | 'done' | 'task' | 'sent' | 'held' | 'asked';
   title: string;
+  /** Visão Equipe: de quem é (held) ou quem pediu (asked). */
+  person?: string;
   identifier?: string;
   since?: number;
   /** Agente ligado ao item, pelo nome. */
@@ -912,7 +917,7 @@ export interface RunView {
 }
 
 /** `mine` = pendências; `recent` = tarefas concluídas mais recentes. */
-export type InboxView = 'mine' | 'recent';
+export type InboxView = 'mine' | 'recent' | 'team';
 
 export interface InboxList {
   /** false = a conta do Paperclip da pessoa ainda não está ligada. */

@@ -6,6 +6,7 @@ describe('pendências na página', () => {
     expect(new Set(['reopens', 'wakes', 'silent'].map((e) => commentHint(e as 'wakes'))).size).toBe(3);
     expect(commentHint(undefined)).toBe('');
     expect(kindLabel('other')).toBeTruthy();
+    expect([kindLabel('held', 'Carla'), kindLabel('asked', 'Carla')]).toEqual(['Com Carla', 'Carla pediu']);
   });
 
   it('monta a resposta só com o texto preenchido', () => {

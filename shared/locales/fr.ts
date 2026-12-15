@@ -4155,4 +4155,11 @@ export const FR: Readonly<Record<string, string>> = {
   "Confirmar conclusão": "Confirmer la fin",
   "Pessoas conversam pela tarefa: crie uma em \"Nova tarefa\"; ela e a resposta ficam nas Pendências": "Les personnes échangent par la tâche : créez-en une dans « Nouvelle tâche » ; elle et la réponse restent dans En attente",
   "Você pediu": "Vous avez demandé",
+  "Com {0}": "Chez {0}",
+  "{0} pediu": "{0} a demandé",
+  "Equipe: o que está com as outras pessoas": "Équipe : ce qui est chez les autres personnes",
+  "Equipe": "Équipe",
+  "Fechar equipe": "Fermer l'équipe",
+  "Nada aberto com a equipe.": "Rien d'ouvert avec l'équipe.",
+  "só o administrador vê a equipe": "seul l'administrateur voit l'équipe",
 };

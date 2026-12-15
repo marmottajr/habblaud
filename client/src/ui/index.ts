@@ -316,6 +316,9 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   ctx.isRunOpen = (id) => run.openAgentId === id;
   ctx.nextRoutine = (id) => agenda.nextFor(id);
   const team = () => !!access().inbox;
+  // Modo equipe: no lugar da cidade dos projetos (lá as salas são setores, não pastas), "Equipe", só para o administrador.
+  const teamTab = new Inbox(ctx, 'team');
+  topbar.addPanelButton(teamTab.button);
   // Cidade dos projetos: um prédio por projeto; clicar mostra no escritório só as salas dele (o selo na barra desfaz).
   const projectCity = new ProjectCity(ctx);
   topbar.addPanelButton(projectCity.button);
@@ -338,7 +341,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   const scrim = h('div', { class: 'ui-scrim', attrs: { 'aria-hidden': 'true' }, on: { click: () => ctx.togglePanel('sidebar', false) } });
 
   root.classList.add('ui-root');
-  root.append(topbar.el, sidebar.el, scrim, feed.el, drawer.el, terminal.el, pty.el, toasts.el, banner.el, update.el, empty.el, popups.el, tip.el, settings.el, worldDialog.el, history.el, deliveries.el, inbox.el, agenda.el, recent.el, run.el, projectCity.el, help.el, renamer.el, live, splash.el);
+  root.append(topbar.el, sidebar.el, scrim, feed.el, drawer.el, terminal.el, pty.el, toasts.el, banner.el, update.el, empty.el, popups.el, tip.el, settings.el, worldDialog.el, history.el, deliveries.el, inbox.el, agenda.el, recent.el, teamTab.el, run.el, projectCity.el, help.el, renamer.el, live, splash.el);
   area = new FreeArea(world, { root, topbar: topbar.el, sidebar: sidebar.el, drawer: drawer.el, feed: feed.el }, () => ({
     sidebar: panels.sidebar,
     feed: panels.feed,
@@ -355,7 +358,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
       if (on !== roles) world.setOptions({ roles: (roles = on) });
     },
   };
-  const components: UiComponent[] = [roleLabels, inbox, agenda, recent, run, topbar, sidebar, drawer, terminal, pty, history, deliveries, feed, toasts, settings, empty, banner, tip, notifier, splash, timelapse, sound, day, projectCity, updateToaster, quotaToaster, worldDialog, popups, worldChip];
+  const components: UiComponent[] = [roleLabels, inbox, agenda, recent, teamTab, run, topbar, sidebar, drawer, terminal, pty, history, deliveries, feed, toasts, settings, empty, banner, tip, notifier, splash, timelapse, sound, day, projectCity, updateToaster, quotaToaster, worldDialog, popups, worldChip];
   if (scene) components.push(scene);
   root.append(worldSocial.el);
   components.push(worldSocial);

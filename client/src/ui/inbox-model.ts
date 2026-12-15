@@ -2,7 +2,9 @@
 import { tr } from '../../../shared/i18n';
 import type { InboxDetail, InboxItem, InboxQuestion } from '../../../shared/types';
 
-export function kindLabel(kind: InboxItem['kind']): string {
+export function kindLabel(kind: InboxItem['kind'], person?: string): string {
+  if (kind === 'held') return tr('Com {0}', [person ?? tr('pessoa')]);
+  if (kind === 'asked') return tr('{0} pediu', [person ?? tr('pessoa')]);
   if (kind === 'review') return tr('Para revisar');
   if (kind === 'question') return tr('Pergunta do agente');
   if (kind === 'blocked') return tr('Travada');

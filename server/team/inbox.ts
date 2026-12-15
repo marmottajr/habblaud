@@ -53,6 +53,8 @@ export interface InboxDeps {
   origin: string;
   /** Endereço público do Paperclip, para o link da tarefa. */
   publicUrl?: string;
+  /** Pessoas com chave ligada (todas, online ou não) e quem cada uma é no Paperclip: visão Equipe (specs/007). */
+  people?: () => Promise<{ userId: string; name: string }[]>;
   now?: () => number;
 }
 
@@ -170,6 +172,14 @@ export class TeamInbox {
   private forget(email: string): void {
     this.cache.delete(`mine|${email}`);
     this.cache.delete(`recent|${email}`);
+    this.cache.delete(`team|${email}`);
+  }
+
+  /** Vê a visão Equipe: administrador numa conta de empresa que a fonte lê (specs/007-aba-equipe/). */
+  canSeeTeam(email: string): boolean {
+    if (!this.deps.people) return false;
+    const set = this.deps.acl.accountsOf(email);
+    return !!set && this.deps.source.companies().some((c) => allows(set, c.account) && this.deps.acl.roleOf(email, c.account, null) === 'admin');
   }
 
   private limited(key: string, max: number): boolean {
@@ -207,8 +217,15 @@ export class TeamInbox {
     const cached = this.cache.get(`${view}|${email}`);
     if (!fresh && cached && cached.me === mine.me && this.now() - cached.at < CACHE_MS) return cached.list.filter((e) => allowed(e.account) && mine.companies.has(e.companyId));
     const out: Entry[] = [];
+    // Visão Equipe: as outras pessoas com chave ligada (a própria fica nas pendências dela).
+    const people = view === 'team' ? (await (this.deps.people?.() ?? Promise.resolve([]))).filter((p) => p.userId !== mine.me) : [];
     for (const c of this.deps.source.companies()) {
       if (!allowed(c.account) || !mine.companies.has(c.companyId)) continue;
+      if (view === 'team') {
+        if (this.deps.acl.roleOf(email, c.account, null) !== 'admin') continue;
+        for (const p of people) out.push(...(await this.teamOf(mine, c, p)));
+        continue;
+      }
       if (view === 'recent') {
         const done = recs(await this.get(mine.call, `/companies/${enc(c.companyId)}/issues?status=done&sortField=updated&sortDir=desc&limit=${RECENT_MAX}`));
         for (const raw of done.slice(0, RECENT_MAX)) {
@@ -242,6 +259,11 @@ export class TeamInbox {
       }
     }
     if (view === 'recent') out.sort((a, b) => (b.item.since ?? 0) - (a.item.since ?? 0));
+    // Equipe: agrupada por pessoa (na ordem da ACL), a mais recente primeiro dentro de cada uma.
+    if (view === 'team') {
+      const order = people.map((p) => p.name);
+      out.sort((a, b) => order.indexOf(a.item.person ?? '') - order.indexOf(b.item.person ?? '') || (b.item.since ?? 0) - (a.item.since ?? 0));
+    }
     this.cache.set(`${view}|${email}`, { at: this.now(), me: mine.me, list: out });
     // A permissão pode ter mudado durante as leituras.
     return out.filter((e) => this.allowedNow(email, e.account));
@@ -250,7 +272,7 @@ export class TeamInbox {
   /** O item das duas visões com esta referência (pendências primeiro). */
   private async find(email: string, mine: Mine, ref: string, fresh: boolean): Promise<Entry | undefined> {
     let error: unknown;
-    for (const view of ['mine', 'recent'] as const) {
+    for (const view of ['mine', 'recent', ...(this.canSeeTeam(email) ? (['team'] as const) : [])] as const) {
       // Uma visão fora do ar não impede achar o item na outra.
       const list = await this.entries(email, mine, fresh, view).catch((e: unknown) => ((error = e), []));
       const found = list.find((e) => e.ref === ref);
@@ -305,6 +327,54 @@ export class TeamInbox {
         ...(Number.isFinite(since) ? { since } : {}),
       },
     };
+  }
+
+  /**
+   * Visão Equipe de uma pessoa numa empresa: as abertas atribuídas a ela (`held`) e as que ela criou para um agente e
+   * ainda não terminaram (`asked`). Só leitura; lida com a chave do administrador. Falha numa pessoa não derruba as outras.
+   */
+  private async teamOf(mine: Mine, c: { companyId: string; account: string }, p: { userId: string; name: string }): Promise<Entry[]> {
+    const open = 'status=todo,in_progress,blocked,in_review&sortField=updated&sortDir=desc';
+    const base = `/companies/${enc(c.companyId)}/issues?`;
+    const held = recs(await this.get(mine.call, `${base}assigneeUserId=${enc(p.userId)}&${open}&limit=${TASKS_MAX}`).catch(() => [])).slice(0, TASKS_MAX);
+    // ponytail: "tocadas por ela" filtradas por autora, porque o Paperclip não filtra por quem criou; tarefa criada e
+    // nunca mais mexida por ela some depois de 50 mais recentes.
+    const touched = recs(await this.get(mine.call, `${base}touchedByUserId=${enc(p.userId)}&${open}&limit=${TASKS_MAX}`).catch(() => [])).slice(0, TASKS_MAX);
+    const out: Entry[] = [];
+    const seen = new Set<string>();
+    for (const [kind, raw] of [...held.map((r) => ['held', r] as const), ...touched.map((r) => ['asked', r] as const)]) {
+      const id = str(raw.id);
+      if (!id || seen.has(id)) continue;
+      if (kind === 'held' && str(raw.assigneeUserId) !== p.userId) continue;
+      const agentId = str(raw.assigneeAgentId);
+      if (kind === 'asked' && (str(raw.createdByUserId) !== p.userId || !agentId)) continue;
+      seen.add(id);
+      const ref = opaque(`${c.companyId}|${kind}|${id}`);
+      const identifier = str(raw.identifier);
+      const prefix = identifier?.split('-')[0];
+      const agent = agentId ? this.deps.source.agentName(agentId) : undefined;
+      const since = Date.parse(str(raw.updatedAt) ?? '');
+      out.push({
+        ref,
+        kind,
+        ...(agentId ? { agentId } : {}),
+        companyId: c.companyId,
+        account: c.account,
+        issueId: id,
+        href: identifier && prefix ? `/${prefix}/issues/${identifier}` : undefined,
+        item: {
+          ref,
+          kind,
+          person: p.name,
+          title: shown(str(raw.title) ?? identifier ?? tr('sem título'), 200),
+          account: c.account,
+          ...(identifier ? { identifier } : {}),
+          ...(agent ? { agent } : {}),
+          ...(Number.isFinite(since) ? { since } : {}),
+        },
+      });
+    }
+    return out;
   }
 
   /** Tarefa concluída da visão "Recentes". */
@@ -385,6 +455,7 @@ export class TeamInbox {
     if (this.limited(`r|${email}`, READS_PER_MIN)) return fail(429, tr('muitas ações em pouco tempo; espere um minuto'));
     const reply = (body: InboxList): ActionReply => ({ status: 200, body });
     try {
+      if (view === 'team' && !this.canSeeTeam(email)) return fail(403, tr('só o administrador vê a equipe'));
       const mine = await this.mine(email);
       if (!mine) return reply({ linked: false, items: [], at: this.now() });
       const list = await this.entries(email, mine, false, view);

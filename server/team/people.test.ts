@@ -40,4 +40,14 @@ describe('TeamPeople', () => {
     online.delete('dup@example.com');
     expect(await people.list()).toEqual([]);
   });
+
+  it('everyone: todas com chave válida, online ou não, cada conta uma vez', async () => {
+    const people = new TeamPeople({
+      acl: { people: () => [{ email: 'a@x', keyFile: '/k/a' }, { email: 'b@x', keyFile: '/k/b' }, { email: 'c@x', keyFile: '/k/a' }, { email: 'd@x', keyFile: '/k/ruim' }], accountsOf: () => undefined },
+      paperclip: (file) =>
+        file === '/k/ruim' ? undefined : { key: file, call: async () => ({ status: 200, data: { user: { id: `u${file}`, name: file.slice(3).toUpperCase() } } }) },
+      online: () => false,
+    });
+    expect(await people.everyone()).toEqual([{ userId: 'u/k/a', name: 'A' }, { userId: 'u/k/b', name: 'B' }]);
+  });
 });

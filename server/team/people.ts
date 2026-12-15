@@ -48,6 +48,16 @@ export class TeamPeople {
     return [...out.values()];
   }
 
+  /** Todas as pessoas com chave ligada, online ou não (visão Equipe, specs/007), cada conta uma vez, na ordem da ACL. */
+  async everyone(): Promise<{ userId: string; name: string }[]> {
+    const out = new Map<string, { userId: string; name: string }>();
+    for (const p of this.deps.acl.people()) {
+      const id = await this.identity(p.email, p.keyFile);
+      if (id && !out.has(id.userId)) out.set(id.userId, { userId: id.userId, name: id.name });
+    }
+    return [...out.values()];
+  }
+
   private async identity(email: string, keyFile: string): Promise<Identity | undefined> {
     const client = this.deps.paperclip(keyFile);
     if (!client) return undefined;
