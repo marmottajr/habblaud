@@ -15,6 +15,7 @@ import { tr } from '../../../shared/i18n';
 import type { AccountsService } from '../../accounts/service';
 import type { Office } from '../../model/office';
 import type { AgentSource } from '../source';
+import { sectorOf, sectorSlug, type Sectors } from './sectors';
 
 /**
  * Cada empresa do Paperclip é uma conta do escritório (a ACL do modo equipe libera por conta): id
@@ -60,6 +61,8 @@ export interface PaperclipSourceOptions {
   poll?: boolean;
   /** Com ações ligadas, agente pausado continua no escritório (para dar para retomar). */
   showPaused?: boolean;
+  /** Setores (sala de trabalho por setor), relidos a cada rodada; undefined = uma sala por empresa. */
+  sectors?: () => Sectors | undefined;
 }
 
 /** GET autenticado na API do Paperclip (base sem barra final, ex.: http://127.0.0.1:3100). */
@@ -105,6 +108,8 @@ interface AgentState {
   runId?: string;
   issueId?: string;
   paused?: boolean;
+  /** Sala (caminho virtual) em que o personagem está. */
+  room: string;
 }
 
 export class PaperclipSource implements AgentSource {
@@ -167,10 +172,12 @@ export class PaperclipSource implements AgentSource {
       const approvals = new Map<string, { agentKey: string; type: string }>();
       const companies = list(await this.opts.get('/companies'), '/companies').filter((c) => str(c.id));
       this.syncAccounts(companies);
+      const sectors = this.opts.sectors?.();
       for (const company of companies) {
         const companyId = str(company.id) as string;
-        const roomPath = `/paperclip/${companyId}`;
-        this.opts.nameRoom(roomPath, truncate(str(company.name) ?? 'Paperclip', 40));
+        const companyPath = `/paperclip/${companyId}`;
+        const companyName = str(company.name) ?? 'Paperclip';
+        this.opts.nameRoom(companyPath, truncate(companyName, 40));
         const [agents, runs, asked] = await Promise.all([
           this.opts.get(`/companies/${encodeURIComponent(companyId)}/agents`),
           this.opts.get(`/companies/${encodeURIComponent(companyId)}/live-runs`),
@@ -189,6 +196,10 @@ export class PaperclipSource implements AgentSource {
           if (!agentId || !name || GONE.has(str(a.status) ?? '') || (paused && !this.opts.showPaused)) continue;
           const key = `paperclip:${agentId}`;
           seen.add(key);
+          // Sala do setor (arquivo de setores) ou a da empresa; com mais de uma empresa o nome leva a empresa.
+          const sector = sectorOf(sectors, name);
+          const roomPath = sector ? `${companyPath}/${sectorSlug(sector)}` : companyPath;
+          if (sector) this.opts.nameRoom(roomPath, truncate(companies.length > 1 ? `${companyName} · ${sector}` : sector, 40));
           this.sync(key, companyId, roomPath, name, str(a.title) ?? str(a.role), liveByAgent.get(agentId), paused, pending.has(key));
         }
       }
@@ -336,12 +347,17 @@ export class PaperclipSource implements AgentSource {
     name = truncate(name, 40);
     role = truncate(role ?? tr('Agente do Paperclip'), 60);
     if (!s || !office.has(key)) {
-      s = { key, companyId, status, name, role };
+      s = { key, companyId, status, name, role, room: roomPath };
       this.agents.set(key, s);
       office.addMain({ id: key, provider: 'external', account: this.accountOf.get(companyId) ?? companyAccountId({ id: companyId }), sessionId: key, cwd: roomPath, role, name, startedAt: this.now(), status });
       // Personagem ainda saindo é reaproveitado pelo addMain só com o status novo: o nome e o cargo vão à parte.
       office.setIdentity(key, { name, role });
-    } else if (s.name !== name || s.role !== role) {
+    } else if (s.room !== roomPath) {
+      // Mudou de setor no arquivo: o personagem anda para a sala nova.
+      s.room = roomPath;
+      office.moveMain(key, roomPath);
+    }
+    if (s.name !== name || s.role !== role) {
       s.name = name;
       s.role = role;
       office.setIdentity(key, { name, role });

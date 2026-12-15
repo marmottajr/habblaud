@@ -16,7 +16,7 @@ export interface TeamConfig {
   allowedPeers: ReadonlySet<string>;
   /** Pasta com as cópias de Agents/agent-<uuid>/AGENTS.md do OpenBot; ausente = sem nomes do OpenBot. */
   openbotAgents?: string;
-  paperclip?: { url: string; token: string };
+  paperclip?: { url: string; token: string; sectorsFile?: string };
   /** Ações sobre os agentes do Paperclip (specs/002-acoes-equipe/); a chave é a de cada pessoa, na ACL. */
   actions?: { origin: string; publicUrl?: string };
 }
@@ -73,7 +73,8 @@ export function parseTeamConfig(
     }
     if (!token) return { error: tr('modo equipe: não consegui ler a chave do Paperclip em HABBLAUD_PAPERCLIP_TOKEN_FILE') };
     if (!/^https?:\/\/[^/]+$/.test(url.replace(/\/+$/, ''))) return { error: tr('modo equipe: HABBLAUD_PAPERCLIP_URL precisa ser só o endereço base (ex.: http://127.0.0.1:3100)') };
-    config.paperclip = { url: url.replace(/\/+$/, ''), token };
+    const sectorsFile = need('HABBLAUD_PAPERCLIP_SECTORS_FILE');
+    config.paperclip = { url: url.replace(/\/+$/, ''), token, ...(sectorsFile ? { sectorsFile } : {}) };
   }
   if (need('HABBLAUD_PAPERCLIP_ACTIONS') === '1') {
     if (!config.paperclip) return { error: tr('modo equipe: as ações precisam de HABBLAUD_PAPERCLIP_URL') };

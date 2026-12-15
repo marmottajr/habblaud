@@ -5,13 +5,14 @@ import { AccountsService } from '../../accounts/service';
 import { setQuiet } from '../../log';
 import { NameStore } from '../../model/names';
 import { Office, type AgentIdentity } from '../../model/office';
+import { parseSectors, sectorSlug, type Sectors } from './sectors';
 import { PaperclipSource } from './source';
 
 setQuiet(true);
 
 const tick = () => new Promise((r) => setImmediate(r));
 
-function setup(api: Record<string, unknown>, identity?: (cwd: string) => AgentIdentity | undefined) {
+function setup(api: Record<string, unknown>, identity?: (cwd: string) => AgentIdentity | undefined, sectors?: () => Sectors | undefined) {
   let clock = 1_800_000_000_000;
   const now = () => clock;
   const late: { office?: Office } = {};
@@ -43,8 +44,9 @@ function setup(api: Record<string, unknown>, identity?: (cwd: string) => AgentId
     warn: (m) => warns.push(m),
     now,
     poll: false,
+    ...(sectors ? { sectors } : {}),
   });
-  return { office, source, calls, warns, api, advance: (ms: number) => (clock += ms) };
+  return { office, source, rooms, calls, warns, api, advance: (ms: number) => (clock += ms) };
 }
 
 const BASE = {
@@ -183,5 +185,36 @@ describe('Office com identidade (modo equipe)', () => {
     expect(office.get('x:2')?.name).toBe('QA 2');
     expect(office.get('x:3')?.role).toBe('Agente principal');
     expect(office.get('x:3')?.name).not.toBe('QA');
+  });
+});
+
+describe('setores', () => {
+  const roomOf = (office: Office, name: string) => office.list().find((a) => a.name === name)?.roomId;
+
+  it('cada setor vira uma sala de trabalho, quem não está no arquivo cai no padrão e a troca move o personagem', async () => {
+    let file = '{"default":"Geral","sectors":{"Marketing":["cmo"],"Vendas":["Outro"]}}';
+    const t = setup(BASE, undefined, () => parseSectors(file));
+    await t.source.poll();
+    const mkt = roomOf(t.office, 'CMO');
+    const geral = roomOf(t.office, 'CEO');
+    expect(mkt).toBeTruthy();
+    expect(geral).toBeTruthy();
+    expect(mkt).not.toBe(geral);
+    expect([...t.rooms.values()].sort()).toEqual(['Expansão', 'Geral', 'Marketing']);
+    file = '{"sectors":{"Marketing":["cmo","ceo"]}}';
+    await t.source.poll();
+    expect(roomOf(t.office, 'CEO')).toBe(mkt);
+  });
+
+  it('sem arquivo de setores, uma sala por empresa como antes', async () => {
+    const t = setup(BASE);
+    await t.source.poll();
+    expect(roomOf(t.office, 'CEO')).toBe(roomOf(t.office, 'CMO'));
+  });
+
+  it('recusa arquivo malformado e nome repetido em dois setores', () => {
+    for (const bad of ['', '[]', '{"sectors":[]}', '{"sectors":{"A":["x"],"B":["X"]}}', '{"sectors":{"A":[1]}}']) expect(parseSectors(bad)).toBeUndefined();
+    expect(sectorSlug('Operações e Suporte')).toMatch(/^operacoes-e-suporte-[a-z0-9]+$/);
+    expect(sectorSlug('Marketing')).not.toBe(sectorSlug('marketing '));
   });
 });

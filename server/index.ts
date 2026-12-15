@@ -50,6 +50,7 @@ import { GrokSource } from './sources/grok/source';
 import { OpenCodeSource } from './sources/opencode/source';
 import { ExternalSource } from './sources/external/source';
 import { createPaperclipGet, PaperclipSource } from './sources/paperclip/source';
+import { parseSectors, type Sectors } from './sources/paperclip/sectors';
 import { createPaperclipCall, createPaperclipFiles, createPaperclipPost, PaperclipActions } from './sources/paperclip/actions';
 import { TeamActions } from './team/actions';
 import { TeamInbox } from './team/inbox';
@@ -199,6 +200,21 @@ const codexLive: CodexLive | undefined = codex;
 // HABBLAUD_EXTERNAL=0 desliga (a rota responde 404).
 const external = config.external ? new ExternalSource({ accounts, office, ttlMin: config.externalTtlMin }) : undefined;
 if (external) agents.add(external);
+// Setores do Paperclip: arquivo relido a cada rodada; arquivo ruim mantém o último bom e avisa uma vez.
+let lastSectors: Sectors | undefined;
+let sectorsWarned = false;
+const readSectors = (file: string) => (): Sectors | undefined => {
+  try {
+    const next = parseSectors(readFileSync(file, 'utf8'));
+    if (!next) throw new Error('formato inválido');
+    lastSectors = next;
+    sectorsWarned = false;
+  } catch (e) {
+    if (!sectorsWarned) log.warn(tr('Paperclip: não deu para ler os setores ({0}); fica o último bom.', [e instanceof Error ? e.message : String(e)]));
+    sectorsWarned = true;
+  }
+  return lastSectors;
+};
 // Agentes do Paperclip (modo equipe): pela API dele, só leitura (sources/paperclip/source.ts).
 const paperclip = team?.paperclip
   ? new PaperclipSource({
@@ -208,6 +224,7 @@ const paperclip = team?.paperclip
       nameRoom: (path, name) => roomAliases.setDefault(path, name),
       warn: (m) => log.warn(m),
       showPaused: !!team.actions,
+      ...(team.paperclip.sectorsFile ? { sectors: readSectors(team.paperclip.sectorsFile) } : {}),
     })
   : undefined;
 if (paperclip) agents.add(paperclip);

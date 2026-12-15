@@ -14,6 +14,8 @@ do meio (0.**3**.0).
 
 - **Modo equipe:** um Habblaud central, atrás do Cloudflare Access, com o que cada pessoa vê definido por email e conta
   (`HABBLAUD_TEAM=1`), e os agentes do Paperclip no escritório, uma conta por empresa.
+- **Salas por setor no modo equipe:** com HABBLAUD_PAPERCLIP_SECTORS_FILE (JSON com os setores e os agentes de cada
+  um), cada setor vira uma sala de trabalho; mudar o arquivo move o personagem, sem reiniciar.
 - **Suas pendências no modo equipe:** um botão mostra o que está esperando por você no Paperclip, com a conversa da
   tarefa; dá para aprovar, pedir mudanças, comentar e responder perguntas do agente, em seu nome. Os anexos da tarefa
   podem ser abertos ou baixados, e dá para anexar arquivos ao comentar ou pedir mudanças. Se os anexos não carregarem ou só
