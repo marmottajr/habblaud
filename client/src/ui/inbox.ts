@@ -108,6 +108,15 @@ export class Inbox implements UiComponent {
   render(): void {
     const on = this.view === 'team' ? !!access().teamView : !!access().inbox;
     this.button.hidden = !on;
+    // Perdeu o acesso (a ACL mudou): fecha e esquece o que já tinha lido, também o que ainda está chegando.
+    if (!on && (this.list || this.detail || this.isOpen)) {
+      this.opening++;
+      this.list = null;
+      this.detail = null;
+      this.loading = false;
+      this.hide();
+      this.body.replaceChildren();
+    }
     // Recentes e Equipe não têm selo: só leem ao abrir.
     if (!on || this.started || this.view !== 'mine') return;
     this.started = true;
@@ -157,7 +166,10 @@ export class Inbox implements UiComponent {
 
   private async load(): Promise<void> {
     try {
-      this.list = await this.call<InboxList>(this.view === 'mine' ? '' : `?view=${this.view}`);
+      const list = await this.call<InboxList>(this.view === 'mine' ? '' : `?view=${this.view}`);
+      // Equipe: o acesso pode ter caído enquanto a leitura vinha.
+      if (this.view === 'team' && !access().teamView) return;
+      this.list = list;
       this.error = '';
       // Conta desligada: a conversa aberta sai da tela.
       if (!this.list.linked && this.detail) this.back();
@@ -188,10 +200,12 @@ export class Inbox implements UiComponent {
     if (this.error && this.list) children.push(h('p', { class: 'ui-inbox__note', text: tr('Última leitura: {0}', [formatDateTime(this.list.at)]) }));
     if (!this.list) {
       if (!this.error) children.push(h('p', { class: 'ui-inbox__note', text: tr('Carregando...') }));
+    } else if (!this.list.linked) children.push(h('p', { class: 'ui-inbox__note', text: tr('Sua conta do Paperclip ainda não está ligada ao escritório. Peça ao administrador.') }));
+    else {
+      if (this.list.partial) children.push(h('p', { class: 'ui-inbox__note', role: 'status', text: tr('Parte da equipe não pôde ser lida agora; a lista pode estar incompleta.') }));
+      if (!this.list.items.length) children.push(h('p', { class: 'ui-inbox__note', text: this.view === 'recent' ? tr('Nenhuma tarefa concluída por enquanto.') : this.view === 'team' ? tr('Nada aberto com a equipe.') : tr('Nada esperando por você.') }));
+      for (const item of this.list.items) children.push(this.row(item));
     }
-    else if (!this.list.linked) children.push(h('p', { class: 'ui-inbox__note', text: tr('Sua conta do Paperclip ainda não está ligada ao escritório. Peça ao administrador.') }));
-    else if (!this.list.items.length) children.push(h('p', { class: 'ui-inbox__note', text: this.view === 'recent' ? tr('Nenhuma tarefa concluída por enquanto.') : this.view === 'team' ? tr('Nada aberto com a equipe.') : tr('Nada esperando por você.') }));
-    else for (const item of this.list.items) children.push(this.row(item));
     this.body.replaceChildren(...children);
   }
 

@@ -151,7 +151,9 @@ const unreachable = () => fail(502, tr('o Paperclip não respondeu; confira lá 
 
 export class TeamInbox {
   /** Por visão e email (`${view}|${email}`). */
-  private readonly cache = new Map<string, { at: number; me: string; list: Entry[] }>();
+  private readonly cache = new Map<string, { at: number; me: string; list: Entry[]; partial?: boolean }>();
+  /** Última leitura da visão Equipe saiu incompleta (por email). */
+  private readonly partial = new Set<string>();
   private readonly busy = new Set<string>();
   /** Anexos já enviados de um rascunho: o reenvio aproveita em vez de duplicar. */
   private readonly uploaded = new Map<string, { id: string; at: number }>();
@@ -175,11 +177,15 @@ export class TeamInbox {
     this.cache.delete(`team|${email}`);
   }
 
+  /** Administra esta conta? A visão Equipe só lê (e só mostra) empresa de conta em que a pessoa é admin. */
+  private adminOf(email: string, account: string): boolean {
+    const set = this.deps.acl.accountsOf(email);
+    return !!set && allows(set, account) && this.deps.acl.roleOf(email, account, null) === 'admin';
+  }
+
   /** Vê a visão Equipe: administrador numa conta de empresa que a fonte lê (specs/007-aba-equipe/). */
   canSeeTeam(email: string): boolean {
-    if (!this.deps.people) return false;
-    const set = this.deps.acl.accountsOf(email);
-    return !!set && this.deps.source.companies().some((c) => allows(set, c.account) && this.deps.acl.roleOf(email, c.account, null) === 'admin');
+    return !!this.deps.people && this.deps.source.companies().some((c) => this.adminOf(email, c.account));
   }
 
   private limited(key: string, max: number): boolean {
@@ -213,17 +219,22 @@ export class TeamInbox {
   private async entries(email: string, mine: Mine, fresh: boolean, view: InboxView = 'mine'): Promise<Entry[]> {
     const set = this.deps.acl.accountsOf(email);
     // A permissão é conferida a cada pedido, também sobre o que está no cache.
-    const allowed = (account: string) => !!set && allows(set, account);
+    // Equipe: além de liberada, a conta precisa ser administrada por ela (conferido também sobre o cache).
+    const allowed = (account: string) => !!set && allows(set, account) && (view !== 'team' || this.adminOf(email, account));
     const cached = this.cache.get(`${view}|${email}`);
-    if (!fresh && cached && cached.me === mine.me && this.now() - cached.at < CACHE_MS) return cached.list.filter((e) => allowed(e.account) && mine.companies.has(e.companyId));
+    if (!fresh && cached && cached.me === mine.me && this.now() - cached.at < CACHE_MS) {
+      if (cached.partial) this.partial.add(email);
+      else this.partial.delete(email);
+      return cached.list.filter((e) => allowed(e.account) && mine.companies.has(e.companyId));
+    }
     const out: Entry[] = [];
+    const reads = { ok: 0, failed: 0 };
     // Visão Equipe: as outras pessoas com chave ligada (a própria fica nas pendências dela).
     const people = view === 'team' ? (await (this.deps.people?.() ?? Promise.resolve([]))).filter((p) => p.userId !== mine.me) : [];
     for (const c of this.deps.source.companies()) {
       if (!allowed(c.account) || !mine.companies.has(c.companyId)) continue;
       if (view === 'team') {
-        if (this.deps.acl.roleOf(email, c.account, null) !== 'admin') continue;
-        for (const p of people) out.push(...(await this.teamOf(mine, c, p)));
+        for (const p of people) out.push(...(await this.teamOf(mine, c, p, reads)));
         continue;
       }
       if (view === 'recent') {
@@ -261,12 +272,16 @@ export class TeamInbox {
     if (view === 'recent') out.sort((a, b) => (b.item.since ?? 0) - (a.item.since ?? 0));
     // Equipe: agrupada por pessoa (na ordem da ACL), a mais recente primeiro dentro de cada uma.
     if (view === 'team') {
+      // Nenhuma leitura deu certo: é falha do Paperclip, não equipe sem tarefas.
+      if (reads.failed && !reads.ok) throw new Upstream(502);
+      if (reads.failed) this.partial.add(email);
+      else this.partial.delete(email);
       const order = people.map((p) => p.name);
       out.sort((a, b) => order.indexOf(a.item.person ?? '') - order.indexOf(b.item.person ?? '') || (b.item.since ?? 0) - (a.item.since ?? 0));
     }
-    this.cache.set(`${view}|${email}`, { at: this.now(), me: mine.me, list: out });
+    this.cache.set(`${view}|${email}`, { at: this.now(), me: mine.me, list: out, ...(reads.failed ? { partial: true } : {}) });
     // A permissão pode ter mudado durante as leituras.
-    return out.filter((e) => this.allowedNow(email, e.account));
+    return out.filter((e) => this.allowedNow(email, e.account) && (view !== 'team' || this.adminOf(email, e.account)));
   }
 
   /** O item das duas visões com esta referência (pendências primeiro). */
@@ -333,13 +348,15 @@ export class TeamInbox {
    * Visão Equipe de uma pessoa numa empresa: as abertas atribuídas a ela (`held`) e as que ela criou para um agente e
    * ainda não terminaram (`asked`). Só leitura; lida com a chave do administrador. Falha numa pessoa não derruba as outras.
    */
-  private async teamOf(mine: Mine, c: { companyId: string; account: string }, p: { userId: string; name: string }): Promise<Entry[]> {
+  private async teamOf(mine: Mine, c: { companyId: string; account: string }, p: { userId: string; name: string }, reads: { ok: number; failed: number }): Promise<Entry[]> {
     const open = 'status=todo,in_progress,blocked,in_review&sortField=updated&sortDir=desc';
     const base = `/companies/${enc(c.companyId)}/issues?`;
-    const held = recs(await this.get(mine.call, `${base}assigneeUserId=${enc(p.userId)}&${open}&limit=${TASKS_MAX}`).catch(() => [])).slice(0, TASKS_MAX);
+    // Cada leitura que falha é contada (a lista sai marcada como incompleta), sem derrubar as outras.
+    const read = (path: string) => this.get(mine.call, path).then((d) => (reads.ok++, recs(d).slice(0, TASKS_MAX)), () => (reads.failed++, [] as Rec[]));
+    const held = await read(`${base}assigneeUserId=${enc(p.userId)}&${open}&limit=${TASKS_MAX}`);
     // ponytail: "tocadas por ela" filtradas por autora, porque o Paperclip não filtra por quem criou; tarefa criada e
     // nunca mais mexida por ela some depois de 50 mais recentes.
-    const touched = recs(await this.get(mine.call, `${base}touchedByUserId=${enc(p.userId)}&${open}&limit=${TASKS_MAX}`).catch(() => [])).slice(0, TASKS_MAX);
+    const touched = await read(`${base}touchedByUserId=${enc(p.userId)}&${open}&limit=${TASKS_MAX}`);
     const out: Entry[] = [];
     const seen = new Set<string>();
     for (const [kind, raw] of [...held.map((r) => ['held', r] as const), ...touched.map((r) => ['asked', r] as const)]) {
@@ -455,11 +472,13 @@ export class TeamInbox {
     if (this.limited(`r|${email}`, READS_PER_MIN)) return fail(429, tr('muitas ações em pouco tempo; espere um minuto'));
     const reply = (body: InboxList): ActionReply => ({ status: 200, body });
     try {
-      if (view === 'team' && !this.canSeeTeam(email)) return fail(403, tr('só o administrador vê a equipe'));
+      // Sem empresas lidas ainda (início do servidor), a lista sai vazia; a autorização vale por empresa.
+      if (view === 'team' && (!this.deps.people || (!this.canSeeTeam(email) && this.deps.source.companies().length))) return fail(403, tr('só o administrador vê a equipe'));
       const mine = await this.mine(email);
       if (!mine) return reply({ linked: false, items: [], at: this.now() });
       const list = await this.entries(email, mine, false, view);
-      return reply({ linked: true, items: list.map((e) => e.item), at: this.now() });
+      const partial = view === 'team' && this.partial.has(email);
+      return reply({ linked: true, items: list.map((e) => e.item), at: this.now(), ...(partial ? { partial: true } : {}) });
     } catch (e) {
       return e instanceof Upstream ? refused(e.status) : unreachable();
     }

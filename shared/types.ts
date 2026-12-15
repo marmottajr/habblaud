@@ -925,6 +925,8 @@ export interface InboxList {
   items: InboxItem[];
   at: number;
   error?: string;
+  /** Visão Equipe: alguma leitura falhou e a lista pode estar incompleta. */
+  partial?: boolean;
 }
 
 export interface InboxQuestion {

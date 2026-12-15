@@ -4145,4 +4145,5 @@ export const EN: Readonly<Record<string, string>> = {
   "Fechar equipe": "Close team",
   "Nada aberto com a equipe.": "Nothing open with the team.",
   "só o administrador vê a equipe": "only the administrator sees the team",
+  "Parte da equipe não pôde ser lida agora; a lista pode estar incompleta.": "Part of the team could not be read now; the list may be incomplete.",
 };

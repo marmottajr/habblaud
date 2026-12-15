@@ -151,6 +151,12 @@ export class AclFile {
     return roleIn(this.acl, email, account, agent);
   }
 
+  /** Administra alguma conta? (independe de quais contas a fonte já leu): mostra a aba Equipe (specs/007). */
+  isAdmin(email: string): boolean {
+    this.reload();
+    return [...(this.acl.roles.get(email.toLowerCase())?.values() ?? [])].includes('admin');
+  }
+
   /** Opera ou administra alguma conta? (independe de quais contas a fonte já leu) */
   canOperate(email: string): boolean {
     this.reload();
