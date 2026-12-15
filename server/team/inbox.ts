@@ -6,7 +6,8 @@ import type { IncomingMessage } from 'node:http';
 import { maskSecrets } from '../../shared/activity';
 import { tr } from '../../shared/i18n';
 import { MESSAGE_MAX } from '../../shared/messages';
-import type { InboxDetail, InboxItem, InboxList, InboxQuestion } from '../../shared/types';
+import { mergeRunEvents, readRunLog } from '../../shared/runlog';
+import type { AgendaItem, AgendaList, InboxDetail, InboxItem, InboxList, InboxQuestion, InboxView, RunView } from '../../shared/types';
 import type { PaperclipCall, PaperclipFiles } from '../sources/paperclip/actions';
 import { allows, type AccountSet, type Role } from './acl';
 import { forged, hash, opaque, readJson, stableUuid, text, type ActionReply } from './actions';
@@ -17,6 +18,11 @@ const CACHE_MS = 15_000;
 const PAGES_MAX = 20;
 const BODY_SHOWN = 8_000;
 const COMMENTS_SHOWN = 30;
+/** Registro da execução: quanto se lê por pedido e, na primeira leitura, quantos pedaços no máximo. */
+const LOG_CHUNK = 512 * 1024;
+const LOG_CHUNKS_MAX = 4;
+/** Concluídas mostradas por empresa em "Recentes". */
+const RECENT_MAX = 50;
 const WRITES_PER_MIN = 20;
 const READS_PER_MIN = 120;
 /** Corpo com arquivos em base64 (20 MB viram ~27 MB) e quantas transferências ao mesmo tempo. */
@@ -29,6 +35,8 @@ const LIGHT_BODY = 128 * 1024;
 export interface InboxSource {
   companies(): { companyId: string; account: string }[];
   agentName(agentId: string): string | undefined;
+  /** O agente do Paperclip por trás do agente do escritório (`paperclip:<id>`). */
+  target(officeId: string): { companyId: string; agentId: string; account: string } | undefined;
 }
 
 export interface InboxDeps {
@@ -48,6 +56,14 @@ export interface InboxDeps {
 }
 
 export type InboxVerb = 'approve' | 'changes' | 'comment' | 'answer';
+
+/** Agenda (`/api/team/agenda[/:ref/run]`) e execução de um agente (`/api/team/run/:officeId`). */
+export function teamRoute(path: string): { agenda?: true; ref?: string; run?: string } | undefined {
+  const a = /^\/api\/team\/agenda(?:\/([0-9a-f]{16})\/run)?$/.exec(path);
+  if (a) return { agenda: true, ...(a[1] ? { ref: a[1] } : {}) };
+  const r = /^\/api\/team\/run\/(paperclip:[0-9a-zA-Z-]{1,64})$/.exec(path);
+  return r ? { run: r[1] } : undefined;
+}
 
 export function inboxRoute(path: string): { ref?: string; verb?: InboxVerb; file?: string } | undefined {
   const m = /^\/api\/team\/inbox(?:\/([0-9a-f]{16})(?:\/(approve|changes|comment|answer)|\/files\/([0-9a-f-]{36}))?)?$/.exec(path);
@@ -126,6 +142,7 @@ const fail = (status: number, error: string): ActionReply => ({ status, body: { 
 const unreachable = () => fail(502, tr('o Paperclip não respondeu; confira lá antes de repetir'));
 
 export class TeamInbox {
+  /** Por visão e email (`${view}|${email}`). */
   private readonly cache = new Map<string, { at: number; me: string; list: Entry[] }>();
   private readonly busy = new Set<string>();
   /** Anexos já enviados de um rascunho: o reenvio aproveita em vez de duplicar. */
@@ -136,6 +153,11 @@ export class TeamInbox {
 
   constructor(private readonly deps: InboxDeps) {
     this.now = deps.now ?? Date.now;
+  }
+
+  private forget(email: string): void {
+    this.cache.delete(`mine|${email}`);
+    this.cache.delete(`recent|${email}`);
   }
 
   private limited(key: string, max: number): boolean {
@@ -166,15 +188,23 @@ export class TeamInbox {
     return { call, files, me, companies: new Set(Array.isArray(who.companyIds) ? who.companyIds.filter((x): x is string => typeof x === 'string') : []) };
   }
 
-  private async entries(email: string, mine: Mine, fresh: boolean): Promise<Entry[]> {
+  private async entries(email: string, mine: Mine, fresh: boolean, view: InboxView = 'mine'): Promise<Entry[]> {
     const set = this.deps.acl.accountsOf(email);
     // A permissão é conferida a cada pedido, também sobre o que está no cache.
     const allowed = (account: string) => !!set && allows(set, account);
-    const cached = this.cache.get(email);
+    const cached = this.cache.get(`${view}|${email}`);
     if (!fresh && cached && cached.me === mine.me && this.now() - cached.at < CACHE_MS) return cached.list.filter((e) => allowed(e.account) && mine.companies.has(e.companyId));
     const out: Entry[] = [];
     for (const c of this.deps.source.companies()) {
       if (!allowed(c.account) || !mine.companies.has(c.companyId)) continue;
+      if (view === 'recent') {
+        const done = recs(await this.get(mine.call, `/companies/${enc(c.companyId)}/issues?status=done&sortField=updated&sortDir=desc&limit=${RECENT_MAX}`));
+        for (const raw of done.slice(0, RECENT_MAX)) {
+          const entry = this.finished(raw, c);
+          if (entry) out.push(entry);
+        }
+        continue;
+      }
       let cursor: string | undefined;
       for (let page = 0; page < PAGES_MAX; page++) {
         const feed = rec(await this.get(mine.call, `/companies/${enc(c.companyId)}/attention?view=mine&limit=100${cursor ? `&cursor=${enc(cursor)}` : ''}`));
@@ -186,8 +216,47 @@ export class TeamInbox {
         if (!cursor) break;
       }
     }
-    this.cache.set(email, { at: this.now(), me: mine.me, list: out });
+    if (view === 'recent') out.sort((a, b) => (b.item.since ?? 0) - (a.item.since ?? 0));
+    this.cache.set(`${view}|${email}`, { at: this.now(), me: mine.me, list: out });
     return out;
+  }
+
+  /** O item das duas visões com esta referência (pendências primeiro). */
+  private async find(email: string, mine: Mine, ref: string, fresh: boolean): Promise<Entry | undefined> {
+    for (const view of ['mine', 'recent'] as const) {
+      const found = (await this.entries(email, mine, fresh, view)).find((e) => e.ref === ref);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  /** Tarefa concluída da visão "Recentes". */
+  private finished(raw: Rec, company: { companyId: string; account: string }): Entry | undefined {
+    const id = str(raw.id);
+    if (!id || str(raw.status) !== 'done') return undefined;
+    const ref = opaque(`${company.companyId}|done|${id}`);
+    const identifier = str(raw.identifier);
+    const agentId = str(raw.assigneeAgentId);
+    const agent = agentId ? this.deps.source.agentName(agentId) : undefined;
+    const since = Date.parse(str(raw.completedAt) ?? str(raw.updatedAt) ?? '');
+    const prefix = identifier?.split('-')[0];
+    return {
+      ref,
+      kind: 'done',
+      companyId: company.companyId,
+      account: company.account,
+      issueId: id,
+      href: identifier && prefix ? `/${prefix}/issues/${identifier}` : undefined,
+      item: {
+        ref,
+        kind: 'done',
+        title: shown(str(raw.title) ?? identifier ?? tr('sem título'), 200),
+        account: company.account,
+        ...(identifier ? { identifier } : {}),
+        ...(agent ? { agent } : {}),
+        ...(Number.isFinite(since) ? { since } : {}),
+      },
+    };
   }
 
   private entry(raw: Rec, company: { companyId: string; account: string }, me: string): Entry | undefined {
@@ -233,13 +302,13 @@ export class TeamInbox {
     };
   }
 
-  async list(email: string): Promise<ActionReply> {
+  async list(email: string, view: InboxView = 'mine'): Promise<ActionReply> {
     if (this.limited(`r|${email}`, READS_PER_MIN)) return fail(429, tr('muitas ações em pouco tempo; espere um minuto'));
     const reply = (body: InboxList): ActionReply => ({ status: 200, body });
     try {
       const mine = await this.mine(email);
       if (!mine) return reply({ linked: false, items: [], at: this.now() });
-      const list = await this.entries(email, mine, false);
+      const list = await this.entries(email, mine, false, view);
       return reply({ linked: true, items: list.map((e) => e.item), at: this.now() });
     } catch (e) {
       return e instanceof Upstream ? refused(e.status) : unreachable();
@@ -276,7 +345,7 @@ export class TeamInbox {
       .filter((c) => !c.deletedAt)
       .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     const role = this.deps.acl.roleOf(email, entry.account);
-    const actionable = role !== 'viewer' && (entry.kind === 'review' || entry.kind === 'question');
+    const actionable = role !== 'viewer' && (entry.kind === 'review' || entry.kind === 'question' || entry.kind === 'done');
     // Só quem vai agir precisa saber das perguntas pendentes; para ler, não.
     const interactions = actionable ? recs(await this.get(mine.call, `${path}/interactions`)) : [];
     const interaction = entry.interactionId ? interactions.find((i) => i.id === entry.interactionId) : undefined;
@@ -344,7 +413,7 @@ export class TeamInbox {
     if (this.limited(`r|${email}`, READS_PER_MIN)) return fail(429, tr('muitas ações em pouco tempo; espere um minuto'));
     try {
       const mine = await this.mine(email);
-      const entry = mine && (await this.entries(email, mine, false)).find((e) => e.ref === ref);
+      const entry = mine && (await this.find(email, mine, ref, false));
       if (!mine || !entry) return fail(404, tr('este item não está mais esperando por você'));
       return { status: 200, body: (await this.load(email, mine, entry)).detail };
     } catch (e) {
@@ -358,7 +427,7 @@ export class TeamInbox {
     this.transfers++;
     try {
       const mine = await this.mine(email);
-      const entry = mine && (await this.entries(email, mine, false)).find((e) => e.ref === ref);
+      const entry = mine && (await this.find(email, mine, ref, false));
       const known = mine && entry && (await this.load(email, mine, entry)).detail.files?.find((f) => f.id === fileId);
       if (!mine || !known) return fail(404, tr('este arquivo não está mais disponível'));
       const r = await mine.files.download(fileId);
@@ -418,7 +487,7 @@ export class TeamInbox {
       const mine = await this.mine(email);
       if (!mine) return fail(403, tr('sua conta do Paperclip ainda não está ligada ao escritório'));
       // Sem cache: age sobre o que está no Paperclip agora.
-      const found = (await this.entries(email, mine, true)).find((e) => e.ref === ref);
+      const found = await this.find(email, mine, ref, true);
       if (!found) return fail(404, tr('este item não está mais esperando por você'));
       log.account = found.account;
       log.target = found.issueId;
@@ -447,13 +516,13 @@ export class TeamInbox {
           if (refusal) return partial(refusal);
           planned.body.attachmentIds = sent;
           // Os envios demoram: a tarefa pode ter mudado de mãos enquanto isso.
-          this.cache.delete(email);
+          this.forget(email);
           const now = await this.load(email, mine, found);
           const gone = verb === 'comment' ? !now.detail.comment : now.detail.changes !== loaded.detail.changes;
           if (gone || stateOf(now.issue) !== stateOf(loaded.issue)) return partial(fail(409, tr('o item mudou; confira antes de agir')));
         }
         const r = await mine.call(planned.method, planned.path, planned.body);
-        this.cache.delete(email);
+        this.forget(email);
         return r.status >= 200 && r.status < 300 ? { status: 200, body: { ok: true } } : partial(refused(r.status));
       } catch (e) {
         return partial(e instanceof Upstream ? refused(e.status) : unreachable());
@@ -529,6 +598,148 @@ export class TeamInbox {
     if (!draft) return fail(400, tr('pedido inválido'));
     const key = stableUuid(email, entry.ref, draft, message, ...uploads.map((f) => `${f.sha}|${f.name}`));
     return { method: 'POST', path: `${path}/comments`, body: { body: `${message}${mark(key)}`, clientRequestId: key }, code: key.slice(0, 8) };
+  }
+
+  /** As rotinas das empresas liberadas, com o próximo horário (Agenda). */
+  private async routines(email: string, mine: Mine): Promise<{ item: AgendaItem; id: string; companyId: string }[]> {
+    const set = this.deps.acl.accountsOf(email);
+    const out: { item: AgendaItem; id: string; companyId: string }[] = [];
+    for (const c of this.deps.source.companies()) {
+      if (!set || !allows(set, c.account) || !mine.companies.has(c.companyId)) continue;
+      for (const r of recs(await this.get(mine.call, `/companies/${enc(c.companyId)}/routines`))) {
+        const id = str(r.id);
+        const status = str(r.status);
+        if (!id || (status !== 'active' && status !== 'paused')) continue;
+        const trigger = recs(r.triggers).find((t) => t.kind === 'schedule' && t.enabled !== false);
+        if (!trigger) continue;
+        const paused = status === 'paused';
+        const next = paused ? NaN : Date.parse(str(trigger.nextRunAt) ?? '');
+        const agentId = str(r.assigneeAgentId);
+        const office = agentId && this.deps.source.target(`paperclip:${agentId}`) ? `paperclip:${agentId}` : undefined;
+        const agent = agentId ? this.deps.source.agentName(agentId) : undefined;
+        const last = rec(r.lastRun);
+        const lastAt = Date.parse(str(last.completedAt) ?? str(last.triggeredAt) ?? '');
+        const ref = opaque(`${c.companyId}|routine|${id}`);
+        out.push({
+          id,
+          companyId: c.companyId,
+          item: {
+            ref,
+            title: shown(str(r.title) ?? tr('sem título'), 200),
+            account: c.account,
+            paused,
+            ...(agent ? { agent } : {}),
+            ...(office ? { agentId: office } : {}),
+            ...(Number.isFinite(next) ? { next } : {}),
+            ...(str(trigger.cronExpression) ? { cron: shown(trigger.cronExpression, 100) } : {}),
+            ...(str(trigger.timezone) ? { timezone: shown(trigger.timezone, 64) } : {}),
+            ...(Number.isFinite(lastAt) ? { last: { at: lastAt, ok: !str(last.failureReason) && str(last.status) !== 'failed' } } : {}),
+          },
+        });
+      }
+    }
+    // As próximas primeiro; pausadas e sem horário no fim.
+    return out.sort((a, b) => (a.item.next ?? Infinity) - (b.item.next ?? Infinity));
+  }
+
+  async agenda(email: string): Promise<ActionReply> {
+    if (this.limited(`r|${email}`, READS_PER_MIN)) return fail(429, tr('muitas ações em pouco tempo; espere um minuto'));
+    try {
+      const mine = await this.mine(email);
+      const body: AgendaList = mine ? { linked: true, items: (await this.routines(email, mine)).map((r) => r.item), at: this.now() } : { linked: false, items: [], at: this.now() };
+      return { status: 200, body };
+    } catch (e) {
+      return e instanceof Upstream ? refused(e.status) : unreachable();
+    }
+  }
+
+  /** "Rodar agora" numa rotina da Agenda, em nome da pessoa. */
+  async runRoutine(req: IncomingMessage, ref: string, email: string): Promise<ActionReply> {
+    if (this.limited(`w|${email}`, WRITES_PER_MIN)) {
+      req.resume();
+      return fail(429, tr('muitas ações em pouco tempo; espere um minuto'));
+    }
+    const log = { id: randomUUID(), role: 'viewer' as Role, account: undefined as string | undefined, target: undefined as string | undefined };
+    const entry = (result: 'attempt' | 'ok' | 'denied' | 'failed', status: number) =>
+      this.deps.audit({ id: log.id, email, role: log.role, kind: 'agenda-run', account: log.account, target: log.target, result, status });
+    const done = (r: ActionReply): ActionReply => {
+      entry(r.status < 300 ? 'ok' : r.status < 500 ? 'denied' : 'failed', r.status);
+      return r;
+    };
+    if (forged(req, this.deps.origin)) {
+      req.resume();
+      return done(fail(403, tr('origem recusada')));
+    }
+    const body = await readJson(req);
+    const draft = body && text(body.draft, 100);
+    if (!draft) return done(fail(400, tr('pedido inválido')));
+    if (this.busy.has(ref)) return done(fail(409, tr('essa ação já está em andamento')));
+    this.busy.add(ref);
+    try {
+      const mine = await this.mine(email);
+      if (!mine) return done(fail(403, tr('sua conta do Paperclip ainda não está ligada ao escritório')));
+      const found = (await this.routines(email, mine)).find((r) => r.item.ref === ref);
+      if (!found) return done(fail(404, tr('esta rotina não está mais na agenda')));
+      log.account = found.item.account;
+      log.target = found.id;
+      log.role = this.deps.acl.roleOf(email, log.account);
+      if (log.role === 'viewer') return done(fail(403, tr('seu papel não permite esta ação')));
+      if (!entry('attempt', 0)) return done(fail(503, tr('o registro de ações está indisponível; nada foi feito')));
+      // A chave vem do clique (`draft`): se a resposta se perder, o reenvio não roda de novo.
+      const r = await mine.call('POST', `/routines/${enc(found.id)}/run`, { source: 'manual', idempotencyKey: stableUuid(email, ref, draft) });
+      return done(r.status >= 200 && r.status < 300 ? { status: 200, body: { ok: true } } : refused(r.status));
+    } catch (e) {
+      return done(e instanceof Upstream ? refused(e.status) : unreachable());
+    } finally {
+      this.busy.delete(ref);
+    }
+  }
+
+  /**
+   * A execução atual (ou a última) de um agente, a partir de `offset` no registro dela. `run` é a referência que a página
+   * leu antes: se a execução mudou, a leitura recomeça do início.
+   */
+  async runLog(email: string, officeId: string, run: string | null, offset: number): Promise<ActionReply> {
+    if (this.limited(`r|${email}`, READS_PER_MIN)) return fail(429, tr('muitas ações em pouco tempo; espere um minuto'));
+    const set = this.deps.acl.accountsOf(email);
+    const target = this.deps.source.target(officeId);
+    if (!target || !set || !allows(set, target.account)) return fail(404, tr('agente não encontrado'));
+    try {
+      const mine = await this.mine(email);
+      if (!mine) return { status: 200, body: { linked: false, running: false, events: [], next: 0 } satisfies RunView };
+      if (!mine.companies.has(target.companyId)) return fail(404, tr('agente não encontrado'));
+      const latest = recs(await this.get(mine.call, `/companies/${enc(target.companyId)}/heartbeat-runs?agentId=${enc(target.agentId)}&limit=1`))[0];
+      const id = str(latest?.id);
+      if (!latest || !id) return { status: 200, body: { linked: true, running: false, events: [], next: 0 } satisfies RunView };
+      const ref = opaque(`${target.companyId}|run|${id}`);
+      let at = ref === run && Number.isSafeInteger(offset) && offset > 0 ? offset : 0;
+      const status = str(latest.status) ?? '';
+      const events: RunView['events'] = [];
+      // Primeira leitura: até alguns pedaços, guardando o final; depois, um pedaço por pedido.
+      for (let i = 0; i < (at ? 1 : LOG_CHUNKS_MAX); i++) {
+        const log = rec(await this.get(mine.call, `/heartbeat-runs/${enc(id)}/log?offset=${at}&limitBytes=${LOG_CHUNK}`));
+        const content = typeof log.content === 'string' ? log.content : '';
+        const read = readRunLog(content);
+        mergeRunEvents(events, read.events);
+        at += read.consumed;
+        if (!content || read.consumed === 0 || new TextEncoder().encode(content).length < LOG_CHUNK) break;
+      }
+      const started = Date.parse(str(latest.startedAt) ?? '');
+      const finished = Date.parse(str(latest.finishedAt) ?? '');
+      const body: RunView = {
+        linked: true,
+        run: ref,
+        status,
+        running: status === 'running' || status === 'queued',
+        ...(Number.isFinite(started) ? { startedAt: started } : {}),
+        ...(Number.isFinite(finished) ? { finishedAt: finished } : {}),
+        events,
+        next: at,
+      };
+      return { status: 200, body };
+    } catch (e) {
+      return e instanceof Upstream ? refused(e.status) : unreachable();
+    }
   }
 }
 

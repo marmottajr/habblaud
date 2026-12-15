@@ -12,7 +12,7 @@ import type { AgentDetail, FeedItem, Notice, OfficeSnapshot } from '../../shared
 import { tr } from '../../shared/i18n';
 import type { AccessVerifier } from './access-jwt';
 import { actionRoute, type TeamActions } from './actions';
-import { inboxRoute, type TeamInbox } from './inbox';
+import { inboxRoute, teamRoute, type TeamInbox } from './inbox';
 import { fileHeaders } from './inbox-files';
 import { allows, type AccountSet, type AclFile } from './acl';
 import { filterAgent, filterFeed, filterNotice, filterSnapshot, type Extras } from './filter';
@@ -190,7 +190,8 @@ export class TeamHttp {
     }
     const action = req.method === 'POST' && this.deps.actions ? actionRoute(path) : undefined;
     const inbox = this.deps.inbox ? inboxRoute(path) : undefined;
-    if (req.method !== 'GET' && !action && !(req.method === 'POST' && inbox?.verb)) {
+    const team = this.deps.inbox ? teamRoute(path) : undefined;
+    if (req.method !== 'GET' && !action && !(req.method === 'POST' && (inbox?.verb || team?.ref))) {
       req.resume();
       return send(res, 405, { error: tr('método não permitido') }, { Allow: 'GET' });
     }
@@ -228,7 +229,20 @@ export class TeamHttp {
             ? { status: 405, body: { error: tr('método não permitido') } }
             : inbox.ref
               ? await this.deps.inbox!.detail(email, inbox.ref)
-              : await this.deps.inbox!.list(email);
+              : await this.deps.inbox!.list(email, url.searchParams.get('view') === 'recent' ? 'recent' : 'mine');
+      return send(res, reply.status, reply.body);
+    }
+
+    if (team) {
+      // Como as pendências: só da própria pessoa, com a chave dela.
+      const t = this.deps.inbox!;
+      const reply = team.run
+        ? await t.runLog(email, team.run, url.searchParams.get('run'), Number(url.searchParams.get('offset') ?? 0))
+        : team.ref
+          ? req.method === 'POST'
+            ? await t.runRoutine(req, team.ref, email)
+            : { status: 405, body: { error: tr('método não permitido') } }
+          : await t.agenda(email);
       return send(res, reply.status, reply.body);
     }
 

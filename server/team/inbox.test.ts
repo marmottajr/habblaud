@@ -1,11 +1,11 @@
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import type { InboxDetail, InboxList } from '../../shared/types';
+import type { AgendaList, InboxDetail, InboxList, RunView } from '../../shared/types';
 import { parseAcl } from './acl';
 import { fileHeaders } from './inbox-files';
 import type { AuditEntry } from './audit';
-import { answersFor, inboxRoute, taskLink, TeamInbox, type InboxVerb } from './inbox';
+import { answersFor, inboxRoute, taskLink, TeamInbox, teamRoute, type InboxVerb } from './inbox';
 
 const ORIGIN = 'https://office.example.com';
 const ID_PNG = '11111111-1111-1111-1111-111111111111';
@@ -33,9 +33,26 @@ const item = (sourceKind: string, id: string, userId: string, subjectKind = 'iss
 function setup() {
   const writes: Array<{ key: string; method: string; path: string; body: unknown }> = [];
   const audit: AuditEntry[] = [];
-  const state = { supersede: false, issue: { status: 'in_review', assigneeUserId: 'u-ana', assigneeAgentId: null, updatedAt: 't1', description: 'Bearer abcdef123456' } as Record<string, unknown>, reply: 200, during: undefined as undefined | (() => void) };
+  const state = { supersede: false, issue: { status: 'in_review', assigneeUserId: 'u-ana', assigneeAgentId: null, updatedAt: 't1', description: 'Bearer abcdef123456' } as Record<string, unknown>, reply: 200, during: undefined as undefined | (() => void), done: [
+    { id: 'd1', status: 'done', title: 'antiga', identifier: 'T-7', assigneeAgentId: 'a1', completedAt: '2026-01-01T00:00:00.000Z' },
+    { id: 'd2', status: 'done', title: 'nova', identifier: 'T-8', assigneeAgentId: 'a1', completedAt: '2026-01-03T00:00:00.000Z' },
+    { id: 'd3', status: 'in_progress', title: 'reaberta' },
+  ] as Record<string, unknown>[],
+    routines: [
+      { id: 'r1', status: 'active', title: 'semanal', assigneeAgentId: 'a1', triggers: [{ kind: 'schedule', enabled: true, cronExpression: '30 9 * * 1', timezone: 'America/Sao_Paulo', nextRunAt: '2026-01-05T12:30:00.000Z' }], lastRun: { status: 'completed', completedAt: '2026-01-01T12:30:00.000Z' } },
+      { id: 'r2', status: 'active', title: 'diária', triggers: [{ kind: 'schedule', enabled: true, cronExpression: '0 9 * * *', nextRunAt: '2026-01-03T12:00:00.000Z' }], lastRun: { status: 'failed', failureReason: 'x', completedAt: '2026-01-02T12:00:00.000Z' } },
+      { id: 'r3', status: 'paused', title: 'parada', triggers: [{ kind: 'schedule', enabled: true, cronExpression: '0 8 * * 1', nextRunAt: '2026-01-04T11:00:00.000Z' }] },
+      { id: 'r4', status: 'archived', title: 'arquivada', triggers: [{ kind: 'schedule', enabled: true }] },
+      { id: 'r5', status: 'active', title: 'sem horário', triggers: [{ kind: 'webhook', enabled: true }] },
+    ] as Record<string, unknown>[],
+    run: 'run1',
+    log: '' };
   const inbox = new TeamInbox({
-    source: { companies: () => [{ companyId: 'co', account: 'c1' }, { companyId: 'outra', account: 'c1' }], agentName: (id) => (id === 'a1' ? 'Ada' : undefined) },
+    source: {
+      companies: () => [{ companyId: 'co', account: 'c1' }, { companyId: 'outra', account: 'c1' }],
+      agentName: (id) => (id === 'a1' ? 'Ada' : undefined),
+      target: (office) => (office === 'paperclip:a1' ? { companyId: 'co', agentId: 'a1', account: 'c1' } : office === 'paperclip:a2' ? { companyId: 'co', agentId: 'a2', account: 'c2' } : undefined),
+    },
     paperclip: (file) => {
       const key = file.split('/').pop()!;
       const call = async (method: string, path: string, body?: unknown) => {
@@ -45,6 +62,13 @@ function setup() {
         return { status: state.reply, data: {} };
       }
       if (path === '/cli-auth/me') return ok({ user: { id: `u-${key}` }, companyIds: ['co'] });
+      if (path.includes('/issues?status=done')) return ok(state.done);
+      if (path.endsWith('/routines')) return ok(state.routines);
+      if (path.includes('/heartbeat-runs?agentId=a1')) return ok([{ id: state.run, status: 'running', startedAt: '2026-01-02T03:00:00.000Z' }]);
+      if (path.startsWith(`/heartbeat-runs/${state.run}/log`)) {
+        const offset = Number(/offset=(\d+)/.exec(path)![1]);
+        return ok({ content: state.log.slice(offset), nextOffset: state.log.length });
+      }
       if (path.includes('/attention')) return ok({ items: [item('review', 'i1', `u-${key}`), item('review', 'i9', 'u-outro'), item('approval', 'p1', `u-${key}`), item('issue_thread_interaction', 'q1', `u-${key}`, 'interaction')] });
       if (path.endsWith('/attachments')) return ok([{ id: ID_PNG, originalFilename: 'arte.png', contentType: 'image/png', byteSize: 8 }]);
       if (path.endsWith('/comments')) return ok([{ id: 'm1', authorAgentId: 'a1', body: `pronto [relatório](/api/attachments/${ID_HTML}/content)`, createdAt: '2026-01-02T03:00:00.000Z' }]);
@@ -74,6 +98,85 @@ function setup() {
   };
   return { inbox, list, open, act, writes, audit, state };
 }
+
+describe('agenda e execução', () => {
+  const post = (t: ReturnType<typeof setup>, email: string, ref: string, body: unknown, origin = ORIGIN) => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { headers: { 'content-type': 'application/json', origin } }) as unknown as IncomingMessage;
+    return t.inbox.runRoutine(req, ref, email);
+  };
+
+  it('lista as rotinas pela próxima execução e roda uma em nome de quem pode', async () => {
+    const t = setup();
+    const a = (await t.inbox.agenda('ana@example.com')).body as AgendaList;
+    expect(a.items.map((i) => [i.title, i.paused, i.agent, i.agentId, i.last?.ok])).toEqual([
+      ['diária', false, undefined, undefined, false],
+      ['semanal', false, 'Ada', 'paperclip:a1', true],
+      ['parada', true, undefined, undefined, undefined],
+    ]);
+    expect(a.items[1]).toMatchObject({ cron: '30 9 * * 1', timezone: 'America/Sao_Paulo', next: Date.parse('2026-01-05T12:30:00.000Z') });
+    expect(a.items[2].next).toBeUndefined();
+    expect((await t.inbox.agenda('fora@example.com')).body).toMatchObject({ items: [] });
+    expect((await t.inbox.agenda('sem@example.com')).body).toMatchObject({ linked: false });
+
+    const ref = a.items[1].ref;
+    expect((await post(t, 'vera@example.com', ref, { draft: 'd' })).status).toBe(403);
+    expect((await post(t, 'ana@example.com', ref, { draft: 'd' }, 'https://evil.example.com')).status).toBe(403);
+    expect((await post(t, 'ana@example.com', ref, {})).status).toBe(400);
+    expect((await post(t, 'ana@example.com', 'ffffffffffffffff', { draft: 'd' })).status).toBe(404);
+    expect((await post(t, 'ana@example.com', ref, { draft: 'd' })).status).toBe(200);
+    expect(t.writes.at(-1)).toMatchObject({ key: 'ana', method: 'POST', path: '/routines/r1/run', body: { source: 'manual' } });
+    const key = (t.writes.at(-1)!.body as { idempotencyKey: string }).idempotencyKey;
+    await post(t, 'ana@example.com', ref, { draft: 'd' });
+    expect((t.writes.at(-1)!.body as { idempotencyKey: string }).idempotencyKey).toBe(key);
+    expect(t.audit.filter((e) => e.kind === 'agenda-run').map((e) => e.result)).toContain('attempt');
+  });
+
+  it('lê a execução em pedaços, recomeça quando muda e só para quem vê o agente', async () => {
+    const t = setup();
+    const ev = (o: unknown) => `${JSON.stringify({ stream: 'stdout', chunk: JSON.stringify(o) })}\n`;
+    t.state.log = ev({ type: 'acpx.text_delta', text: 'oi' });
+    const first = (await t.inbox.runLog('ana@example.com', 'paperclip:a1', null, 0)).body as RunView;
+    expect(first).toMatchObject({ linked: true, running: true, events: [{ kind: 'text', text: 'oi' }], next: t.state.log.length });
+    t.state.log += ev({ type: 'acpx.result', summary: 'fim' });
+    const more = (await t.inbox.runLog('ana@example.com', 'paperclip:a1', first.run!, first.next)).body as RunView;
+    expect(more.events).toEqual([{ kind: 'result', text: 'fim' }]);
+    t.state.run = 'run2';
+    t.state.log = ev({ type: 'acpx.text_delta', text: 'nova' });
+    const other = (await t.inbox.runLog('ana@example.com', 'paperclip:a1', first.run!, more.next)).body as RunView;
+    expect(other.run).not.toBe(first.run);
+    expect(other.events).toEqual([{ kind: 'text', text: 'nova' }]);
+    expect((await t.inbox.runLog('ana@example.com', 'paperclip:a2', null, 0)).status).toBe(404);
+    expect((await t.inbox.runLog('fora@example.com', 'paperclip:a1', null, 0)).status).toBe(404);
+    expect((await t.inbox.runLog('sem@example.com', 'paperclip:a1', null, 0)).body).toMatchObject({ linked: false });
+  });
+
+  it('rotas', () => {
+    expect(teamRoute('/api/team/agenda')).toEqual({ agenda: true });
+    expect(teamRoute('/api/team/agenda/0123456789abcdef/run')).toEqual({ agenda: true, ref: '0123456789abcdef' });
+    expect(teamRoute('/api/team/run/paperclip:abc-1')).toEqual({ run: 'paperclip:abc-1' });
+    for (const bad of ['/api/team/agenda/x/run', '/api/team/run/claude:abc', '/api/team/run/paperclip:../x']) expect(teamRoute(bad)).toBeUndefined();
+  });
+});
+
+describe('recentes', () => {
+  it('lista as concluídas mais novas primeiro e o comentário reabre a tarefa com o agente', async () => {
+    const t = setup();
+    const recent = (email: string) => t.inbox.list(email, 'recent').then((r) => r.body as InboxList);
+    const r = await recent('ana@example.com');
+    expect(r.items.map((i) => [i.title, i.kind, i.agent])).toEqual([['nova', 'done', 'Ada'], ['antiga', 'done', 'Ada']]);
+    expect((await recent('fora@example.com')).items).toEqual([]);
+    expect(await recent('sem@example.com')).toMatchObject({ linked: false });
+    t.state.issue = { status: 'done', assigneeAgentId: 'a1', updatedAt: 't1', description: 'feito' };
+    const d = (await t.inbox.detail('ana@example.com', r.items[0].ref)).body as InboxDetail;
+    expect(d).toMatchObject({ kind: 'done', comment: 'reopens', href: 'https://paperclip.example.com/T/issues/T-8' });
+    expect(d.approve).toBeUndefined();
+    expect(((await t.inbox.detail('vera@example.com', r.items[0].ref)).body as InboxDetail).comment).toBeUndefined();
+    const sent = await t.act('ana@example.com', r.items[0].ref, 'comment', { rev: d.rev, text: 'ajusta o título', draft: 'r1' });
+    expect(sent.status).toBe(200);
+    expect(t.writes.at(-1)).toMatchObject({ key: 'ana', method: 'POST', path: '/issues/d2/comments' });
+    expect((await t.act('ana@example.com', r.items[0].ref, 'approve', { rev: d.rev })).status).toBe(409);
+  });
+});
 
 describe('pendências de cada pessoa', () => {
   it('mostra só as dela, sem aprovações, e nada para conta fora da ACL ou sem chave', async () => {

@@ -843,11 +843,14 @@ export interface SessionCommand {
   source: 'builtin' | 'plugin' | 'user' | 'mcp';
 }
 
-/** Pendência da própria pessoa no Paperclip (modo equipe, specs/003-pendencias/). */
+/**
+ * Pendência da própria pessoa no Paperclip (modo equipe, specs/003-pendencias/) ou tarefa concluída da visão "Recentes"
+ * (`done`, specs/004-recentes-agenda-execucao/).
+ */
 export interface InboxItem {
   /** Referência opaca: o id do Paperclip não vai à página. */
   ref: string;
-  kind: 'review' | 'question' | 'blocked' | 'recovery' | 'other';
+  kind: 'review' | 'question' | 'blocked' | 'recovery' | 'other' | 'done';
   title: string;
   identifier?: string;
   since?: number;
@@ -857,6 +860,53 @@ export interface InboxItem {
   why?: string;
   account: string;
 }
+
+/** Rotina agendada do Paperclip (Agenda, specs/004-recentes-agenda-execucao/). */
+export interface AgendaItem {
+  /** Referência opaca: o id do Paperclip não vai à página. */
+  ref: string;
+  title: string;
+  account: string;
+  agent?: string;
+  /** Id do agente no escritório, para o card dele. */
+  agentId?: string;
+  /** Próxima execução (ms); ausente = pausada ou sem horário. */
+  next?: number;
+  /** Expressão cron e fuso, para dizer como se repete. */
+  cron?: string;
+  timezone?: string;
+  paused: boolean;
+  last?: { at: number; ok: boolean };
+}
+
+export interface AgendaList {
+  linked: boolean;
+  items: AgendaItem[];
+  at: number;
+}
+
+/** Um evento da execução de um agente (Execução): texto, ferramenta (sem a saída), resultado ou aviso. */
+export type RunEvent =
+  | { kind: 'text'; text: string }
+  | { kind: 'tool'; id: string; name?: string; status?: 'running' | 'done' | 'failed' }
+  | { kind: 'result'; text: string }
+  | { kind: 'note'; text: string };
+
+export interface RunView {
+  linked: boolean;
+  /** Referência opaca da execução: mudou = começou outra, a página recomeça a lista. */
+  run?: string;
+  status?: string;
+  running: boolean;
+  startedAt?: number;
+  finishedAt?: number;
+  events: RunEvent[];
+  /** Até onde o registro já foi lido: a página manda de volta no próximo pedido. */
+  next: number;
+}
+
+/** `mine` = pendências; `recent` = tarefas concluídas mais recentes. */
+export type InboxView = 'mine' | 'recent';
 
 export interface InboxList {
   /** false = a conta do Paperclip da pessoa ainda não está ligada. */
