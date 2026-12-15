@@ -347,7 +347,14 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   }));
   drawer.onLayoutChange = () => applyLayout();
 
-  const components: UiComponent[] = [inbox, agenda, recent, run, topbar, sidebar, drawer, terminal, pty, history, deliveries, feed, toasts, settings, empty, banner, tip, notifier, splash, timelapse, sound, day, projectCity, updateToaster, quotaToaster, worldDialog, popups, worldChip];
+  // Modo equipe: o cargo do agente do Paperclip embaixo do nome (o mundo não lê o acesso por conta própria).
+  let roles = false;
+  const roleLabels: UiComponent = {
+    render() {
+      if (team() !== roles) world.setOptions({ roles: (roles = team()) });
+    },
+  };
+  const components: UiComponent[] = [roleLabels, inbox, agenda, recent, run, topbar, sidebar, drawer, terminal, pty, history, deliveries, feed, toasts, settings, empty, banner, tip, notifier, splash, timelapse, sound, day, projectCity, updateToaster, quotaToaster, worldDialog, popups, worldChip];
   if (scene) components.push(scene);
   root.append(worldSocial.el);
   components.push(worldSocial);

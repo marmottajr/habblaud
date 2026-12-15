@@ -4,7 +4,6 @@
 // Organização: tudo o que flutua (placas, pílulas, balões, etiquetas) disputa espaço na tela.
 // Os itens são POSICIONADOS em ordem decrescente de prioridade (quem chega depois desvia, vira
 // só o ícone ou é descartado) e DESENHADOS em ordem crescente (o mais importante fica por cima).
-import { access } from '../../net/access';
 import { TILE } from '../../art/api';
 import type { WorldOptions } from '../api';
 import type { Camera } from '../camera';
@@ -294,7 +293,11 @@ export class Overlay {
    * `outDpr`: densidade do canvas em que os textos são escritos. Na economia de energia o mundo é desenhado em 1×
    * (camera.dpr = 1) e ampliado, mas nomes e balões continuam na densidade da tela.
    */
+  /** `WorldOptions.roles` do quadro atual. */
+  private roles = false;
+
   draw(now: number, opts: WorldOptions, sel: { agent: string | null; room: string | null; hover: string | null }, outDpr = this.camera.dpr): void {
+    this.roles = !!opts.roles;
     const { ctx, camera } = this;
     const dpr = camera.dpr;
     ctx.setTransform(outDpr, 0, 0, outDpr, 0, 0);
@@ -911,10 +914,10 @@ export class Overlay {
   /** Larguras das partes da etiqueta. O selo da ferramenta ("CODEX", "GROK"), como o "SUB", só aparece fora do modo compacto. */
   /**
    * O cargo, cortado para caber, ou '' (só agente do Paperclip no modo equipe, fora do modo compacto; o inteiro fica na
-   * dica). Fora do modo equipe uma ferramenta externa pode se chamar "paperclip": por isso o modo também conta.
+   * dica). Fora do modo equipe uma ferramenta externa pode se chamar "paperclip": por isso vale só com `opts.roles`.
    */
   private roleText(l: Label): string {
-    return !l.compact && !!access().inbox && l.ch.id.startsWith('paperclip:') && l.ch.info.role ? this.fit(ROLE_FONT, l.ch.info.role, ROLE_MAX_W) : '';
+    return !l.compact && this.roles && l.ch.id.startsWith('paperclip:') && l.ch.info.role ? this.fit(ROLE_FONT, l.ch.info.role, ROLE_MAX_W) : '';
   }
 
   private labelWidth(l: Label): { nameW: number; chipW: number; badgeW: number; codexW: number } {
