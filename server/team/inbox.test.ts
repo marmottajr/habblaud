@@ -53,7 +53,7 @@ function setup() {
     logBytes: undefined as number | undefined,
     keyGone: [] as string[],
     dropKey: '',
-    attentionDown: false };
+    attentionDown: false, onRoutines: undefined as undefined | (() => void) };
   const inbox = new TeamInbox({
     source: {
       companies: () => [{ companyId: 'co', account: 'c1' }, { companyId: 'outra', account: 'c1' }],
@@ -73,7 +73,9 @@ function setup() {
       if (path.includes('/issues?status=done')) return ok(state.done);
       if (path.endsWith('/routines')) {
         if (state.dropKey) state.keyGone.push(state.dropKey);
-        return ok(state.routines);
+        const r = ok(structuredClone(state.routines));
+        state.onRoutines?.();
+        return r;
       }
       if (path.includes('/heartbeat-runs?agentId=a1')) return ok([{ id: state.run, status: 'running', startedAt: '2026-01-02T03:00:00.000Z', logBytes: state.logBytes ?? Buffer.byteLength(state.log) }]);
       if (path.startsWith(`/heartbeat-runs/${state.run}/log`)) {
@@ -154,6 +156,10 @@ describe('agenda e execução', () => {
     expect(((await t.inbox.agenda('rui@example.com')).body as AgendaList).items.some((i) => i.canRun)).toBe(false);
     const writes = t.writes.length;
     expect((await post(t, 'rui@example.com', ref, { draft: 'r' })).status).toBe(403);
+    expect(t.writes.length).toBe(writes);
+    // Reatribuída durante as leituras para um agente fora da lista: não roda.
+    t.state.onRoutines = () => ((t.state.routines[0].assigneeAgentId = 'a9'), (t.state.onRoutines = undefined));
+    expect((await post(t, 'lia@example.com', ref, { draft: 'l' })).status).toBe(409);
     expect(t.writes.length).toBe(writes);
     expect(t.audit.filter((e) => e.kind === 'agenda-run').map((e) => e.result)).toContain('attempt');
     // Chave desligada durante as leituras: nada é enviado.
