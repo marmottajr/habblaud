@@ -62,7 +62,9 @@ export class Agenda implements UiComponent {
 
   /** A próxima rotina de um agente do escritório, da última leitura. */
   nextFor(agentId: string): AgendaItem | undefined {
-    return this.list?.items.find((i) => i.agentId === agentId && i.next !== undefined);
+    // Horário que já passou não é o próximo (a lista é relida de tempos em tempos).
+    const now = Date.now();
+    return this.list?.items.find((i) => i.agentId === agentId && i.next !== undefined && i.next > now);
   }
 
   private get isOpen(): boolean {
@@ -109,11 +111,11 @@ export class Agenda implements UiComponent {
         credentials: 'same-origin',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ draft: this.drafts.get(item.ref) ?? this.drafts.set(item.ref, crypto.randomUUID()).get(item.ref) }),
+        body: JSON.stringify({ draft: this.drafts.get(item.routine) ?? this.drafts.set(item.routine, crypto.randomUUID()).get(item.routine) }),
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (!res.ok || !data?.ok) throw new Error(data?.error ?? tr('o Paperclip não respondeu; confira lá antes de repetir'));
-      this.drafts.delete(item.ref);
+      this.drafts.delete(item.routine);
       this.notice = tr('"{0}" vai rodar agora.', [item.title]);
     } catch (e) {
       this.notice = e instanceof Error ? e.message : String(e);
@@ -150,8 +152,9 @@ export class Agenda implements UiComponent {
     const repeat = text && item.timezone && item.timezone !== local ? `${text} (${item.timezone})` : text;
     const last = item.last ? (item.last.ok ? tr('última: ok em {0}', [formatDateTime(item.last.at)]) : tr('última: falhou em {0}', [formatDateTime(item.last.at)])) : '';
     const meta = [item.agent, repeat, item.paused ? tr('pausada') : '', last].filter(Boolean).join(' · ');
-    const button = h('button', { class: 'ui-link-btn', type: 'button', text: tr('Rodar agora') });
-    button.addEventListener('click', () => void this.run(item, button));
+    // Só para quem opera a conta (o servidor confere de novo).
+    const button = item.canRun ? h('button', { class: 'ui-link-btn', type: 'button', text: tr('Rodar agora') }) : null;
+    button?.addEventListener('click', () => void this.run(item, button));
     return h(
       'div',
       { class: 'ui-inbox__item' },

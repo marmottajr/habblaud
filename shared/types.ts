@@ -863,10 +863,14 @@ export interface InboxItem {
 
 /** Rotina agendada do Paperclip (Agenda, specs/004-recentes-agenda-execucao/). */
 export interface AgendaItem {
-  /** Referência opaca: o id do Paperclip não vai à página. */
+  /** Referência opaca da linha (rotina e horário): o id do Paperclip não vai à página. */
   ref: string;
+  /** Referência opaca da rotina, igual nas linhas de cada horário dela. */
+  routine: string;
   title: string;
   account: string;
+  /** A pessoa pode mandar rodar agora (papel na conta; o servidor confere de novo). */
+  canRun: boolean;
   agent?: string;
   /** Id do agente no escritório, para o card dele. */
   agentId?: string;

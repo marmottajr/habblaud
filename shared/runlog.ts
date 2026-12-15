@@ -7,6 +7,8 @@ import type { RunEvent } from './types';
 const TEXT_MAX = 4000;
 const NAME_MAX = 200;
 const NOTE_MAX = 500;
+/** Texto do fim que espera o próximo pedido (caracteres); acima disso vai assim mesmo. */
+const HOLD_MAX = 2000;
 /** Eventos que a página guarda. */
 export const RUN_EVENTS_MAX = 400;
 
@@ -53,30 +55,41 @@ function event(line: Rec): RunEvent | undefined {
 
 /**
  * Eventos das linhas completas de `content` e quantos bytes elas ocupam (o resto é linha pela metade, lida no próximo
- * pedido).
+ * pedido). Com a execução em andamento, o texto do fim fica para o próximo pedido (até `HOLD_MAX`): um segredo partido
+ * entre dois pedaços só é reconhecido inteiro.
  */
-export function readRunLog(content: string): { events: RunEvent[]; consumed: number } {
-  const end = content.lastIndexOf('\n') + 1;
-  const events: RunEvent[] = [];
-  for (const raw of content.slice(0, end).split('\n')) {
+export function readRunLog(content: string, final = false): { events: RunEvent[]; consumed: number } {
+  const encoder = new TextEncoder();
+  const lines = content.slice(0, content.lastIndexOf('\n') + 1).split('\n').slice(0, -1);
+  const read: { e?: RunEvent; end: number }[] = [];
+  let bytes = 0;
+  for (const raw of lines) {
+    bytes += encoder.encode(`${raw}\n`).length;
     const line = raw.trim() ? parse(raw) : undefined;
-    const e = line && event(line);
-    if (e) mergeRunEvents(events, [e]);
+    read.push({ e: (line && event(line)) || undefined, end: bytes });
   }
-  return { events, consumed: new TextEncoder().encode(content.slice(0, end)).length };
+  let take = read.length;
+  if (!final) {
+    let i = read.length;
+    let held = 0;
+    for (; i > 0 && (!read[i - 1].e || read[i - 1].e!.kind === 'text'); i--) held += read[i - 1].e?.kind === 'text' ? (read[i - 1].e as { text: string }).text.length : 0;
+    if (held > 0 && held < HOLD_MAX) take = i;
+  }
+  const events = mergeRunEvents(
+    [],
+    read.slice(0, take).flatMap((r) => (r.e ? [r.e] : [])),
+  );
+  for (const e of events) if (e.kind === 'text') e.text = cut(e.text, TEXT_MAX);
+  return { events, consumed: take ? read[take - 1].end : 0 };
 }
 
 /** Junta eventos novos à lista: texto seguido vira um só e a ferramenta é atualizada pelo id. Guarda o final. */
 export function mergeRunEvents(list: RunEvent[], more: RunEvent[]): RunEvent[] {
   for (const e of more) {
     const last = list.at(-1);
-    // Texto seguido vira um só (mascarado de novo: um segredo pode vir partido em pedaços); passou do limite, outro.
+    // Texto seguido vira um só (a máscara é aplicada no fim, sobre o trecho inteiro); passou do limite, outro bloco.
     if (e.kind === 'text' && last?.kind === 'text' && last.text.length + e.text.length <= TEXT_MAX) {
-      last.text = maskSecrets(last.text + e.text);
-      continue;
-    }
-    if (e.kind === 'text') {
-      list.push({ kind: 'text', text: cut(e.text, TEXT_MAX) });
+      last.text += e.text;
       continue;
     }
     if (e.kind === 'tool') {

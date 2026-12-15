@@ -4,6 +4,7 @@
 // Organização: tudo o que flutua (placas, pílulas, balões, etiquetas) disputa espaço na tela.
 // Os itens são POSICIONADOS em ordem decrescente de prioridade (quem chega depois desvia, vira
 // só o ícone ou é descartado) e DESENHADOS em ordem crescente (o mais importante fica por cima).
+import { access } from '../../net/access';
 import { TILE } from '../../art/api';
 import type { WorldOptions } from '../api';
 import type { Camera } from '../camera';
@@ -908,9 +909,12 @@ export class Overlay {
   // =================================================================== etiquetas
 
   /** Larguras das partes da etiqueta. O selo da ferramenta ("CODEX", "GROK"), como o "SUB", só aparece fora do modo compacto. */
-  /** O cargo, cortado para caber, ou '' (só agente do Paperclip e fora do modo compacto; o inteiro fica na dica). */
+  /**
+   * O cargo, cortado para caber, ou '' (só agente do Paperclip no modo equipe, fora do modo compacto; o inteiro fica na
+   * dica). Fora do modo equipe uma ferramenta externa pode se chamar "paperclip": por isso o modo também conta.
+   */
   private roleText(l: Label): string {
-    return !l.compact && l.ch.id.startsWith('paperclip:') && l.ch.info.role ? this.fit(ROLE_FONT, l.ch.info.role, ROLE_MAX_W) : '';
+    return !l.compact && !!access().inbox && l.ch.id.startsWith('paperclip:') && l.ch.info.role ? this.fit(ROLE_FONT, l.ch.info.role, ROLE_MAX_W) : '';
   }
 
   private labelWidth(l: Label): { nameW: number; chipW: number; badgeW: number; codexW: number } {

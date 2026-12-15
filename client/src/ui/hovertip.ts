@@ -1,4 +1,5 @@
 // Dica flutuante do personagem sob o cursor: acompanha o personagem quadro a quadro.
+import { access } from '../net/access';
 import type { UiComponent, UiContext } from './context';
 import { h, setHidden, setText, setVariant } from './dom';
 import { formatDuration } from './format';
@@ -94,7 +95,8 @@ export class HoverTip implements UiComponent {
       return;
     }
     setText(this.name, a.name);
-    const role = a.id.startsWith('paperclip:') ? a.role : '';
+    // Só no modo equipe: fora dele uma ferramenta externa pode se chamar "paperclip".
+    const role = access().inbox && a.id.startsWith('paperclip:') ? a.role : '';
     setText(this.role, role);
     setHidden(this.role, !role);
     updateAccountChip(this.chip, this.ctx.account(a.account), a.account, a.provider);

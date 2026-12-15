@@ -122,7 +122,9 @@ export class Inbox implements UiComponent {
     this.el.style.top = `${Math.round(r.bottom + 8)}px`;
     this.el.style.right = `${Math.max(8, Math.round(innerWidth - r.right - 4))}px`;
     this.el.showPopover();
-    this.draw();
+    // A conversa que ficou aberta é relida: pode ter saído do acesso da pessoa.
+    if (this.detail) void this.open(this.detail.ref);
+    else this.draw();
     this.el.focus();
     void this.load();
   }
@@ -151,6 +153,11 @@ export class Inbox implements UiComponent {
       if (!this.list.linked && this.detail) this.back();
     } catch (e) {
       this.error = e instanceof Error ? e.message : String(e);
+      // Perdeu o acesso: a conversa aberta sai da tela.
+      if (e instanceof Refused && e.status === 403) {
+        this.list = null;
+        if (this.detail) this.back(this.error);
+      }
     }
     if (this.view === 'recent') {
       if (this.isOpen && !this.detail && !this.loading) this.draw();

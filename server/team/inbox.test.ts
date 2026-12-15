@@ -123,6 +123,8 @@ describe('agenda e execução', () => {
     ]);
     expect(a.items[1]).toMatchObject({ cron: '30 9 * * 1', timezone: 'America/Sao_Paulo', next: Date.parse('2026-01-05T12:30:00.000Z') });
     expect(a.items[2].next).toBeUndefined();
+    expect(a.items.every((i) => i.canRun)).toBe(true);
+    expect(((await t.inbox.agenda('vera@example.com')).body as AgendaList).items.some((i) => i.canRun)).toBe(false);
     expect((await t.inbox.agenda('fora@example.com')).body).toMatchObject({ items: [] });
     expect((await t.inbox.agenda('sem@example.com')).body).toMatchObject({ linked: false });
 
@@ -143,16 +145,19 @@ describe('agenda e execução', () => {
     const t = setup();
     const ev = (o: unknown) => `${JSON.stringify({ stream: 'stdout', chunk: JSON.stringify(o) })}\n`;
     t.state.log = ev({ type: 'acpx.text_delta', text: 'oi' });
+    // Rodando, o texto do fim espera o próximo evento.
+    expect((await t.inbox.runLog('ana@example.com', 'paperclip:a1', null, 0)).body).toMatchObject({ events: [], next: 0 });
+    t.state.log += ev({ type: 'acpx.tool_call', tag: 'tool_call', toolCallId: 'k', name: 'Bash' });
     const first = (await t.inbox.runLog('ana@example.com', 'paperclip:a1', null, 0)).body as RunView;
-    expect(first).toMatchObject({ linked: true, running: true, events: [{ kind: 'text', text: 'oi' }], next: t.state.log.length });
+    expect(first).toMatchObject({ linked: true, running: true, events: [{ kind: 'text', text: 'oi' }, { kind: 'tool', id: 'k' }], next: t.state.log.length });
     t.state.log += ev({ type: 'acpx.result', summary: 'fim' });
     const more = (await t.inbox.runLog('ana@example.com', 'paperclip:a1', first.run!, first.next)).body as RunView;
     expect(more.events).toEqual([{ kind: 'result', text: 'fim' }]);
     t.state.run = 'run2';
-    t.state.log = ev({ type: 'acpx.text_delta', text: 'nova' });
+    t.state.log = ev({ type: 'acpx.result', summary: 'nova' });
     const other = (await t.inbox.runLog('ana@example.com', 'paperclip:a1', first.run!, more.next)).body as RunView;
     expect(other.run).not.toBe(first.run);
-    expect(other.events).toEqual([{ kind: 'text', text: 'nova' }]);
+    expect(other.events).toEqual([{ kind: 'result', text: 'nova' }]);
     expect((await t.inbox.runLog('ana@example.com', 'paperclip:a2', null, 0)).status).toBe(404);
     expect((await t.inbox.runLog('fora@example.com', 'paperclip:a1', null, 0)).status).toBe(404);
     expect((await t.inbox.runLog('sem@example.com', 'paperclip:a1', null, 0)).body).toMatchObject({ linked: false });
@@ -183,6 +188,7 @@ describe('agenda e execução', () => {
     const a = (await t.inbox.agenda('ana@example.com')).body as AgendaList;
     expect(a.items.map((i) => i.cron)).toEqual(['0 9 * * *', '0 18 * * *']);
     expect(new Set(a.items.map((i) => i.ref)).size).toBe(2);
+    expect(new Set(a.items.map((i) => i.routine)).size).toBe(1);
   });
 
   it('rotas', () => {

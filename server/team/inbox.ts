@@ -155,6 +155,12 @@ export class TeamInbox {
     this.now = deps.now ?? Date.now;
   }
 
+  /** A ACL de agora, conferida de novo depois das chamadas ao Paperclip. */
+  private allowedNow(email: string, account: string): boolean {
+    const set = this.deps.acl.accountsOf(email);
+    return !!set && allows(set, account);
+  }
+
   private forget(email: string): void {
     this.cache.delete(`mine|${email}`);
     this.cache.delete(`recent|${email}`);
@@ -218,7 +224,8 @@ export class TeamInbox {
     }
     if (view === 'recent') out.sort((a, b) => (b.item.since ?? 0) - (a.item.since ?? 0));
     this.cache.set(`${view}|${email}`, { at: this.now(), me: mine.me, list: out });
-    return out;
+    // A permissão pode ter mudado durante as leituras.
+    return out.filter((e) => this.allowedNow(email, e.account));
   }
 
   /** O item das duas visões com esta referência (pendências primeiro). */
@@ -631,9 +638,11 @@ export class TeamInbox {
             companyId: c.companyId,
             item: {
               ref,
+              routine: opaque(`${c.companyId}|routine|${id}`),
               title: shown(str(r.title) ?? tr('sem título'), 200),
               account: c.account,
               paused,
+              canRun: this.deps.acl.roleOf(email, c.account) !== 'viewer',
               ...(agent ? { agent } : {}),
               ...(office ? { agentId: office } : {}),
               ...(Number.isFinite(next) ? { next } : {}),
@@ -645,8 +654,8 @@ export class TeamInbox {
         }
       }
     }
-    // As próximas primeiro; pausadas e sem horário no fim.
-    return out.sort((a, b) => (a.item.next ?? Infinity) - (b.item.next ?? Infinity));
+    // As próximas primeiro; pausadas e sem horário no fim. A permissão pode ter mudado durante as leituras.
+    return out.filter((r) => this.allowedNow(email, r.item.account)).sort((a, b) => (a.item.next ?? Infinity) - (b.item.next ?? Infinity));
   }
 
   async agenda(email: string): Promise<ActionReply> {
@@ -694,9 +703,12 @@ export class TeamInbox {
       if (this.busy.has(lock)) return done(fail(409, tr('essa ação já está em andamento')));
       this.busy.add(lock);
       try {
+        // A chave pode ter sido trocada ou desligada durante as leituras: confere antes de escrever.
+        const again = await this.mine(email);
+        if (!again || again.me !== mine.me || !again.companies.has(found.companyId) || this.deps.acl.roleOf(email, log.account) === 'viewer') return done(fail(409, tr('o item mudou; confira antes de agir')));
         if (!entry('attempt', 0)) return done(fail(503, tr('o registro de ações está indisponível; nada foi feito')));
         // A chave vem do clique (`draft`): se a resposta se perder, o reenvio não roda de novo.
-        const r = await mine.call('POST', `/routines/${enc(found.id)}/run`, { source: 'manual', idempotencyKey: stableUuid(email, found.id, draft) });
+        const r = await again.call('POST', `/routines/${enc(found.id)}/run`, { source: 'manual', idempotencyKey: stableUuid(email, found.id, draft) });
         return done(r.status >= 200 && r.status < 300 ? { status: 200, body: { ok: true } } : refused(r.status));
       } finally {
         this.busy.delete(lock);
@@ -729,19 +741,24 @@ export class TeamInbox {
       let at = continuing ? offset : Number.isSafeInteger(size) ? Math.max(0, size - LOG_CHUNK) : 0;
       let align = !continuing && at > 0;
       const status = str(latest.status) ?? '';
+      const running = status === 'running' || status === 'queued';
       const events: RunView['events'] = [];
       // Atrasado (registro crescendo rápido): até alguns pedaços por pedido.
       for (let i = 0; i < LOG_CHUNKS_MAX; i++) {
         const log = rec(await this.get(mine.call, `/heartbeat-runs/${enc(id)}/log?offset=${at}&limitBytes=${LOG_CHUNK}${align ? '&alignStartToRecord=true' : ''}`));
         const content = typeof log.content === 'string' ? log.content : '';
         const bytes = new TextEncoder().encode(content).length;
-        const read = readRunLog(content);
+        const read = readRunLog(content, !running);
         mergeRunEvents(events, read.events);
-        // Alinhado, o Paperclip pode ter pulado o começo: o que vale é o próximo offset dele.
-        const start = align && typeof log.nextOffset === 'number' ? log.nextOffset - bytes : at;
+        const end = typeof log.nextOffset === 'number' && Number.isSafeInteger(log.nextOffset) ? log.nextOffset : at + bytes;
+        // Caractere cortado no fim do pedaço: o tamanho recontado aqui não é o do Paperclip.
+        const exact = !content.endsWith('\uFFFD');
+        // Alinhado, o Paperclip pode ter pulado o começo: o início é o fim dele menos o que veio.
+        const start = align ? (exact ? end - bytes : undefined) : at;
         align = false;
-        // Linha maior que o pedaço: pula o pedaço; o resto dela não é JSON e é ignorado no próximo.
-        at = start + (read.consumed || (bytes >= LOG_CHUNK ? bytes : 0));
+        // Sem como saber o início (ou linha maior que o pedaço): segue do fim do Paperclip; o resto da linha não é
+        // JSON e é ignorado no próximo pedido.
+        at = start !== undefined && read.consumed ? start + read.consumed : start !== undefined && bytes < LOG_CHUNK ? start : end;
         if (bytes < LOG_CHUNK) break;
       }
       // A permissão pode ter mudado durante as leituras.
@@ -753,7 +770,7 @@ export class TeamInbox {
         linked: true,
         run: ref,
         status,
-        running: status === 'running' || status === 'queued',
+        running,
         ...(Number.isFinite(started) ? { startedAt: started } : {}),
         ...(Number.isFinite(finished) ? { finishedAt: finished } : {}),
         events,

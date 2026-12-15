@@ -85,11 +85,16 @@ export class RunPanel implements UiComponent {
       const res = await fetch(`/api/team/run/${this.agentId}${q}`, { credentials: 'same-origin', cache: 'no-store' });
       const data = (await res.json().catch(() => null)) as (RunView & { error?: string }) | null;
       if (mine !== this.seq) return;
-      if (!res.ok || !data || !('events' in data)) throw new Error(data?.error ?? tr('o Paperclip não respondeu; confira lá antes de repetir'));
-      if (!data.linked) {
-        setText(this.status, tr('Sua conta do Paperclip ainda não está ligada ao escritório. Peça ao administrador.'));
+      // Sem acesso (conta desligada, ACL ou alcance da chave): o que já estava na tela sai.
+      if (res.status === 403 || res.status === 404 || data?.linked === false) {
+        this.run = undefined;
+        this.next = 0;
+        this.events = [];
+        this.list.replaceChildren();
+        setText(this.status, data?.linked === false ? tr('Sua conta do Paperclip ainda não está ligada ao escritório. Peça ao administrador.') : (data?.error ?? tr('agente não encontrado')));
         return;
       }
+      if (!res.ok || !data || !('events' in data)) throw new Error(data?.error ?? tr('o Paperclip não respondeu; confira lá antes de repetir'));
       // Outra execução começou: a lista recomeça.
       if (data.run !== this.run) this.events = [];
       this.run = data.run;
