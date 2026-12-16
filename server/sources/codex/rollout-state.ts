@@ -17,6 +17,8 @@ export interface CodexState {
   /** Formato: o do session_meta; sem ele, deduzido (o primeiro item paginated ou evento legacy decide). */
   mode?: HistoryMode;
   model?: string;
+  /** Perfil nas instruções do principal. null indica que o turno voltou ao agente padrão. */
+  mainProfile?: string | null;
   gitBranch?: string;
   /** Primeira instrução (título da sessão), já mascarada e cortada. */
   title?: string;

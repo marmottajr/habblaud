@@ -10,6 +10,11 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Alterado
+
+- **Agentes do Codex:** o nome do perfil informado pelo Codex aparece em destaque na lista, na gaveta e nas etiquetas do escritório. A dica mostra também o nome do personagem. Contribuição de @saulotarsobc (#307)
+- **Agente principal do Codex:** quando o Codex omite o perfil, o Habblaud reconhece o nome indicado nas instruções do turno por `Habblaud-Agent` ou por um link para um único perfil TOML. Contribuição de @saulotarsobc (#307)
+
 ## [1.0.10] - 2026-12-15
 
 ### Adicionado

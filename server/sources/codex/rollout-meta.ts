@@ -1,6 +1,6 @@
 // Metadados que o rollout do Codex traz fora da conversa: o session_meta (1ª linha: formato, cwd, versão, branch,
 // subagente e thread pai) e o uso do plano (`rate_limits` do token_count, em janelas por duração).
-import { truncate } from '../../../shared/activity';
+import { maskedCut, truncate } from '../../../shared/activity';
 import type { AccountUsage, UsageWindowInfo } from '../../../shared/types';
 import { num, rec, str, toMs, type Rec } from './rollout-util';
 
@@ -9,6 +9,30 @@ const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 export function isThreadId(v: unknown): v is string {
   return typeof v === 'string' && THREAD_ID.test(v);
+}
+
+// O VS Code envia o corpo do .agent.md sem o cabeçalho YAML. Só o nome declarado
+// pode ir para a tela. Não lemos o arquivo apontado nem guardamos as instruções.
+const PROFILE_HEADER = /^Habblaud-Agent:[ \t]*([^\r\n]*)/i;
+const PROFILE_LINK = /\[(?:perfil|profile|profil) ([^\]\r\n]{1,40})\]\((?:\.\.?\/)*\.codex\/agents\/[\w.-]+\.toml\)/iu;
+const PROFILE_NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]{0,39}$/u;
+
+/** Só para developer_instructions. Citar um colega ou listar perfis não identifica o principal. */
+export function profileFromInstructions(text: string): string | null {
+  let name = PROFILE_HEADER.exec(text.trimStart())?.[1];
+  if (name === undefined) {
+    // Agentes que encaminham as instruções a um perfil TOML por um link Markdown.
+    const path = '.codex/agents/';
+    const pos = text.indexOf(path);
+    if (pos < 0 || text.lastIndexOf(path) !== pos || !text.includes('developer_instructions')) return null;
+    name = PROFILE_LINK.exec(text)?.[1];
+  }
+  return profileName(name);
+}
+
+export function profileName(name?: string): string | null {
+  const label = name?.trim();
+  return label && PROFILE_NAME.test(label) ? maskedCut(label, 40) : null;
 }
 
 // ------------------------------------------------------------------ session_meta
@@ -97,7 +121,8 @@ export function parseSessionMeta(payload: Rec, at?: number): RolloutMeta {
   const nickname = str(src.spawn ? looseGet(src.spawn, 'agent_nickname') : undefined) ?? str(payload.agent_nickname);
   const role = str(src.spawn ? (looseGet(src.spawn, 'agent_role') ?? looseGet(src.spawn, 'agent_type')) : undefined) ?? str(payload.agent_role);
   if (nickname) meta.agentNickname = truncate(nickname, 40);
-  if (role) meta.agentRole = truncate(role, 40);
+  const profile = profileName(role);
+  if (profile) meta.agentRole = profile;
   const agentPath = str(src.spawn ? looseGet(src.spawn, 'agent_path') : undefined);
   if (agentPath && AGENT_PATH.test(agentPath)) meta.agentPath = agentPath;
   const historyStart = num(payload.subagent_history_start_ordinal);

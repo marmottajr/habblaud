@@ -3,6 +3,7 @@ import type { AccountInfo, AgentInfo, RoomInfo, ShellJob } from '../../../shared
 import {
   accountsOf,
   activityFallback,
+  agentNameTip,
   aggregateTasks,
   computeCounters,
   displayStatus,
@@ -70,6 +71,12 @@ const agents: AgentInfo[] = [
   agent({ id: 'ana', name: 'Ana', roomId: 'loja', status: 'waiting', statusSince: 20 }),
 ];
 const snap = { rooms, agents, accounts };
+
+it('a dica associa o perfil ao personagem sem repetir nomes iguais', () => {
+  expect(agentNameTip({ name: 'Marina', codexProfileName: 'Revisão' })).toBe('Revisão · Marina');
+  expect(agentNameTip({ name: 'Marina', codexProfileName: 'Marina' })).toBe('Marina');
+  expect(agentNameTip({ name: 'Marina' })).toBe('Marina');
+});
 
 describe('computeCounters', () => {
   it('conta salas, agentes presentes, trabalhando, subagentes ativos e esperando', () => {

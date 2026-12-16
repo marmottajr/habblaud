@@ -1718,6 +1718,12 @@
   font-weight: 650;
 }
 
+.ui-agent__name--profile {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: none;
+}
+
 /* O nome tem prioridade: o selo de papel encolhe com reticências. */
 .ui-agent .ui-role {
   display: block;

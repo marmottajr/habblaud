@@ -8,6 +8,7 @@ import type { Activity, AgentStatus } from '../../../shared/types';
 import { networkTarget } from '../../permissions/codex';
 import { parseRolloutName, samePath } from './files';
 import { codexAgentPath, describeCodexTool, isThreadId } from './rollout';
+import { profileName } from './rollout-meta';
 import { newTracker, type CodexAccount, type CodexSourceOptions, type ThreadTracker } from './source-types';
 
 const HOOK_EVENTS = new Set([
@@ -146,7 +147,7 @@ export class CodexHooks {
       t.kind = 'sub';
       t.parentThreadId = parent;
     }
-    if (agentType) t.hookRole ??= agentType;
+    if (agentType) t.hookRole ??= profileName(agentType) ?? undefined;
     if (t.inOffice && !this.src.opts.office.has(t.key)) t.inOffice = false;
     if (launchedBy && !parent && t.launchedBy === undefined) {
       t.launchedBy = launchedBy;

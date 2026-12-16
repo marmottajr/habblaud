@@ -92,6 +92,7 @@ export interface OfficeDeps {
 export interface TranscriptSummary {
   title?: string;
   subagentRole?: string;
+  codexProfileName?: string;
   tasks: TaskItem[];
   /** Pergunta de fim de turno esperando resposta (AgentInfo.reply). */
   reply?: PendingReply;
@@ -754,6 +755,7 @@ export class Office {
     } else if (t.subagentRole !== undefined) {
       set('role', t.subagentRole);
     }
+    if (info.provider === 'codex') set('codexProfileName', t.codexProfileName);
     set('tasks', t.tasks.map((x) => ({ ...x })));
     set('reply', t.reply ? { ...t.reply, options: t.reply.options.map((o) => ({ ...o })) } : undefined);
     set('stats', { ...t.stats });
