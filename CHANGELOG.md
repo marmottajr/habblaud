@@ -10,6 +10,17 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Contexto usado por agente.** Os detalhes de um agente do Claude Code ganham a linha **Contexto** (ex.:
+  "154 k de 200 k (77%)") e o cartão dele na lista lateral, uma barrinha fina que fica âmbar acima de 60% e vermelha
+  acima de 85%: dá para ver de relance quem está perto de compactar. O número é a entrada da última resposta (o que a
+  conversa ocupa agora), diferente dos tokens de entrada, que somam a sessão inteira, e cai junto depois de uma
+  compactação. A janela vem do próprio Claude Code, pelo tap de statusline (`npm run usage:install`), que passa a gravar
+  também `~/.habblaud/usage/context/<sessão>.json` com só o tamanho da janela; sem ela (com o mod, por exemplo) aparecem
+  só os tokens, sem porcentagem nem barrinha, em vez de um palpite pelo modelo. Codex, Grok e agentes externos ficam
+  sem. Para esconder: **Configurações › Escritório › Contexto usado**. Contribuição de @roblesleo (#308).
+
 ### Alterado
 
 - **Agentes do Codex:** o nome do perfil informado pelo Codex aparece em destaque na lista, na gaveta e nas etiquetas do escritório. A dica mostra também o nome do personagem. Contribuição de @saulotarsobc (#307)

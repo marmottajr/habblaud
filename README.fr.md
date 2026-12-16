@@ -927,6 +927,13 @@ prévient que sur des chiffres actuels (pas sur des lectures anciennes, des comp
 timelapse) et reste silencieux : pas de son ni de notification du navigateur. Désactivez-le dans
 **Réglages › Alertes › Alertes de limite d'utilisation**.
 
+**Contexte utilisé.** Chaque agent principal de Claude Code montre dans ses détails la part de la fenêtre de contexte
+que la conversation occupe en ce moment (**Contexte** : « 154 k sur 200 k (77 %) ») et, sur sa carte dans la barre
+latérale, une petite barre qui passe à l'ambre au-dessus de 60 % et au rouge au-dessus de 85 %. La valeur est l'entrée
+de la dernière réponse et redescend juste après un compactage. La fenêtre vient de Claude Code via la dérivation de
+statusline ; sans elle, seuls les tokens s'affichent, sans pourcentage ni barre. Masquez-le dans
+**Réglages › Bureau › Contexte utilisé**.
+
 <details>
 <summary><b>Détails de la dérivation et du cache de /usage</b></summary>
 
@@ -939,6 +946,9 @@ timelapse) et reste silencieux : pas de son ni de notification du navigateur. D�
 - La dérivation transmet le même JSON à votre statusline (sa sortie et son code de sortie restent inchangés) et
   n'enregistre **que** `{accountId, configDir, fetchedAt, five_hour, seven_day}` — ni prompts, ni coûts, ni chemins de
   projet. Tout échec de capture est ignoré : la statusline ne casse jamais à cause de Habblaud.
+- Pour le **Contexte utilisé**, la dérivation enregistre aussi `context/<session>.json` dans le même dossier, avec
+  **seulement** `{sessionId, contextWindow, fetchedAt}` (la taille de la fenêtre de contexte de la session). Les fichiers
+  des sessions inactives depuis plus d'une semaine sont supprimés.
 
 | Source | Fonctionnement |
 | --- | --- |

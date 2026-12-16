@@ -896,6 +896,12 @@ Habblaud shows a warning toast, once per account and window until it resets. It 
 stale readings, demo accounts or the timelapse), and it is silent: no sound and no browser notification. Turn it off in
 **Settings › Alerts › Usage limit alerts**.
 
+**Context used.** Each Claude Code main agent shows in its details how much of the context window the conversation
+fills right now (**Context**: "154 k of 200 k (77%)") and, on its card in the sidebar, a small bar that turns amber
+above 60% and red above 85%. The value is the input of the latest response and drops right after a compaction. The
+window comes from Claude Code through the statusline tap; without it, only the tokens are shown, with no percentage or
+bar. Hide it in **Settings › Office › Context used**.
+
 <details>
 <summary><b>Details of the tap and the /usage cache</b></summary>
 
@@ -907,6 +913,9 @@ stale readings, demo accounts or the timelapse), and it is silent: no sound and 
 - The tap passes the same JSON on to your statusline (output and exit code are still its own) and writes **only**
   `{accountId, configDir, fetchedAt, five_hour, seven_day}` — no prompts, costs or project paths. Any
   failure while capturing is ignored: the statusline never breaks because of Habblaud.
+- For **Context used**, the tap also writes `context/<session>.json` in the same folder, with **only**
+  `{sessionId, contextWindow, fetchedAt}` (the size of the session's context window). Files of sessions idle for more
+  than a week are deleted.
 
 | Source | How it works |
 | --- | --- |

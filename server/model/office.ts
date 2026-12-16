@@ -4,6 +4,7 @@
 import type {
   AccountInfo,
   Activity,
+  AgentContext,
   AgentDetail,
   AgentInfo,
   AgentStats,
@@ -97,6 +98,8 @@ export interface TranscriptSummary {
   /** Pergunta de fim de turno esperando resposta (AgentInfo.reply). */
   reply?: PendingReply;
   stats: AgentStats;
+  /** Contexto ocupado agora (AgentInfo.context); só a fonte do Claude Code informa, e só para o principal. */
+  context?: AgentContext;
   model?: string;
   gitBranch?: string;
   permissionMode?: string;
@@ -450,6 +453,7 @@ export class Office {
     info.sessionId = sessionId;
     info.tasks = [];
     info.stats = zeroStats();
+    delete info.context;
     delete info.title;
     this.addActivity(id, { id: `${id}#clear:${++this.seq}`, at: this.now(), ...SPECIAL.cleared() }, true);
     this.markDirty();
@@ -759,6 +763,7 @@ export class Office {
     set('tasks', t.tasks.map((x) => ({ ...x })));
     set('reply', t.reply ? { ...t.reply, options: t.reply.options.map((o) => ({ ...o })) } : undefined);
     set('stats', { ...t.stats });
+    set('context', t.context ? { ...t.context } : undefined);
     set('model', t.model);
     set('gitBranch', t.gitBranch);
     set('permissionMode', t.permissionMode);

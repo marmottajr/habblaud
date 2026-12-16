@@ -12,6 +12,7 @@ import {
   mergePrefix,
   parseLine,
   parseTaskNotification,
+  postCompactTokens,
   scanPrefix,
   titleOf,
   type LineResult,
@@ -160,6 +161,71 @@ describe('parseLine — compactações', () => {
     // Só a fronteira de verdade conta (e as anteriores não deixaram resíduo).
     feed(s, [L.system('compact_boundary')]);
     expect(s.stats.compactions).toBe(1);
+  });
+});
+
+describe('parseLine — contexto atual', () => {
+  const use = (input: number, cacheRead: number, cacheCreation: number, output = 10) => ({
+    input_tokens: input,
+    cache_read_input_tokens: cacheRead,
+    cache_creation_input_tokens: cacheCreation,
+    output_tokens: output,
+  });
+
+  it('CONTEXT-01: é a entrada da ÚLTIMA resposta (input + cache read + cache creation), não a soma da sessão', () => {
+    const s = createTranscriptState();
+    expect(s.contextTokens).toBeUndefined();
+    feed(s, [
+      L.assistant([L.text('a')], { msgId: 'm1', usage: use(5, 40_000, 2_000) }),
+      L.assistant([L.text('b')], { msgId: 'm2', usage: use(3, 42_000, 1_500) }),
+    ]);
+    expect(s.contextTokens).toBe(43_503);
+    expect(s.stats.tokensIn).toBe(42_005 + 43_503);
+  });
+
+  it('CONTEXT-02: linhas repetidas da mesma mensagem não fazem o valor voltar; mensagem sintética (uso zerado) não conta', () => {
+    const s = createTranscriptState();
+    feed(s, [
+      L.assistant([L.thinking()], { msgId: 'm1', usage: use(2, 90_000, 500) }),
+      L.assistant([L.tool('x', 'Bash', { command: 'ls' })], { msgId: 'm1', usage: use(2, 90_000, 0) }),
+      L.assistant([L.text('No response requested.')], { msgId: 'syn', model: '<synthetic>', usage: use(0, 0, 0, 0) }),
+    ]);
+    expect(s.contextTokens).toBe(90_502);
+  });
+
+  it('CONTEXT-03: depois de uma compactação cai para o que sobrou (postTokens) e segue a próxima resposta', () => {
+    const s = createTranscriptState();
+    const r = feed(s, [
+      L.assistant([L.text('a')], { msgId: 'm1', usage: use(1, 960_000, 9_000) }),
+      L.system('compact_boundary', { compactMetadata: { trigger: 'auto', preTokens: 969_063, postTokens: 25_177 } }),
+    ]);
+    expect(r[1].changed).toBe(true);
+    expect(s.contextTokens).toBe(25_177);
+    feed(s, [L.assistant([L.text('b')], { msgId: 'm2', usage: use(4, 25_000, 3_000) })]);
+    expect(s.contextTokens).toBe(28_004);
+  });
+
+  it('CONTEXT-04: compactação sem postTokens deixa o contexto desconhecido (nunca o valor de antes)', () => {
+    const s = createTranscriptState();
+    feed(s, [L.assistant([L.text('a')], { msgId: 'm1', usage: use(1, 150_000, 0) }), L.system('compact_boundary', { compactMetadata: { trigger: 'manual' } })]);
+    expect(s.contextTokens).toBeUndefined();
+    expect(postCompactTokens({ postTokens: 12.4 })).toBe(12);
+    for (const bad of [undefined, null, {}, { postTokens: -1 }, { postTokens: '10' }, { postTokens: Number.NaN }]) expect(postCompactTokens(bad)).toBeUndefined();
+  });
+
+  it('CONTEXT-05: linhas de cadeia lateral (subagente no mesmo arquivo, formato antigo) não mudam o contexto do principal', () => {
+    const s = createTranscriptState();
+    feed(s, [
+      L.assistant([L.text('a')], { msgId: 'm1', usage: use(1, 30_000, 0) }),
+      L.assistant([L.text('sub')], { msgId: 'm2', agentId: 'sub-1', usage: use(1, 5_000, 0) }),
+    ]);
+    expect(s.contextTokens).toBe(30_001);
+  });
+
+  it('CONTEXT-06: também na leitura sem atividades (prefixo do arquivo)', () => {
+    const s = createTranscriptState();
+    parseLine(s, L.assistant([L.text('a')], { msgId: 'm1', usage: use(1, 7_000, 0) }), { idPrefix: 'acc:1', now: T0, activities: false });
+    expect(s.contextTokens).toBe(7_001);
   });
 });
 
@@ -536,6 +602,33 @@ describe('janela final + prefixo em segundo plano', () => {
       expect(state.stats.toolCalls).toBe(3);
       // 'mx' foi contada só pela janela (uso final); 'p1' veio do prefixo.
       expect(state.stats.tokensOut).toBe(tailTokensOut + 5);
+    } finally {
+      tmp.cleanup();
+    }
+  });
+
+  it('CONTEXT-07: o contexto da janela vale; o do prefixo só entra se a janela não teve resposta nem compactação', async () => {
+    const tmp = tempDir();
+    try {
+      const file = join(tmp.dir, 's.jsonl');
+      const use = (cacheRead: number) => ({ input_tokens: 1, output_tokens: 1, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: 0 });
+      const prefixLines = [L.assistant([L.text('antiga')], { msgId: 'p1', usage: use(180_000) })];
+      const prefixText = prefixLines.map((l) => `${l}\n`).join('');
+      const end = Buffer.byteLength(prefixText);
+      const run = async (tailLines: string[]) => {
+        writeFileSync(file, prefixText + tailLines.map((l) => `${l}\n`).join(''));
+        const tail = new FileTail(file);
+        tail.offset = end;
+        const state = createTranscriptState({ trackPrefix: true });
+        for (const line of tail.read().lines) parseLine(state, line, { idPrefix: 'a', now: T0 });
+        const prefix = await scanPrefix(file, end, new Set(state.firstMsgIds));
+        mergePrefix(state, prefix.state);
+        return state.contextTokens;
+      };
+      expect(await run([L.assistant([L.text('nova')], { msgId: 't1', usage: use(20_000) })])).toBe(20_001);
+      expect(await run([L.prompt('oi')])).toBe(180_001);
+      // Compactação na janela sem postTokens: desconhecido, e o valor velho do prefixo não volta.
+      expect(await run([L.system('compact_boundary', { compactMetadata: { trigger: 'manual' } })])).toBeUndefined();
     } finally {
       tmp.cleanup();
     }

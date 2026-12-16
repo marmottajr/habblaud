@@ -909,6 +909,12 @@ cada conta. Confira com `npm run mod:status`. Em versões anteriores do Claude C
 leituras antigas, contas de demonstração nem no timelapse) e é silencioso: sem som e sem notificação do navegador.
 Desligue em **Configurações › Avisos › Avisos de limite de uso**.
 
+**Contexto usado.** Cada agente principal do Claude Code mostra nos detalhes quanto da janela de contexto a conversa
+ocupa agora (**Contexto**: "154 k de 200 k (77%)") e, no cartão da lista lateral, uma barrinha que fica âmbar acima
+de 60% e vermelha acima de 85%. O valor é a entrada da última resposta e cai junto depois de uma compactação. A janela
+vem do Claude Code pelo tap de statusline; sem ela, aparecem só os tokens, sem porcentagem nem barrinha. Esconda em
+**Configurações › Escritório › Contexto usado**.
+
 <details>
 <summary><b>Detalhes do tap e do cache do /usage</b></summary>
 
@@ -920,6 +926,9 @@ Desligue em **Configurações › Avisos › Avisos de limite de uso**.
 - O tap repassa o mesmo JSON ao seu statusline (saída e código de saída continuam os dele) e grava **somente**
   `{accountId, configDir, fetchedAt, five_hour, seven_day}` — nada de prompts, custos ou caminhos de projeto. Qualquer
   falha na captura é ignorada: o statusline nunca quebra por causa do Habblaud.
+- Para o **Contexto usado**, o tap grava também `context/<sessão>.json` na mesma pasta, com **somente**
+  `{sessionId, contextWindow, fetchedAt}` (o tamanho da janela de contexto da sessão). Arquivos de sessões paradas há
+  mais de uma semana são apagados.
 
 | Fonte | Como funciona |
 | --- | --- |

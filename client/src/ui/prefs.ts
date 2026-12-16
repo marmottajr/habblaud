@@ -27,6 +27,8 @@ export interface UiPrefs {
   browserNotifications: boolean;
   /** Toast quando uma janela de uso (5 h ou semana) de uma conta chega a 80% e a 95%. */
   quotaAlerts: boolean;
+  /** Contexto ocupado (Claude Code): barrinha no cartão da lista lateral e linha "Contexto" na gaveta. Ligado por padrão. */
+  contextUsage: boolean;
   sidebarOpen: boolean;
   feedOpen: boolean;
   /** Lista de tarefas aberta no rodapé do terminal (recolhida, fica só a contagem e o passo atual). */
@@ -52,6 +54,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   sounds: DEFAULT_SOUND_SETTINGS,
   browserNotifications: false,
   quotaAlerts: true,
+  contextUsage: true,
   sidebarOpen: true,
   feedOpen: true,
   termTasksOpen: true,
@@ -84,6 +87,7 @@ export function sanitizePrefs(raw: unknown): UiPrefs {
     sounds: sanitizeSoundSettings(o.sounds),
     browserNotifications: bool(o.browserNotifications, d.browserNotifications),
     quotaAlerts: bool(o.quotaAlerts, d.quotaAlerts),
+    contextUsage: bool(o.contextUsage, d.contextUsage),
     sidebarOpen: bool(o.sidebarOpen, d.sidebarOpen),
     feedOpen: bool(o.feedOpen, d.feedOpen),
     termTasksOpen: bool(o.termTasksOpen, d.termTasksOpen),
