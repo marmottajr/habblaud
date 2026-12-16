@@ -10,6 +10,8 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+## [1.0.11] - 2026-12-16
+
 ### Adicionado
 
 - **Contexto usado por agente.** Os detalhes de um agente do Claude Code ganham a linha **Contexto** (ex.:
@@ -1295,7 +1297,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.10...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.11...HEAD
+[1.0.11]: https://github.com/marmottajr/habblaud/compare/v1.0.10...v1.0.11
 [1.0.10]: https://github.com/marmottajr/habblaud/compare/v1.0.9...v1.0.10
 [1.0.9]: https://github.com/marmottajr/habblaud/compare/v1.0.8...v1.0.9
 [1.0.8]: https://github.com/marmottajr/habblaud/compare/v1.0.7...v1.0.8
