@@ -173,6 +173,13 @@ export interface TranscriptState {
   reply?: PendingReply;
   stats: AgentStats;
   costSeen: boolean;
+  /**
+   * Contexto ocupado agora: a entrada (input + cache read + cache creation) da última resposta do assistente ou, logo
+   * depois de uma compactação, o tamanho que sobrou (`postTokens`). Ausente = ainda não se sabe.
+   */
+  contextTokens?: number;
+  /** A janela lida já disse algo sobre o contexto (resposta ou compactação): o prefixo do arquivo é mais antigo. */
+  contextSeen?: boolean;
   model?: string;
   gitBranch?: string;
   permissionMode?: string;
@@ -285,6 +292,13 @@ function toMs(v: unknown): number | undefined {
   if (typeof v !== 'string') return undefined;
   const t = Date.parse(v);
   return Number.isNaN(t) ? undefined : t;
+}
+
+/** Tokens que sobraram depois de uma compactação (`compactMetadata.postTokens`), se vierem num número válido. */
+export function postCompactTokens(meta: unknown): number | undefined {
+  if (!meta || typeof meta !== 'object') return undefined;
+  const v = (meta as Record<string, unknown>).postTokens;
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined;
 }
 
 function textOf(content: unknown): string {
@@ -473,6 +487,9 @@ class LineParser {
     const tout = n(r.output_tokens);
     const s = this.s;
     if (s.skipUsage?.has(msgId)) return;
+    // Contexto atual = a entrada da última resposta (zerada nas mensagens sintéticas, que não chamam o modelo). Fica de
+    // fora o que veio de uma cadeia lateral (transcripts antigos, com os subagentes no mesmo arquivo).
+    if (tin > 0 && this.j.isSidechain !== true) this.setContext(Math.max(tin, s.usageByMsg.get(msgId)?.tin ?? 0));
     if (s.firstMsgIds && s.firstMsgIds.size < FIRST_MSG_IDS && !s.usageByMsg.has(msgId)) s.firstMsgIds.add(msgId);
     // Linhas da mesma mensagem repetem o uso (às vezes parcial): conta só o acréscimo.
     const prev = s.usageByMsg.get(msgId) ?? { tin: 0, tout: 0 };
@@ -484,6 +501,15 @@ class LineParser {
       s.stats.tokensOut += dOut;
       this.changed();
     }
+  }
+
+  private setContext(tokens: number | undefined): void {
+    const s = this.s;
+    s.contextSeen = true;
+    if (s.contextTokens === tokens) return;
+    if (tokens === undefined) delete s.contextTokens;
+    else s.contextTokens = tokens;
+    this.changed();
   }
 
   private assistant(): void {
@@ -801,6 +827,9 @@ class LineParser {
         // Fora do push: ele sai cedo sem activities, e o prefixo dos subagentes também conta.
         this.s.stats.compactions = (this.s.stats.compactions ?? 0) + 1;
         this.changed();
+        // O contexto cai junto: o tamanho que sobrou, quando o Claude Code informa (`compactMetadata.postTokens`);
+        // sem ele, fica desconhecido até a próxima resposta (nunca o valor de antes da compactação).
+        if (this.j.isSidechain !== true) this.setContext(postCompactTokens(this.j.compactMetadata));
         this.push(SPECIAL.compact());
         return;
       case 'api_error':
@@ -955,6 +984,11 @@ export function mergePrefix(state: TranscriptState, prefix: TranscriptState): vo
   state.stats.tokensOut += prefix.stats.tokensOut;
   state.stats.subagents += prefix.stats.subagents;
   if (prefix.stats.compactions) state.stats.compactions = (state.stats.compactions ?? 0) + prefix.stats.compactions;
+  // Contexto: vale o mais recente. Só vem do prefixo quando a janela do fim não teve resposta nem compactação.
+  if (!state.contextSeen && prefix.contextSeen) {
+    state.contextSeen = true;
+    if (prefix.contextTokens !== undefined) state.contextTokens = prefix.contextTokens;
+  }
   if (!state.costSeen && prefix.costSeen) {
     state.costSeen = true;
     if (prefix.stats.costUSD !== undefined) state.stats.costUSD = prefix.stats.costUSD;

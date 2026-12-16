@@ -14,7 +14,7 @@ setQuiet(true);
 
 const CWD = '/projetos/loja';
 
-function setup(opts: { tailBytes?: number; platform?: NodeJS.Platform } = {}) {
+function setup(opts: { tailBytes?: number; platform?: NodeJS.Platform; windows?: Map<string, number> } = {}) {
   const tmp = tempDir();
   const home = tmp.dir;
   const dir = join(home, '.claude');
@@ -42,7 +42,7 @@ function setup(opts: { tailBytes?: number; platform?: NodeJS.Platform } = {}) {
   late.office = office;
   const alive = new Set<number>();
   const windowsAlive = new Set<number>();
-  const watcher = new ClaudeWatcher({ accounts, office, inDocker: false, now, isAlive: (pid) => alive.has(pid), isWindowsAlive: (pid) => windowsAlive.has(pid), watch: false, tailBytes: opts.tailBytes, platform: opts.platform });
+  const watcher = new ClaudeWatcher({ accounts, office, inDocker: false, now, isAlive: (pid) => alive.has(pid), isWindowsAlive: (pid) => windowsAlive.has(pid), watch: false, tailBytes: opts.tailBytes, platform: opts.platform, contextWindows: opts.windows && { get: (id) => opts.windows!.get(id) } });
   const notices: Notice[] = [];
 
   const ctx = {
@@ -137,6 +137,35 @@ describe('ClaudeWatcher', () => {
     c.advance(60_000);
     c.poll();
     expect(c.agent('.claude:300')?.status).toBe('offline');
+  });
+
+  it('contexto do principal: tokens da última resposta, janela só quando o Claude Code informa, e cai na compactação', () => {
+    c.watcher.stop();
+    const windows = new Map<string, number>();
+    c = setup({ windows });
+    const use = (cacheRead: number) => ({ input_tokens: 2, output_tokens: 9, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: 1_000 });
+    writeLines(c.transcript('sess-c'), [
+      L.prompt('oi', { at: c.now() - 5000 }),
+      L.assistant([L.text('olá')], { at: c.now() - 4000, msgId: 'm1', usage: use(150_000) }),
+    ]);
+    c.openSession(100, 'sess-c');
+    c.watcher.boot();
+    expect(c.agent('.claude:100')?.context).toEqual({ tokens: 151_002 });
+    // A janela chega pelo statusline, sem linha nova no transcript.
+    windows.set('sess-c', 200_000);
+    c.poll();
+    expect(c.agent('.claude:100')?.context).toEqual({ tokens: 151_002, window: 200_000 });
+    appendLines(c.transcript('sess-c'), [L.system('compact_boundary', { compactMetadata: { trigger: 'auto', preTokens: 151_002, postTokens: 20_000 } })]);
+    c.poll();
+    expect(c.agent('.claude:100')?.context).toEqual({ tokens: 20_000, window: 200_000 });
+    // O subagente não tem a barra.
+    c.subFile('sess-c', 'x1', { agentType: 'Explore', description: 'procura' }, [L.assistant([L.text('achei')], { agentId: 'x1', msgId: 's1', usage: use(9_000) })]);
+    appendLines(c.transcript('sess-c'), [L.assistant([L.tool('t1', 'Agent', { description: 'procura', subagent_type: 'Explore', prompt: 'x' })], { msgId: 'm2', usage: use(20_000) })]);
+    c.poll();
+    const sub = c.agents().find((a) => a.kind === 'sub');
+    expect(sub).toBeDefined();
+    expect(sub?.context).toBeUndefined();
+    expect(c.agent('.claude:100')?.context).toEqual({ tokens: 21_002, window: 200_000 });
   });
 
   it('boot: sessão aberta vira agente principal com sala, título e atividade, sem avisos', () => {

@@ -194,6 +194,8 @@ const MERGED_ACCOUNTS: Array<Pick<DemoAccount, 'short' | 'name' | 'color'>> = [
 const MERGED_CODEX_ACCOUNT: Pick<DemoAccount, 'short' | 'name' | 'color'> = { short: 'Z', name: 'Demo Codex', color: '#f06fa0' };
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
+/** Janela de contexto das sessões fictícias do Claude Code que a "informam". */
+const DEMO_CONTEXT_WINDOW = 200_000;
 /** Uso do Codex com mais de 30 min (sem sessão rodando) aparece como antigo, como no servidor. */
 const CODEX_STALE_MS = 30 * MINUTE;
 /** Mensagem para uma sessão ociosa do Codex: o dono consulta a fila a cada ~10 s (entra entre 2 e 8 s, no demo). */
@@ -654,6 +656,12 @@ export class DemoSimulator {
     if (codex) info.provider = 'codex';
     // Abertura: o 1º agente do Claude Code já foi compactado 2 vezes, para a gaveta mostrar a linha (sem gastar o sorteio).
     if (!codex && warm && k === 0) info.stats.compactions = 2;
+    // Contexto ocupado (só Claude Code), pelo hash do id para não gastar o sorteio: janela de 200 mil, menos numa sessão
+    // a cada quatro, que fica sem janela conhecida (só os tokens, como sem o tap de statusline).
+    if (!codex) {
+      const h = hash32(`ctx:${id}`);
+      info.context = h % 4 === 3 ? { tokens: 18_000 + (h % 60_000) } : { tokens: 18_000 + (h % 150_000), window: DEMO_CONTEXT_WINDOW };
+    }
     const a: SimAgent = {
       info,
       project,
@@ -1025,7 +1033,17 @@ export class DemoSimulator {
       u.five = Math.min(100, u.five + 0.01 + a.rng() * 0.02);
       u.week = Math.min(100, u.week + 0.001 + a.rng() * 0.002);
     }
-    a.info.stats.tokensIn += Math.floor(2_000 + a.rng() * 12_000);
+    const tin = Math.floor(2_000 + a.rng() * 12_000);
+    a.info.stats.tokensIn += tin;
+    // O contexto cresce com cada resposta e cai numa compactação perto do fim da janela.
+    const ctx = a.info.context;
+    if (ctx) {
+      ctx.tokens += Math.floor(tin / 8);
+      if (ctx.tokens > (ctx.window ?? DEMO_CONTEXT_WINDOW) * 0.92) {
+        ctx.tokens = 20_000 + (ctx.tokens % 10_000);
+        a.info.stats.compactions = (a.info.stats.compactions ?? 0) + 1;
+      }
+    }
     a.info.stats.tokensOut += Math.floor(80 + a.rng() * 900);
     if (a.info.stats.costUSD !== undefined) a.info.stats.costUSD = +(a.info.stats.costUSD + a.rng() * 0.04).toFixed(4);
     if (d.kind === 'edit' || d.kind === 'write') {
@@ -1080,6 +1098,7 @@ function structuredCloneAgent(a: AgentInfo): AgentInfo {
     stats: { ...a.stats },
     activity: a.activity ? { ...a.activity } : undefined,
   };
+  if (a.context) c.context = { ...a.context };
   if (a.shells) c.shells = a.shells.map((j) => ({ ...j }));
   if (a.reply) c.reply = { ...a.reply, options: a.reply.options.map((o) => ({ ...o })) };
   if (a.permission) {

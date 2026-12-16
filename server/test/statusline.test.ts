@@ -1,7 +1,7 @@
 // Tap de statusline (scripts/statusline-tap.mjs, testado como processo de verdade) e o instalador
 // (scripts/statusline-install.ts). Tudo com HOME e config dirs FALSOS em pastas temporárias.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -144,6 +144,54 @@ describe('statusline-tap.mjs', { timeout: 20_000 }, () => {
     const changed = JSON.parse(readFileSync(file, 'utf8'));
     expect(changed.five_hour.utilization).toBe(43);
     expect(changed.seven_day).toBeUndefined();
+  });
+
+  describe('janela de contexto da sessão', () => {
+    const withWindow = (size: unknown, over: Record<string, unknown> = {}) =>
+      statusJson({ context_window: { total_input_tokens: 15_234, total_output_tokens: 4_521, context_window_size: size, used_percentage: 8 }, ...over });
+    const ctxFile = (id = 'sess-1') => join(usageDir, 'context', `${id}.json`);
+
+    it('grava SÓ {sessionId, contextWindow, fetchedAt} em context/<sessão>.json, com modo 600; o arquivo de uso não muda', () => {
+      tap([], withWindow(1_000_000));
+      const rec = JSON.parse(readFileSync(ctxFile(), 'utf8'));
+      expect(Object.keys(rec).sort()).toEqual(['contextWindow', 'fetchedAt', 'sessionId']);
+      expect(rec).toMatchObject({ sessionId: 'sess-1', contextWindow: 1_000_000 });
+      if (HAS_POSIX_MODES) expect(statSync(ctxFile()).mode & 0o777).toBe(0o600);
+      const raw = readFileSync(ctxFile(), 'utf8');
+      for (const leak of ['total_cost_usd', '/x/proj', 'claude-teste', '15234', 'conta2']) expect(raw).not.toContain(leak);
+      const usage = JSON.parse(readFileSync(join(usageDir, '.claude-conta2.json'), 'utf8'));
+      expect(Object.keys(usage).sort()).toEqual(['accountId', 'configDir', 'fetchedAt', 'five_hour', 'seven_day']);
+    });
+
+    it('grava a janela mesmo sem rate_limits (conta sem plano) e só regrava quando ela muda', () => {
+      tap([], withWindow(200_000, { rate_limits: undefined }));
+      expect(readdirSync(usageDir)).toEqual(['context']);
+      const first = JSON.parse(readFileSync(ctxFile(), 'utf8'));
+      tap([], withWindow(200_000, { rate_limits: undefined }));
+      expect(JSON.parse(readFileSync(ctxFile(), 'utf8')).fetchedAt).toBe(first.fetchedAt);
+      tap([], withWindow(1_000_000, { rate_limits: undefined }));
+      expect(JSON.parse(readFileSync(ctxFile(), 'utf8')).contextWindow).toBe(1_000_000);
+    });
+
+    it('janela implausível ou id de sessão que não serve de nome de arquivo: nada é gravado', () => {
+      for (const bad of [0, -5, 12.5, 'muito', null, 500, 1e12]) tap([], withWindow(bad, { rate_limits: undefined }));
+      tap([], withWindow(200_000, { rate_limits: undefined, session_id: '../fora' }));
+      tap([], withWindow(200_000, { rate_limits: undefined, session_id: 42 }));
+      expect(existsSync(usageDir)).toBe(false);
+    });
+
+    it('uma sessão nova apaga as janelas de sessões paradas há mais de uma semana (só arquivos <id>.json)', () => {
+      const dir = join(usageDir, 'context');
+      mkdirSync(dir, { recursive: true });
+      const old = (Date.now() - 8 * 24 * 3_600_000) / 1000;
+      for (const name of ['velha.json', 'nao-e-nossa.txt']) {
+        writeFileSync(join(dir, name), '{}');
+        utimesSync(join(dir, name), old, old);
+      }
+      writeFileSync(join(dir, 'recente.json'), '{}');
+      tap([], withWindow(200_000));
+      expect(readdirSync(dir).sort()).toEqual(['nao-e-nossa.txt', 'recente.json', 'sess-1.json']);
+    });
   });
 
   it.skipIf(process.platform === 'win32')('originalShell fora do Windows: o shell padrão do Node (/bin/sh)', () => {

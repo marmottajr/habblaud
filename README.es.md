@@ -908,6 +908,12 @@ al 95%, Habblaud muestra un aviso (toast), una vez por cuenta y ventana hasta qu
 actuales (no con lecturas antiguas, cuentas de demostración ni en el timelapse) y es silencioso: sin sonido y sin
 notificación del navegador. Desactívalo en **Configuración › Avisos › Avisos de límite de uso**.
 
+**Contexto usado.** Cada agente principal de Claude Code muestra en sus detalles cuánto de la ventana de contexto ocupa
+ahora la conversación (**Contexto**: "154 k de 200 k (77%)") y, en su tarjeta de la barra lateral, una barrita que se
+vuelve ámbar por encima del 60% y roja por encima del 85%. El valor es la entrada de la última respuesta y baja justo
+después de una compactación. La ventana viene de Claude Code a través del tap de statusline; sin ella, solo se muestran
+los tokens, sin porcentaje ni barrita. Ocúltalo en **Configuración › Oficina › Contexto usado**.
+
 <details>
 <summary><b>Detalles del tap y de la caché de /usage</b></summary>
 
@@ -919,6 +925,9 @@ notificación del navegador. Desactívalo en **Configuración › Avisos › Avi
 - El tap le pasa el mismo JSON a tu statusline (la salida y el código de salida siguen siendo los suyos) y guarda
   **solamente** `{accountId, configDir, fetchedAt, five_hour, seven_day}`: nada de prompts, costos ni rutas de
   proyecto. Cualquier fallo en la captura se ignora: el statusline nunca se rompe por culpa de Habblaud.
+- Para el **Contexto usado**, el tap también guarda `context/<sesión>.json` en la misma carpeta, con **solamente**
+  `{sessionId, contextWindow, fetchedAt}` (el tamaño de la ventana de contexto de la sesión). Los archivos de sesiones
+  paradas desde hace más de una semana se borran.
 
 | Fuente | Cómo funciona |
 | --- | --- |

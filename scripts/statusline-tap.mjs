@@ -9,7 +9,9 @@
 //
 // 1. lê todo o stdin;
 // 2. se houver rate_limits, grava <HABBLAUD_USAGE_DIR ou ~/.habblaud/usage>/<pasta da conta>.json com
-//    SÓ {accountId, configDir, fetchedAt, five_hour, seven_day} (nada mais do stdin, por privacidade);
+//    SÓ {accountId, configDir, fetchedAt, five_hour, seven_day} (nada mais do stdin, por privacidade); e, se houver
+//    context_window.context_window_size, grava <mesma pasta>/context/<session_id>.json com SÓ
+//    {sessionId, contextWindow, fetchedAt}: o tamanho da janela, para o escritório mostrar a porcentagem do contexto;
 // 3. roda o comando original com o MESMO stdin, herdando stdout/stderr, e sai com o código dele (no shell em que o
 //    Claude Code o rodaria: ver originalShell).
 //    Sem comando original, não imprime nada.
@@ -18,13 +20,17 @@
 // statusline nunca pode quebrar nem ficar lento por causa do Habblaud. Instalação automática
 // (com backup do settings.json): npm run usage:install.
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Valores idênticos gravados há menos que isto não são regravados. */
 const MIN_REWRITE_MS = 10_000;
+/** Subpasta com a janela de contexto de cada sessão (lida em server/accounts/context-window.ts). */
+const CONTEXT_SUBDIR = 'context';
+/** Arquivos de janela de sessões paradas há mais que isto são apagados quando uma sessão nova grava o seu. */
+const CONTEXT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Comando original: tudo depois de `--` (o instalador põe entre aspas simples o que não for trivial). */
 export function originalCommand(argv) {
@@ -95,6 +101,62 @@ export function writeUsage(rec, dir, now) {
   return true;
 }
 
+/**
+ * Registro da janela de contexto da sessão (ou undefined, sem `session_id` utilizável ou sem
+ * `context_window.context_window_size` plausível). Só o tamanho da janela: o quanto está ocupado o Habblaud lê no
+ * transcript, que acompanha cada resposta e cai junto numa compactação.
+ */
+export function contextRecord(input, now) {
+  if (!input || typeof input !== 'object') return undefined;
+  const id = input.session_id;
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) return undefined;
+  const cw = input.context_window;
+  const raw = cw && typeof cw === 'object' ? cw.context_window_size : undefined;
+  const size = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+  if (typeof size !== 'number' || !Number.isInteger(size) || size < 1_000 || size > 100_000_000) return undefined;
+  return { sessionId: id, contextWindow: size, fetchedAt: now };
+}
+
+/** Grava a janela da sessão (atômico, modo 600) só quando ela muda. Devolve false quando nada precisou mudar. */
+export function writeContext(rec, dir, now) {
+  const sub = join(dir, CONTEXT_SUBDIR);
+  const file = join(sub, `${rec.sessionId}.json`);
+  let fresh = true;
+  try {
+    const prev = JSON.parse(readFileSync(file, 'utf8'));
+    fresh = false;
+    if (prev.sessionId === rec.sessionId && prev.contextWindow === rec.contextWindow) return false;
+  } catch {
+    // primeiro registro da sessão (ou ilegível): grava
+  }
+  mkdirSync(sub, { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(rec)}\n`, { mode: 0o600 });
+  renameSync(tmp, file);
+  if (fresh) pruneContext(sub, now);
+  return true;
+}
+
+/** Apaga os arquivos de janela de sessões paradas há mais de uma semana (só os nossos: <id>.json). */
+export function pruneContext(sub, now) {
+  let names;
+  try {
+    names = readdirSync(sub);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!/^[A-Za-z0-9_-]{1,128}\.json$/.test(name)) continue;
+    const p = join(sub, name);
+    try {
+      const st = statSync(p);
+      if (st.isFile() && now - st.mtimeMs > CONTEXT_MAX_AGE_MS) unlinkSync(p);
+    } catch {
+      // sumiu ou sem permissão: fica
+    }
+  }
+}
+
 function isFile(p) {
   try {
     return statSync(p).isFile();
@@ -124,9 +186,18 @@ export function originalShell(env = process.env) {
 /** A captura: nunca lança. */
 export function tap(stdinText, env = process.env, now = Date.now()) {
   try {
-    if (!stdinText || !stdinText.includes('rate_limits')) return false;
-    const rec = usageRecord(JSON.parse(stdinText), now, env);
-    return rec ? writeUsage(rec, usageDirOf(env), now) : false;
+    if (!stdinText || (!stdinText.includes('rate_limits') && !stdinText.includes('context_window'))) return false;
+    const input = JSON.parse(stdinText);
+    const dir = usageDirOf(env);
+    let wrote = false;
+    try {
+      const ctx = contextRecord(input, now);
+      if (ctx) wrote = writeContext(ctx, dir, now);
+    } catch {
+      // a janela é um extra: falhar aqui não impede o uso do plano
+    }
+    const rec = usageRecord(input, now, env);
+    return (rec ? writeUsage(rec, dir, now) : false) || wrote;
   } catch {
     return false;
   }

@@ -10,6 +10,7 @@ import { existsSync, readdirSync, readFileSync, statSync, watch, type FSWatcher 
 import { join, sep } from 'node:path';
 import { SPECIAL } from '../../shared/activity';
 import type { Activity, AgentStatus, SourceInfo } from '../../shared/types';
+import type { ContextWindowLookup } from '../accounts/context-window';
 import type { AccountsService } from '../accounts/service';
 import { errMsg, log } from '../log';
 import type { Office, TranscriptSummary } from '../model/office';
@@ -63,6 +64,8 @@ export interface WatcherOptions {
   platform?: NodeJS.Platform;
   /** Desliga o fs.watch (testes). */
   watch?: boolean;
+  /** Janela de contexto de cada sessão (tap de statusline); sem isto, o contexto vai sem porcentagem. */
+  contextWindows?: ContextWindowLookup;
 }
 
 /**
@@ -121,6 +124,8 @@ interface SessionTracker {
   entry: RegistryEntry;
   sessionId: string;
   transcriptPath?: string;
+  /** Janela de contexto que o Claude Code informou para esta sessão (opts.contextWindows), se houver. */
+  contextWindow?: number;
   nextResolveAt: number;
   tail?: FileTail;
   state: TranscriptState;
@@ -465,6 +470,23 @@ export class ClaudeWatcher implements AgentSource {
       if (r.lines.length) this.applyMainSummary(t);
       if (!r.more) break;
     }
+    // A janela chega pelo statusline, que roda depois da resposta: pode mudar sem linha nova no transcript.
+    if (this.syncContextWindow(t)) this.applyMainSummary(t);
+  }
+
+  /** Relê a janela de contexto da sessão; true = mudou. */
+  private syncContextWindow(t: SessionTracker): boolean {
+    const lookup = this.opts.contextWindows;
+    if (!lookup) return false;
+    let next: number | undefined;
+    try {
+      next = lookup.get(t.sessionId);
+    } catch {
+      next = undefined;
+    }
+    if (next === t.contextWindow) return false;
+    t.contextWindow = next;
+    return true;
   }
 
   /**
@@ -553,6 +575,10 @@ export class ClaudeWatcher implements AgentSource {
     if (s.gitBranch) summary.gitBranch = s.gitBranch;
     if (s.permissionMode) summary.permissionMode = s.permissionMode;
     if (s.reply) summary.reply = s.reply;
+    if (s.contextTokens !== undefined) {
+      this.syncContextWindow(t);
+      summary.context = t.contextWindow !== undefined ? { tokens: s.contextTokens, window: t.contextWindow } : { tokens: s.contextTokens };
+    }
     if (s.lastAt !== undefined) summary.lastAt = s.lastAt;
     this.opts.office.applyTranscript(t.key, summary);
   }

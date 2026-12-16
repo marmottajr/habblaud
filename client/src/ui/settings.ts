@@ -243,6 +243,12 @@ export class SettingsPopover implements UiComponent {
           flip('powerSave'),
         ),
         sw('carArrivals', tr('Chegada de carro'), tr('Alguns agentes chegam de carro pela rua; desligado, todos sobem pelo elevador.'), flip('carArrivals')),
+        sw(
+          'contextUsage',
+          tr('Contexto usado'),
+          tr('Quanto da janela de contexto cada agente do Claude Code já ocupou: uma barrinha no cartão da lista e a linha "Contexto" nos detalhes. Sem a janela informada pelo Claude Code (tap de statusline), só os tokens.'),
+          flip('contextUsage'),
+        ),
       ),
       h(
         'div',
