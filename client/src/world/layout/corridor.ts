@@ -5,6 +5,9 @@ import type { AreaLayout } from './types';
 
 export const CORRIDOR_ID = 'core:corredor';
 
+/** Linha do corredor (tile y absoluto) da porta de vidro automática a oeste: CORRIDOR_Y + 2. O tile (0, linha) segue bloqueado. */
+export const ENTRANCE_ROW = CORRIDOR_Y + 2;
+
 const TALL = ['ficus', 'palm', 'monstera', 'bonsai'] as const;
 const SMALL = ['fern', 'succulent', 'flower'] as const;
 /** Passadeira: uma família de cor só (azul-acinzentado discreto), com leve variação de tom. */
@@ -16,7 +19,7 @@ export function layoutCorridor(cols: number): AreaLayout {
   b.floor('concrete', 0, 0, w, CORRIDOR_H, 501);
   // fachadas de vidro nas pontas do corredor (entrada principal a oeste)
   for (let ly = 0; ly < CORRIDOR_H; ly++) {
-    b.furn('glass_partition', 0, ly, ly === 0 || ly === CORRIDOR_H - 1 ? 'end' : 'v', { order: 0.1 });
+    if (CORRIDOR_Y + ly !== ENTRANCE_ROW) b.furn('glass_partition', 0, ly, ly === 0 || ly === CORRIDOR_H - 1 ? 'end' : 'v', { order: 0.1 });
     b.furn('glass_partition', w - 1, ly, ly === 0 || ly === CORRIDOR_H - 1 ? 'end' : 'v', { order: 0.1 });
   }
   b.walk(1, 0, w - 2, CORRIDOR_H);

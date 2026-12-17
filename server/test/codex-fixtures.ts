@@ -29,6 +29,7 @@ export interface MetaOpts {
   sessionId?: string;
   branch?: string;
   threadSource?: string;
+  agentRole?: string;
 }
 
 export interface RateLimitsOpts {
@@ -56,6 +57,7 @@ export const R = {
     };
     if (o.history !== null) payload.history_mode = o.history ?? 'paginated';
     if (o.threadSource) payload.thread_source = o.threadSource;
+    if (o.agentRole) payload.agent_role = o.agentRole;
     return line('session_meta', payload, o.at ?? Date.now());
   },
   turnContext(o: { at?: number; cwd?: string; model?: string } = {}): string {

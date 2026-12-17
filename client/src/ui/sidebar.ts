@@ -5,6 +5,7 @@ import type { AccountInfo, AgentInfo } from '../../../shared/types';
 import { roomTheme } from '../art';
 import type { UiComponent, UiContext } from './context';
 import { moveAgent, orderAgents } from './agentorder';
+import { contextView } from './context-usage';
 import { moveRoom, orderRooms } from './roomorder';
 import { h, iconButton, KeyedList, setAttr, setHidden, setStyleVar, setText, setTitle } from './dom';
 import { plural, shortPath } from './format';
@@ -33,6 +34,8 @@ interface NodeRefs {
   term: HTMLButtonElement;
   /** Linha + atalho: arrastável para reordenar os agentes da sala. */
   head: HTMLElement;
+  /** Barrinha do contexto ocupado (ui/context-usage.ts), dentro da coluna de texto do cartão. */
+  ctxBar: HTMLElement;
   subsWrap: HTMLElement;
   subsCaption: HTMLElement;
   subs: KeyedList<AgentInfo>;
@@ -385,6 +388,10 @@ export class Sidebar implements UiComponent {
 
   private createNode(n: AgentNode): HTMLElement {
     const row = createAgentRow(n.agent, (id) => this.pick(id));
+    // Barrinha do contexto ocupado, embaixo do texto do cartão (só principais do Claude Code com a janela conhecida).
+    const ctxFill = h('span', { class: 'ui-ctxbar__fill' });
+    const ctxBar = h('span', { class: 'ui-ctxbar', hidden: true, attrs: { role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100' } }, ctxFill);
+    row.querySelector('.ui-agent__main')?.append(ctxBar);
     const subsCaption = h('span', { class: 'ui-subs__caption' });
     const subsList = h('ul', { class: 'ui-subs__list' });
     const subsWrap = h('div', { class: 'ui-subs', hidden: true }, subsCaption, subsList);
@@ -408,13 +415,14 @@ export class Sidebar implements UiComponent {
         setStyleVar(li2, '--ui-sub-level', String(this.nodeRefs.get(li)?.levels.get(a.id) ?? 1));
       },
     });
-    this.nodeRefs.set(li, { row, head, term, subsWrap, subsCaption, subs, levels: new Map() });
+    this.nodeRefs.set(li, { row, head, term, ctxBar, subsWrap, subsCaption, subs, levels: new Map() });
     return li;
   }
 
   private updateNode(li: HTMLElement, n: AgentNode): void {
     const r = this.nodeRefs.get(li)!;
     this.updateRow(r.row, n.agent);
+    this.updateContextBar(r.ctxBar, n.agent);
     r.head.dataset.id = n.agent.id;
     r.head.dataset.room = n.agent.roomId;
     const router = this.ctx.terminals;
@@ -438,6 +446,21 @@ export class Sidebar implements UiComponent {
     }
     r.levels = subLevels(n.subs);
     r.subs.sync(n.subs);
+  }
+
+  private updateContextBar(bar: HTMLElement, a: AgentInfo): void {
+    const v = contextView(a, this.ctx.prefs.contextUsage);
+    const show = v?.pct !== undefined;
+    setHidden(bar, !show);
+    if (!v || v.pct === undefined) return;
+    setStyleVar(bar, '--pct', String(v.pct));
+    bar.classList.toggle('is-ok', v.level === 'ok');
+    bar.classList.toggle('is-warn', v.level === 'warn');
+    bar.classList.toggle('is-crit', v.level === 'crit');
+    const label = tr('Contexto: {0}', [v.text]);
+    setTitle(bar, label);
+    setAttr(bar, 'aria-label', label);
+    setAttr(bar, 'aria-valuenow', String(v.pct));
   }
 
   private updateRow(row: HTMLElement, a: AgentInfo): void {

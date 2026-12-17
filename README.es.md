@@ -689,6 +689,16 @@ local, es decir, con Habblaud accesible únicamente desde la propia computadora 
 
 ### Codex
 
+El nombre del perfil tiene prioridad sobre el del personaje en la lista, los detalles y las etiquetas de la oficina.
+Si Codex omite el perfil del agente principal, escribe `Habblaud-Agent: Revisión` en la primera línea del cuerpo del
+`.agent.md`, después del encabezado YAML. Usa hasta 40 caracteres, empezando por una letra o un número. Se admiten
+letras, números, espacios, puntos, guiones y guiones bajos. El perfil aparece cuando Codex registra las instrucciones
+en `developer_instructions` en la configuración del turno.
+
+Habblaud también reconoce instrucciones que mencionan `developer_instructions` y enlazan a un único perfil, como
+`[perfil Revisión](../../.codex/agents/revision.toml)`. La línea `Habblaud-Agent` tiene prioridad sobre el enlace.
+Habblaud usa el texto del enlace sin abrir el archivo TOML. El personaje de la sala conserva su nombre guardado.
+
 Las sesiones de Codex (CLI o app) aparecen como las de Claude Code: personaje, sala del proyecto, actividad, tareas,
 subagentes, terminal e historial, uso de las ventanas del plan y **Mi día** (solo tokens: Codex no informa el costo). El
 chip de la cuenta de Codex es hueco y lleva el sello **CODEX**.
@@ -737,10 +747,20 @@ chip de la cuenta de Codex es hueco y lleva el sello **CODEX**.
   entra en la cola de la sesión y Codex lo toma cuando termina lo que está haciendo (hasta unos 10 segundos después). En
   modo Node, el propio Habblaud ejecuta el comando; **en Docker**, deja `npm run codex:bridge` en ejecución en el Mac
   (el contenedor no ve tu Codex).
-- **Uso del plan:** viene de los propios archivos de Codex y solo se renueva mientras alguna sesión está en ejecución
-  (sin sesión abierta, Habblaud vuelve a leer cada minuto, para captar una sesión corta que ya se cerró); la tarjeta
-  muestra solo los medidores que tiene el plan (en un plan solo semanal, solo la semana), la antigüedad de los números
-  y "sin cuota" cuando el workspace se quedó sin créditos.
+- **Uso del plan:** con los hooks, al principio y al final de cada sesión y al final de cada turno, el hook le pregunta
+  al propio Codex, en segundo plano (`codex app-server`, `account/rateLimits/read`, que no ejecuta ningún modelo), y
+  envía los números a `POST /api/codex/usage`: la tarjeta muestra el uso de ahora, incluso el de ejecuciones que no
+  escriben archivo (`codex exec --ephemeral`). Cada cuenta (`CODEX_HOME`) se lee como mucho cada 5 minutos, y solo con
+  los eventos de la sesión principal (los de un subagente no la leen). El hook usa `HABBLAUD_CODEX_BIN`; en Windows, el
+  `codex.exe` de la extensión de VS Code de versión más nueva; si no, el `codex` del PATH. Sin los hooks, el uso viene
+  de los propios archivos de Codex y solo se renueva mientras alguna sesión está en ejecución (sin sesión abierta,
+  Habblaud vuelve a leer cada minuto, para captar una sesión corta que ya se cerró). La tarjeta muestra solo los
+  medidores que tiene el plan (en un plan solo semanal, solo la semana), la antigüedad de los números y "sin cuota"
+  cuando el workspace se quedó sin créditos.
+- **Lanzado por una sesión de Claude Code:** un `codex exec` que ejecuta una sesión de Claude Code (un revisor en una
+  copia aislada del proyecto, por ejemplo) entra en la sala de esa sesión, y no en una sala con el nombre de la carpeta
+  temporal. El proceso hereda `CLAUDE_CODE_SESSION_ID` y el hook lo envía junto; si esa sesión no está en la oficina,
+  vale la sala de la carpeta, como antes.
 - **Cuándo entra la sesión:** con el primer mensaje (que es cuando Codex guarda la carpeta del proyecto); una CLI
   abierta y todavía sin conversación no aparece.
 - **Mientras está abierta:** Habblaud comprueba si Codex todavía sostiene el bloqueo de la sesión (sin bloquearlo
@@ -868,8 +888,8 @@ agentes de la demo nunca entran en las estadísticas de verdad.
 ## Cuentas y uso (5 horas y semanal)
 
 > Las cuentas de **Codex** entran solas (cada carpeta `~/.codex*` o `CODEX_HOME` es una cuenta; la letra sale de un
-> `alias x='CODEX_HOME=… codex'`, si existe) y su uso viene de los archivos de Codex; consulta [Codex](#codex). El resto
-> de esta sección trata de Claude Code.
+> `alias x='CODEX_HOME=… codex'`, si existe) y su uso viene del propio Codex (con los hooks) o de sus archivos;
+> consulta [Codex](#codex). El resto de esta sección trata de Claude Code.
 
 Si usas más de una cuenta de Claude Code (por ejemplo, un atajo `c` con `~/.claude` y uno `d` con
 `CLAUDE_CONFIG_DIR=~/.claude-conta2`), Habblaud las muestra todas juntas: cada agente lleva el chip de su cuenta y la
@@ -898,6 +918,12 @@ al 95%, Habblaud muestra un aviso (toast), una vez por cuenta y ventana hasta qu
 actuales (no con lecturas antiguas, cuentas de demostración ni en el timelapse) y es silencioso: sin sonido y sin
 notificación del navegador. Desactívalo en **Configuración › Avisos › Avisos de límite de uso**.
 
+**Contexto usado.** Cada agente principal de Claude Code muestra en sus detalles cuánto de la ventana de contexto ocupa
+ahora la conversación (**Contexto**: "154 k de 200 k (77%)") y, en su tarjeta de la barra lateral, una barrita que se
+vuelve ámbar por encima del 60% y roja por encima del 85%. El valor es la entrada de la última respuesta y baja justo
+después de una compactación. La ventana viene de Claude Code a través del tap de statusline; sin ella, solo se muestran
+los tokens, sin porcentaje ni barrita. Ocúltalo en **Configuración › Oficina › Contexto usado**.
+
 <details>
 <summary><b>Detalles del tap y de la caché de /usage</b></summary>
 
@@ -909,6 +935,9 @@ notificación del navegador. Desactívalo en **Configuración › Avisos › Avi
 - El tap le pasa el mismo JSON a tu statusline (la salida y el código de salida siguen siendo los suyos) y guarda
   **solamente** `{accountId, configDir, fetchedAt, five_hour, seven_day}`: nada de prompts, costos ni rutas de
   proyecto. Cualquier fallo en la captura se ignora: el statusline nunca se rompe por culpa de Habblaud.
+- Para el **Contexto usado**, el tap también guarda `context/<sesión>.json` en la misma carpeta, con **solamente**
+  `{sessionId, contextWindow, fetchedAt}` (el tamaño de la ventana de contexto de la sesión). Los archivos de sesiones
+  paradas desde hace más de una semana se borran.
 
 | Fuente | Cómo funciona |
 | --- | --- |
@@ -1280,7 +1309,9 @@ cuentas (letra, correo, organización) los lee `docker:up` en el host y se los p
   escribe nada en la carpeta de Codex. Aparte de `codex:install`, la única escritura ahí es la del propio Codex: el
   `codex queue` que entrega un mensaje guarda la cola en su estado (solo cuando envías uno). Los mensajes a Codex
   tienen la misma advertencia que los de Claude Code: cualquier programa de esta máquina que hable con Habblaud puede
-  dejar un mensaje en la cola de una sesión.
+  dejar un mensaje en la cola de una sesión. Para el uso del plan, el hook ejecuta `codex app-server` con la carpeta de
+  la sesión y pregunta `account/rateLimits/read`: quien consulta a OpenAI es el propio Codex, con su login, y el hook
+  envía a Habblaud solo las ventanas, los porcentajes, el plan y si se alcanzó el límite (ningún id de cuenta ni token).
 - **Lo que aparece en pantalla:** resúmenes de las actividades (herramienta, archivo, comando o consulta), títulos de
   las sesiones, tareas y estadísticas (y, en la terminal, la conversación). No expongas el puerto en redes en las que
   no confíes.

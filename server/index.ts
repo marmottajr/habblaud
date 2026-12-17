@@ -6,6 +6,7 @@
 import http from 'node:http';
 import { basename, dirname, join } from 'node:path';
 import { codexDirsRefused, isDefaultDir } from './accounts/detect';
+import { ContextWindowReader } from './accounts/context-window';
 import { AccountsService } from './accounts/service';
 import { codexAppServerOffReason, isTruthy, loadConfig, messagesOffReason, terminalOffReason, worldSocketUrl } from './config';
 import { createApiHandler, sendJson } from './http/app';
@@ -153,7 +154,8 @@ const office = new Office({
 // Fontes de agentes, uma por ferramenta (sources/source.ts): a do Claude Code e, depois dela, a do Codex (quando há
 // pastas do Codex; HABBLAUD_CODEX=0 desliga), com o histórico dela no HistorySet abaixo e as contas registradas por
 // ela mesma (accounts.setProviderAccounts). `codex` também recebe os eventos dos hooks do Codex (CodexLive).
-const claude = new ClaudeWatcher({ accounts, office, inDocker: config.inDocker });
+// A janela de contexto de cada sessão vem do tap de statusline (<usageDir>/context/); sem ela, só os tokens.
+const claude = new ClaudeWatcher({ accounts, office, inDocker: config.inDocker, contextWindows: new ContextWindowReader(config.usageDir) });
 const agents = new SourceSet([claude]);
 const codexDirs = config.codex ? discoverCodexDirs(process.env, config.home) : [];
 // O turno de cada thread vai ao canal paralelo (criado mais abaixo, só com ele ligado), que solta a thread de um TUI

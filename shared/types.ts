@@ -169,6 +169,20 @@ export interface AgentStats {
   compactions?: number;
 }
 
+/**
+ * Quanto da janela de contexto a conversa ocupa agora. Diferente de `AgentStats.tokensIn` (a soma da sessão inteira),
+ * cai depois de uma compactação. Só agentes principais do Claude Code; as outras fontes não informam.
+ */
+export interface AgentContext {
+  /** Entrada da última resposta (input + cache read + cache creation); logo depois de uma compactação, o que sobrou. */
+  tokens: number;
+  /**
+   * Janela de contexto da sessão, só quando o próprio Claude Code a informa (statusline, gravada pelo tap). Ausente =
+   * desconhecida: mostra só os tokens, sem porcentagem (o mesmo modelo pode ter janelas diferentes).
+   */
+  window?: number;
+}
+
 export interface AgentInfo {
   /**
    * Estável enquanto o agente existir. Claude Code: principal "<conta>:<pid>", sub "<sessionId>:<agentId>".
@@ -184,6 +198,8 @@ export interface AgentInfo {
   roomId: string;
   /** Nome humano único no escritório. Ex.: "Marina". */
   name: string;
+  /** Nome do perfil informado pelo Codex para a sessão do agente. */
+  codexProfileName?: string;
   /** Dica de apresentação do nome (usada pela arte para variar o visual). */
   look: 'f' | 'm';
   /** Papel. Principal: "Agente principal". Sub: tipo do subagente ("Explore", "Plan", "fork"...). */
@@ -211,6 +227,8 @@ export interface AgentInfo {
   /** Quando o status mudou pela última vez (epoch ms). */
   statusSince: number;
   stats: AgentStats;
+  /** Contexto ocupado agora (ver AgentContext); ausente = a fonte não informa (Codex, Grok, externos, subagentes). */
+  context?: AgentContext;
   /** Semente 32-bit para a aparência determinística do personagem. */
   seed: number;
   /** Peças escolhidas no editor do personagem, aplicadas por cima da aparência da `seed` (ver shared/appearance.ts). */

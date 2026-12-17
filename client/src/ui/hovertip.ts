@@ -2,7 +2,7 @@
 import type { UiComponent, UiContext } from './context';
 import { h, setHidden, setText, setVariant } from './dom';
 import { formatDuration } from './format';
-import { shellStage, shellWaitIn, statusLabel } from './model';
+import { agentNameTip, shellStage, shellWaitIn, statusLabel } from './model';
 import { providerOf } from './provider';
 import {
   createAccountChip,
@@ -89,7 +89,7 @@ export class HoverTip implements UiComponent {
       this.setTarget(null);
       return;
     }
-    setText(this.name, a.name);
+    setText(this.name, agentNameTip(a));
     updateAccountChip(this.chip, this.ctx.account(a.account), a.account, a.provider);
     updateProviderTag(this.prov, providerOf(a));
     // Esperando um shell: o que ele espera (com o tempo correndo) e o que anda fazendo enquanto isso.
@@ -97,7 +97,7 @@ export class HoverTip implements UiComponent {
     const wait = shellWaitIn(a, this.ctx.store.snapshot?.agents ?? [], now);
     const status = wait ? 'shell' : a.status;
     updateStatusDot(this.dot, status);
-    setText(this.status, a.status === 'waiting' && a.waitingFor ? `${statusLabel(a.status)}: ${a.waitingFor}` : `${statusLabel(status)}${a.kind === 'sub' ? ` · ${a.role}` : ''}`);
+    setText(this.status, a.status === 'waiting' && a.waitingFor ? `${statusLabel(a.status)}: ${a.waitingFor}` : `${statusLabel(status)}${a.kind === 'sub' && !a.codexProfileName ? ` · ${a.role}` : ''}`);
     setVariant(this.el, 'is-', status);
     // Do que se trata a sessão (título) e há quanto tempo está nesse estado (ex.: ociosa há 12 min).
     const title = a.title?.trim();

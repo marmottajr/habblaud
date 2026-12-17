@@ -908,7 +908,7 @@ export class Overlay {
   private labelWidth(l: Label): { nameW: number; chipW: number; badgeW: number; codexW: number } {
     const ch = l.ch;
     const acc = this.sim.accounts.get(ch.info.account);
-    const nameW = this.measure(LABEL_FONT, ch.info.name);
+    const nameW = this.measure(LABEL_FONT, ch.info.codexProfileName ?? ch.info.name);
     const chipW = acc ? 13 : 0;
     const visitor = ch === this.sim.visitor;
     const badgeW = visitor ? this.measure(BADGE_FONT, visitorBadge()) + 7 : ch.info.kind === 'sub' && !l.compact ? this.measure(BADGE_FONT, 'SUB') + 7 : 0;
@@ -982,7 +982,7 @@ export class Overlay {
     }
     ctx.font = LABEL_FONT;
     ctx.fillStyle = '#f5f7fb';
-    ctx.fillText(ch.info.name, cx + 1, y + h / 2 + 0.5);
+    ctx.fillText(ch.info.codexProfileName ?? ch.info.name, cx + 1, y + h / 2 + 0.5);
     cx += nameW + 4;
     if (badgeW) {
       ctx.fillStyle = ch.appearance.lanyard ?? '#f2b33d';

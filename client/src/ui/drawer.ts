@@ -5,6 +5,7 @@ import type { Activity, AgentInfo, FeedItem, RecentSession, RoomInfo, ShellJob, 
 import { roomTheme } from '../art';
 import { createAvatarPlaceholder, updateAvatar } from './avatar';
 import { CharacterEditor } from './character-editor';
+import { contextView } from './context-usage';
 import { MessageComposer } from './composer';
 import type { UiComponent, UiContext } from './context';
 import { copyText, h, iconButton, KeyedList, setAttr, setHidden, setStyleVar, setText, setTitle, setVariant } from './dom';
@@ -29,6 +30,7 @@ import {
   activityFallback,
   aggregateTasks,
   mergeHistory,
+  agentNameTip,
   roleLabel,
   shellBoxText,
   shellDoneKind,
@@ -407,6 +409,7 @@ class AgentView {
       ['tools', tr('Chamadas de ferramenta')],
       ['tokensIn', tr('Tokens de entrada')],
       ['tokensOut', tr('Tokens de saída')],
+      ['context', tr('Contexto')],
       ['cost', tr('Custo estimado')],
       ['lines', tr('Linhas'), h('span', { class: 'ui-lines' }, this.linesPlus, this.linesMinus)],
       ['subs', tr('Subagentes disparados')],
@@ -555,9 +558,10 @@ class AgentView {
 
     updateAvatar(this.avatar, a, 'lg');
     setStyleVar(this.avatar, '--acc', account?.color ?? '#8b98b3');
-    setText(this.name, a.name);
+    setText(this.name, a.codexProfileName ?? a.name);
+    setTitle(this.name, agentNameTip(a));
     this.character.render(a, !!live);
-    setText(this.role, roleLabel(a));
+    setText(this.role, a.kind === 'sub' && a.codexProfileName ? tr('Subagente') : roleLabel(a));
     setVariant(this.role, 'ui-role--', a.kind);
     setText(this.title, a.title ?? '');
     setHidden(this.title, !a.title);
@@ -780,6 +784,8 @@ class AgentView {
     st.set('tools', formatInt(s.toolCalls));
     st.set('tokensIn', formatTokens(s.tokensIn));
     st.set('tokensOut', formatTokens(s.tokensOut));
+    // Quanto da janela de contexto a conversa ocupa agora (cai numa compactação); só tokens se a janela não é conhecida.
+    st.set('context', contextView(a, this.ctx.prefs.contextUsage)?.text ?? null);
     st.set('cost', s.costUSD !== undefined ? formatUSD(s.costUSD) : null);
     const provider = providerOf(a);
     const codex = provider === 'codex';
@@ -805,7 +811,7 @@ class AgentView {
   }
 }
 
-type StatKey = 'tools' | 'tokensIn' | 'tokensOut' | 'cost' | 'lines' | 'subs' | 'compactions' | 'model' | 'branch' | 'perm' | 'session' | 'start' | 'duration' | 'bg';
+type StatKey = 'tools' | 'tokensIn' | 'tokensOut' | 'context' | 'cost' | 'lines' | 'subs' | 'compactions' | 'model' | 'branch' | 'perm' | 'session' | 'start' | 'duration' | 'bg';
 
 /** Lista chave/valor de linhas fixas: cada linha é criada uma vez e só tem o texto/visibilidade atualizados. */
 class KvList<K extends string> {

@@ -31,6 +31,40 @@ function feed(lines: string[], state: CodexState = createCodexState()): { state:
 const texts = (results: CodexLineResult[]) => results.flatMap((r) => r.activities.map((a) => a.activity.text));
 const ids = (results: CodexLineResult[]) => results.flatMap((r) => r.activities.map((a) => a.activity.id));
 
+describe('rollout do Codex: perfil nas configurações do turno', () => {
+  function context(instructions: string | null) {
+    return JSON.stringify({
+      type: 'turn_context',
+      payload: { collaboration_mode: { settings: { developer_instructions: instructions } } },
+    });
+  }
+
+  it('prioriza a declaração, preserva o perfil em atualizações parciais e aceita a volta ao padrão', () => {
+    const link = 'Use developer_instructions do [perfil Dados](../../.codex/agents/dados.toml)';
+    const { state } = feed([R.meta(T), context('Habblaud-Agent: Revisão\r\n' + link)]);
+    expect(state.mainProfile).toBe('Revisão');
+    feed([JSON.stringify({ type: 'turn_context', payload: { model: 'outro' } })], state);
+    expect(state.mainProfile).toBe('Revisão');
+    feed([context(null)], state);
+    expect(state.mainProfile).toBeNull();
+  });
+
+  it('ignora instruções ambíguas, nomes inválidos e declarações em mensagens do usuário', () => {
+    const links = '[perfil A](.codex/agents/a.toml) e [perfil B](.codex/agents/b.toml)';
+    const { state } = feed([R.meta(T), context('developer_instructions de ' + links)]);
+    expect(state.mainProfile).toBeNull();
+    feed([context('Habblaud-Agent: <nome>'), R.message('user', 'Habblaud-Agent: Exemplo')], state);
+    expect(state.mainProfile).toBeNull();
+  });
+
+  it('preserva o papel nativo e não atribui o perfil do principal ao filho', () => {
+    for (const meta of [R.meta(T, { agentRole: 'Revisor' }), R.meta(threadId(2), { sessionId: T })]) {
+      const { state } = feed([meta, context('Habblaud-Agent: Principal')]);
+      expect(state.mainProfile).toBeUndefined();
+    }
+  });
+});
+
 describe('rollout do Codex: paginated', () => {
   it('conversa sai dos item_completed; contexto injetado (response_item message) fica de fora', () => {
     const at = Date.parse('2026-10-09T12:00:00Z');

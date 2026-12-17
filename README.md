@@ -664,6 +664,15 @@ is, with Habblaud reachable only from the computer it runs on and opened through
 
 ### Codex
 
+The profile name takes precedence over the character name in the list, details and office labels. If Codex omits
+the main agent's profile, put `Habblaud-Agent: Reviewer` on the first line of the `.agent.md` body after the YAML
+header. Use up to 40 characters, starting with a letter or digit. Letters, digits, spaces, periods, hyphens and
+underscores are allowed. The label appears when Codex records the instructions in the turn's `developer_instructions`.
+
+Habblaud also recognizes instructions that mention `developer_instructions` and link to a single profile, such as
+`[profile Reviewer](../../.codex/agents/reviewer.toml)`. The `Habblaud-Agent` line takes precedence over the link.
+Habblaud uses the link text without opening the TOML file. The room character keeps its saved name.
+
 Codex sessions (CLI or app) show up like Claude Code's: character, project room, activity, tasks,
 subagents, terminal and history, the plan's usage windows and **My day** (tokens only: Codex doesn't report cost). The
 Codex account chip is hollow and carries the **CODEX** tag.
@@ -712,10 +721,19 @@ Codex account chip is hollow and carries the **CODEX** tag.
   the session's queue and Codex picks it up when it finishes what it's doing (up to about 10 seconds later). In Node mode
   Habblaud runs the command itself; **in Docker**, keep `npm run codex:bridge` running on the Mac (the container can't
   see your Codex).
-- **Plan usage:** comes from Codex's own files and only refreshes while some session is running (with no open session,
-  Habblaud rereads them every minute, to catch a short session that has already closed); the card shows only the meters
-  the plan has (on a weekly-only plan, just the week), how old the numbers are and "no quota" when the workspace has run
-  out of credits.
+- **Plan usage:** with the hooks, at the start and end of each session and at the end of each turn, the hook asks Codex
+  itself in the background (`codex app-server`, `account/rateLimits/read`, which runs no model) and sends the numbers to
+  `POST /api/codex/usage`: the card shows the usage of right now, including runs that write no file
+  (`codex exec --ephemeral`). Each account (`CODEX_HOME`) is read at most every 5 minutes, and only by the main
+  session's events (a subagent's events don't read it). The hook uses `HABBLAUD_CODEX_BIN`; on Windows, the `codex.exe`
+  of the newest VS Code extension; otherwise `codex` from PATH. Without the hooks, the usage comes from Codex's own
+  files and only refreshes while some session is running (with no open session, Habblaud rereads them every minute, to
+  catch a short session that has already closed). The card shows only the meters the plan has (on a weekly-only plan,
+  just the week), how old the numbers are and "no quota" when the workspace has run out of credits.
+- **Launched by a Claude Code session:** a `codex exec` that a Claude Code session runs (a reviewer in an isolated copy
+  of the project, for example) joins that session's room instead of a room named after the temporary folder. The process
+  inherits `CLAUDE_CODE_SESSION_ID` and the hook sends it along; if that session isn't in the office, the folder's room
+  is used, as before.
 - **When the session comes in:** with the first message (that's when Codex records the project folder); a CLI that's open
   and still has no conversation doesn't show up.
 - **While it's open:** Habblaud checks that Codex still holds the session's lock (without ever locking it). On Windows
@@ -849,8 +867,8 @@ Want to see the office full without having any sessions open?
 ## Accounts and usage (5-hour and weekly)
 
 > **Codex** accounts come in on their own (each `~/.codex*` folder or `CODEX_HOME` is an account; the letter comes from an
-> `alias x='CODEX_HOME=… codex'`, if there is one) and their usage comes from Codex's files; see [Codex](#codex). The rest
-> of this section is about Claude Code.
+> `alias x='CODEX_HOME=… codex'`, if there is one) and their usage comes from Codex itself (with the hooks) or from its
+> files; see [Codex](#codex). The rest of this section is about Claude Code.
 
 If you use more than one Claude Code account (for example, a `c` shortcut with `~/.claude` and a `d` with
 `CLAUDE_CONFIG_DIR=~/.claude-conta2`), Habblaud shows them all together: each agent carries its account's chip and the top bar
@@ -878,6 +896,12 @@ Habblaud shows a warning toast, once per account and window until it resets. It 
 stale readings, demo accounts or the timelapse), and it is silent: no sound and no browser notification. Turn it off in
 **Settings › Alerts › Usage limit alerts**.
 
+**Context used.** Each Claude Code main agent shows in its details how much of the context window the conversation
+fills right now (**Context**: "154 k of 200 k (77%)") and, on its card in the sidebar, a small bar that turns amber
+above 60% and red above 85%. The value is the input of the latest response and drops right after a compaction. The
+window comes from Claude Code through the statusline tap; without it, only the tokens are shown, with no percentage or
+bar. Hide it in **Settings › Office › Context used**.
+
 <details>
 <summary><b>Details of the tap and the /usage cache</b></summary>
 
@@ -889,6 +913,9 @@ stale readings, demo accounts or the timelapse), and it is silent: no sound and 
 - The tap passes the same JSON on to your statusline (output and exit code are still its own) and writes **only**
   `{accountId, configDir, fetchedAt, five_hour, seven_day}` — no prompts, costs or project paths. Any
   failure while capturing is ignored: the statusline never breaks because of Habblaud.
+- For **Context used**, the tap also writes `context/<session>.json` in the same folder, with **only**
+  `{sessionId, contextWindow, fetchedAt}` (the size of the session's context window). Files of sessions idle for more
+  than a week are deleted.
 
 | Source | How it works |
 | --- | --- |
@@ -1253,7 +1280,9 @@ on the host by `docker:up` and passed to the container.
   daemon or loads a conversation, and the channel writes nothing to the Codex folder. Apart from `codex:install`, the
   only write there is Codex's own: the `codex queue` that delivers a message keeps the queue in its own state (only when
   you send one). Messages to Codex carry the same warning as those to Claude Code: any program on this machine that
-  talks to Habblaud can leave a message in a session's queue.
+  talks to Habblaud can leave a message in a session's queue. For the plan usage, the hook runs `codex app-server` with
+  the session's folder and asks `account/rateLimits/read`: Codex itself asks OpenAI, with its own login, and the hook
+  sends Habblaud only the windows, the percentages, the plan and whether the limit was reached (no account id or token).
 - **What shows up on screen:** activity summaries (tool, file, command or query), session titles,
   tasks and stats (and, in the terminal, the conversation). Don't expose the port on networks you don't
   trust.

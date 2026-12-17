@@ -24,10 +24,12 @@ export interface WorldOptions {
    * na densidade da tela. Bem menos CPU em telas de densidade 2–3.
    */
   powerSave?: boolean;
+  /** (Opcional, aditivo) Parte dos agentes principais chega de carro; false = todos pelo elevador. Padrão: true. */
+  carArrivals?: boolean;
 }
 
-/** Núcleo do prédio: completo (recepção, banheiros, copa e lounge) ou compacto (recepção e um lounge com copa). */
-export type CoreLayout = 'full' | 'compact';
+/** Núcleo do prédio: completo (recepção, banheiros, copa e lounge), compacto (recepção e um lounge com copa) e individual (sala de projetos com três cubículos). */
+export type CoreLayout = 'full' | 'compact' | 'individual';
 
 /** Tema que o renderer desenha: o escritório original ('none') ou um dos sazonais. */
 export type SeasonalTheme = 'none' | 'christmas' | 'halloween';
@@ -49,7 +51,7 @@ export function seasonalThemeFor(theme: OfficeTheme | undefined, date: Date): Se
 export type DaylightMode = 'auto' | 'day' | 'night';
 
 /** Sons do ambiente que o mundo sugere (quem toca, e se toca, é a UI). */
-export type SoundCueKind = 'keys' | 'elevator' | 'pingpong' | 'table' | 'arcade';
+export type SoundCueKind = 'keys' | 'elevator' | 'pingpong' | 'table' | 'arcade' | 'car' | 'door';
 
 export interface SoundCue {
   kind: SoundCueKind;

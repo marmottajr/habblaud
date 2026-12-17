@@ -7,8 +7,10 @@ import { hash32 } from '../../../shared/hash';
 import { TILE } from '../art/api';
 import type { Camera } from './camera';
 import type { Renderer } from './render/renderer';
+import type { CarKind } from './render/traffic';
 import { oldestShell } from './sim/shell';
 import type { Sim } from './sim/sim';
+import { arrivesByCar, type ArrivalPhase } from './sim/street';
 import type { GatherKind } from './social/gathering';
 
 /** Um shell para os cenários de depuração: campos de ShellJob opcionais + idade relativa. */
@@ -31,6 +33,8 @@ export interface SpawnOptions {
    * Já começa esperando shell(s): status 'shell' (ou 'working' com `background: false`, um comando
    * longo em primeiro plano). `count` > 1 cria vários (o "×N" da ampulheta).
    */
+  /** Como o agente principal chega: de carro (pela porta de vidro) ou pelo elevador. Padrão: o sorteio pelo id. */
+  arrival?: 'car' | 'elevator';
   shell?: { label?: string; command?: string; ageMinutes?: number; count?: number; background?: boolean; kind?: 'shell' | 'monitor' };
 }
 
@@ -51,6 +55,12 @@ export interface WorldDebug {
   reset(): void;
   /** Força a hora do dia (0–24) para o ciclo dia/noite; null volta à hora local. */
   setHour(hour: number | null): void;
+  /** Carros na rua agora (tipo, sentido, posição, frenagem e, se for de quem chega, o agente e a fase). */
+  street(): Array<{ kind: CarKind; dir: 1 | -1; x: number; speed: number; braking: boolean; arrival: string | null; phase: ArrivalPhase | null }>;
+  /** Põe um carro na entrada da faixa (ou em `x`); `stopped` o deixa parado, formando fila. false se a entrada está ocupada. */
+  /** Esse agente chega de carro (sorteio determinístico pelo id)? */
+  arrivesByCar(id: string): boolean;
+  spawnCar(kind: CarKind, dir?: 1 | -1, opts?: { x?: number; stopped?: boolean; color?: number }): boolean;
   /** Centraliza a câmera num ponto (tiles) com zoom opcional, sem animação. */
   lookAt(tx: number, ty: number, zoom?: number): void;
   /** Centraliza a câmera numa sala (id ou nome). */
@@ -246,6 +256,7 @@ export function createDebug(sim: Sim, renderer: Renderer, camera: Camera, onCame
         applyShells(main, makeJobs(jobs));
         main.activity = { id: `dbg-act-${++seq}`, kind: 'run', icon: '💻', text: 'Rodando em segundo plano', tool: 'Bash', at: now() };
       }
+      if (opts.arrival) sim.arrivalOverride.set(main.id, opts.arrival);
       sim.injected.agents.push(main);
       for (let i = 0; i < (opts.subs ?? 0); i++) {
         const k = ++seq;
@@ -307,6 +318,12 @@ export function createDebug(sim: Sim, renderer: Renderer, camera: Camera, onCame
     setHour: (h) => {
       renderer.hourOverride = h;
     },
+
+    street: () => sim.street.cars.map((c) => ({ kind: c.kind, dir: c.dir, x: c.x, speed: c.speed, braking: !!c.braking, arrival: c.arrival, phase: c.phase })),
+
+    arrivesByCar,
+
+    spawnCar: (kind, dir = 1, opts) => sim.street.spawn(kind, dir, opts),
 
     lookAt: (tx, ty, zoom) => {
       onCameraMoved();

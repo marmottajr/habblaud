@@ -23,7 +23,7 @@ import type { Activity } from '../../../shared/types';
 import { detectGitHubResult, githubCallOf } from '../github';
 import type { ParsedActivity } from '../transcript';
 import { maskedCut, maskedText, plainText } from './rollout-mask';
-import { codexAgentPath, isThreadId, parseSessionMeta, usageFromRateLimits, type RolloutMeta } from './rollout-meta';
+import { codexAgentPath, isThreadId, parseSessionMeta, profileFromInstructions, usageFromRateLimits, type RolloutMeta } from './rollout-meta';
 import {
   agentTask,
   applyMeta,
@@ -150,7 +150,7 @@ class RolloutLineParser {
         return;
       }
       case 'turn_context':
-        return this.model(p.model);
+        return this.settings(p);
       case 'event_msg':
         return this.event(p);
       case 'response_item':
@@ -163,10 +163,20 @@ class RolloutLineParser {
     }
   }
 
-  private model(v: unknown): void {
-    const m = str(v);
-    if (!m || m === this.s.model) return;
-    this.s.model = m;
+  private settings(settings: Rec): void {
+    const model = str(settings.model);
+    if (model && model !== this.s.model) {
+      this.s.model = model;
+      this.changed();
+    }
+    if (this.s.meta?.parentThreadId || this.s.meta?.agentRole) return;
+    const mode = rec(settings.collaboration_mode);
+    const instructions = rec(mode?.settings)?.developer_instructions;
+    // Uma atualização parcial pode trazer só o modelo. O valor nulo limpa o perfil anterior.
+    if (instructions !== null && typeof instructions !== 'string') return;
+    const profile = instructions ? profileFromInstructions(instructions) : null;
+    if (profile === this.s.mainProfile) return;
+    this.s.mainProfile = profile;
     this.changed();
   }
 
@@ -202,7 +212,7 @@ class RolloutLineParser {
       case 'token_count':
         return this.tokens(p);
       case 'thread_settings_applied':
-        return this.model(rec(p.thread_settings)?.model);
+        return this.settings(rec(p.thread_settings) ?? {});
       // ---- legacy (threads antigos): só o básico
       case 'user_message':
         if (this.paginated()) return;

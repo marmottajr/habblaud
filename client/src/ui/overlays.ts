@@ -75,6 +75,7 @@ export class EmptyState implements UiComponent {
   private hint: HTMLElement;
   private demoBtn: HTMLButtonElement;
   private busy = false;
+  private dismissed = false;
 
   constructor(private ctx: UiContext) {
     const art = h('div', { class: 'ui-empty__art', attrs: { 'aria-hidden': 'true' } });
@@ -94,9 +95,15 @@ export class EmptyState implements UiComponent {
     art.append(img);
     this.hint = h('p', { class: 'ui-empty__text' });
     this.demoBtn = h('button', { class: 'ui-btn ui-btn--primary', type: 'button', text: tr('Ver demonstração'), on: { click: () => void this.startDemo() } });
+    const closeBtn = h('button', {
+      class: 'ui-empty__close', type: 'button', text: '×',
+      attrs: { 'aria-label': tr('Fechar aviso de escritório vazio'), title: tr('Fechar aviso de escritório vazio') },
+      on: { click: () => { this.dismissed = true; setHidden(this.el, true); } },
+    });
     this.el = h(
       'section',
       { class: 'ui-empty', hidden: true, attrs: { 'aria-labelledby': 'ui-empty-title' } },
+      closeBtn,
       art,
       h('h2', { class: 'ui-empty__title', text: tr('O escritório está vazio'), attrs: { id: 'ui-empty-title' } }),
       this.hint,
@@ -108,7 +115,8 @@ export class EmptyState implements UiComponent {
     const { store } = this.ctx;
     const snap = store.snapshot;
     const show = officeIsEmpty(this.ctx);
-    setHidden(this.el, !show);
+    if (!show) this.dismissed = false;
+    setHidden(this.el, !show || this.dismissed);
     if (!show || !snap) return;
     setText(this.hint, emptyOfficeHint(snap.accounts));
     this.demoBtn.disabled = this.busy;
