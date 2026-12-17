@@ -178,6 +178,19 @@ describe('Gemini CLI parser (session.ts)', () => {
     expect(inferWorkspacePath(['/Users/ana/p1/a.ts', '/Users/ana/p2/b.ts'])).toBe('/Users/ana/p1');
   });
 
+  it('arquivo ainda sem o sessionId no começo não fixa o nome do arquivo no cache: o id real vale quando aparece', () => {
+    const home = mkdtempSync(join(tmpdir(), 'habblaud-gemini-idcache-'));
+    temps.push(home);
+    const chats = join(home, 'tmp', 'proj', 'chats');
+    mkdirSync(chats, { recursive: true });
+    const file = join(chats, 'session-provisorio.jsonl');
+    writeFileSync(file, '{"type":"info"');
+    const index = new GeminiIndex(home);
+    expect(index.scanAll().map((f) => f.sessionId)).toEqual(['session-provisorio']);
+    writeFileSync(file, JSON.stringify({ sessionId: 'sess-real', projectHash: 'proj' }) + '\n');
+    expect(index.scanAll().map((f) => f.sessionId)).toEqual(['sess-real']);
+  });
+
   it('readGeminiHead lê só os primeiros 256 KB de arquivos .jsonl e recentlyModified filtra mtime antes de abrir', () => {
     const home = mkdtempSync(join(tmpdir(), 'habblaud-gemini-head-'));
     temps.push(home);

@@ -103,8 +103,10 @@ export class GeminiIndex {
           if (cached && cached.ino === st.ino && cached.birthtimeMs === st.birthtimeMs && st.size >= cached.minSize) {
             sessionId = cached.sessionId;
           } else {
-            sessionId = readSessionId(real, kind) ?? parsed.fileStem;
-            if (st.size > 0) this.idCache.set(real, { ino: st.ino, birthtimeMs: st.birthtimeMs, minSize: Math.min(st.size, 4096), sessionId });
+            const idInFile = readSessionId(real, kind);
+            sessionId = idInFile ?? parsed.fileStem;
+            // Só o id lido do arquivo vai para o cache: o nome do arquivo é provisório até o id aparecer no começo dele.
+            if (idInFile && st.size > 0) this.idCache.set(real, { ino: st.ino, birthtimeMs: st.birthtimeMs, minSize: Math.min(st.size, 4096), sessionId: idInFile });
           }
           if (!isGeminiSessionId(sessionId)) continue;
           const entry: GeminiSessionFile = { sessionId, path, kind, variant: 'gemini-cli', projectHash: hash, mtimeMs: st.mtimeMs, size: st.size };
