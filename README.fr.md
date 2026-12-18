@@ -162,8 +162,11 @@ et démarre le conteneur — qui redémarre tout seul avec Docker. Ouvrez **http
 **Option B — Node, sans Docker**
 
 ```bash
+npm run build
 npm start
 ```
+
+Vous pouvez aussi enchaîner les deux étapes avec `npm run start:build`.
 
 Ouvrez **http://localhost:4747**. Pour développer, utilisez `npm run dev` (serveur + Vite avec rechargement automatique).
 
@@ -340,7 +343,7 @@ Derrière un proxy inverse (p. ex. Traefik terminant le HTTPS), `HABBLAUD_REMOTE
 
 ### Lancer comme service (Linux et WSL)
 
-Sous Linux, ou sous WSL avec systemd activé, Habblaud peut tourner comme service utilisateur : le bureau démarre avec votre session, sans terminal ouvert. Lancez d'abord `npm run build` : le service démarre directement les fichiers générés dans `dist/`, tandis que `npm start` les compile avant de démarrer.
+Sous Linux, ou sous WSL avec systemd activé, Habblaud peut tourner comme service utilisateur : le bureau démarre avec votre session, sans terminal ouvert. Lancez d'abord `npm run build` : le service démarre directement les fichiers générés dans `dist/`, comme `npm start`.
 
 ```bash
 npm run build
@@ -379,7 +382,7 @@ maintenant** (les notes de chaque version sont aussi dans [`CHANGELOG.md`](CHANG
 ```bash
 git pull
 npm install
-npm run docker:up        # ou : npm start (puis npm run mod:install)
+npm run docker:up        # ou : npm run build && npm start (puis npm run mod:install)
 ```
 
 > Si `git pull` s'arrête avec « Your local changes to the following files would be overwritten by merge:
@@ -1351,7 +1354,8 @@ n'ouvrez pas d'issue publique.
 | `npm run dev` | Serveur + Vite sur http://localhost:4747, avec rechargement automatique. |
 | `npm run dev:client` | Vite seul, sur http://localhost:5173 (ouvrez avec `?mock=1` ; `/api` est redirigé vers le port 4747). |
 | `npm run demo` | `npm run dev` avec le mode démonstration activé. |
-| `npm start` | Compile et lance la version de production. |
+| `npm start` | Lance les fichiers de production déjà compilés dans `dist/`. |
+| `npm run start:build` | Compile les fichiers de production puis démarre le serveur. |
 | `npm run build` | Compile les fichiers de production sans démarrer le serveur. |
 | `npm test` | Tests (Vitest). |
 | `npm run typecheck` | Vérification des types du client, du serveur et des scripts. |
@@ -1381,7 +1385,7 @@ Habblaud qui ne lit que ce dossier et n'affiche pas vos sessions, puis ouvrez le
 npm run demo:timeline -- --data-dir /tmp/habblaud-demo        # opções: --date, --start 8:30, --hours, --sessions, --seed
 mkdir -p /tmp/habblaud-demo/vazio
 HABBLAUD_DATA_DIR=/tmp/habblaud-demo HABBLAUD_TIMELINE=0 HABBLAUD_CLAUDE_DIRS=/tmp/habblaud-demo/vazio \
-  HABBLAUD_PORT=4848 npm start                                 # ouvrez http://localhost:4848
+  HABBLAUD_PORT=4848 npm start                                 # après npm run build ; ouvrez http://localhost:4848
 ```
 
 `HABBLAUD_TIMELINE=0` évite d'écrire dans ce dossier ; avec l'enregistrement activé, les jours de plus de 7 jours sont supprimés.

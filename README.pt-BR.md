@@ -156,8 +156,11 @@ a imagem e sobe o container — que reinicia sozinho junto com o Docker. Abra **
 **Opção B — Node, sem Docker**
 
 ```bash
+npm run build
 npm start
 ```
+
+Ou execute as duas etapas com `npm run start:build`.
 
 Abra **http://localhost:4747**. Para desenvolver, use `npm run dev` (servidor + Vite com recarga automática).
 
@@ -323,7 +326,7 @@ Atrás de um proxy reverso (ex.: Traefik terminando o HTTPS), `HABBLAUD_REMOTE_T
 
 ### Rodar como serviço (Linux e WSL)
 
-No Linux, ou no WSL com systemd ligado, o Habblaud pode rodar como serviço de usuário: o escritório sobe com a sessão, sem terminal aberto. Antes, rode `npm run build`: o serviço inicia diretamente os arquivos gerados em `dist/`, enquanto `npm start` compila antes de iniciar.
+No Linux, ou no WSL com systemd ligado, o Habblaud pode rodar como serviço de usuário: o escritório sobe com a sessão, sem terminal aberto. Antes, rode `npm run build`: o serviço inicia diretamente os arquivos gerados em `dist/`, assim como `npm start`.
 
 ```bash
 npm run build
@@ -362,7 +365,7 @@ versão também estão no [`CHANGELOG.md`](CHANGELOG.md)). Para atualizar:
 ```bash
 git pull
 npm install
-npm run docker:up        # ou: npm start (e depois npm run mod:install)
+npm run docker:up        # ou: npm run build && npm start (e depois npm run mod:install)
 ```
 
 > Se o `git pull` parar com "Your local changes to the following files would be overwritten by merge:
@@ -1308,7 +1311,8 @@ pública.
 | `npm run dev` | Servidor + Vite em http://localhost:4747, com recarga automática. |
 | `npm run dev:client` | Só o Vite, em http://localhost:5173 (abra com `?mock=1`; `/api` é repassado para a porta 4747). |
 | `npm run demo` | `npm run dev` com o modo demonstração ligado. |
-| `npm start` | Compila e roda a versão de produção. |
+| `npm start` | Roda os arquivos de produção já compilados em `dist/`. |
+| `npm run start:build` | Compila os arquivos de produção e inicia o servidor. |
 | `npm run build` | Compila os arquivos de produção sem iniciar o servidor. |
 | `npm test` | Testes (Vitest). |
 | `npm run typecheck` | Verificação de tipos de cliente, servidor e scripts. |
@@ -1338,7 +1342,7 @@ sessões, e abra o Timelapse:
 npm run demo:timeline -- --data-dir /tmp/habblaud-demo        # opções: --date, --start 8:30, --hours, --sessions, --seed
 mkdir -p /tmp/habblaud-demo/vazio
 HABBLAUD_DATA_DIR=/tmp/habblaud-demo HABBLAUD_TIMELINE=0 HABBLAUD_CLAUDE_DIRS=/tmp/habblaud-demo/vazio \
-  HABBLAUD_PORT=4848 npm start                                 # abra http://localhost:4848
+  HABBLAUD_PORT=4848 npm start                                 # depois de npm run build; abra http://localhost:4848
 ```
 
 `HABBLAUD_TIMELINE=0` evita gravar nessa pasta; com a gravação ligada, dias com mais de 7 dias são apagados.
