@@ -8,6 +8,33 @@ import { InputQueues, postPty } from './ptyapi';
 import { tr } from '../../../shared/i18n';
 
 const RESIZE_DEBOUNCE_MS = 120;
+// A paleta ANSI clara troca o branco do terminal por cinza escuro para manter contraste no fundo branco.
+const TERMINAL_THEMES = {
+  dark: { background: '#0a0c12', foreground: '#d5dceb', cursor: '#ffb547', selectionBackground: '#3a4a6b' },
+  light: {
+    background: '#ffffff',
+    foreground: '#263246',
+    cursor: '#9a5b00',
+    selectionBackground: '#c8ddf2',
+    black: '#263246',
+    red: '#a52822',
+    green: '#17613d',
+    yellow: '#795000',
+    blue: '#245b9b',
+    magenta: '#573c9b',
+    cyan: '#087a76',
+    white: '#475569',
+    brightBlack: '#596273',
+    brightRed: '#922d2d',
+    brightGreen: '#17613d',
+    brightYellow: '#704700',
+    brightBlue: '#245b9b',
+    brightMagenta: '#573c9b',
+    brightCyan: '#087a76',
+    brightWhite: '#263246',
+  },
+} as const;
+
 /** Estado da ligação com o pty, para a barra da janela. */
 export type PaneLink = 'live' | 'reconnecting' | 'lost';
 
@@ -44,7 +71,7 @@ export class PtyPane {
       fontFamily: "'Cascadia Mono', Consolas, Menlo, monospace",
       fontSize: 13,
       scrollback: 5000,
-      theme: { background: '#0a0c12', foreground: '#d5dceb', cursor: '#ffb547', selectionBackground: '#3a4a6b' },
+      theme: TERMINAL_THEMES.dark,
     });
     this.fit = new FitAddon();
     this.term.loadAddon(this.fit);
@@ -66,6 +93,10 @@ export class PtyPane {
 
   get ptyId(): string | null {
     return this.id;
+  }
+
+  setLightTheme(light: boolean): void {
+    this.term.options.theme = light ? TERMINAL_THEMES.light : TERMINAL_THEMES.dark;
   }
 
   /** Liga a tela a um pty do servidor (outro pty = tela nova). */

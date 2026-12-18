@@ -30,6 +30,7 @@ import { ConnectionBanner, EmptyState, Splash } from './overlays';
 import { focusPermission, nextPermissionAgent } from './permission';
 import { activeDismissals, expandDismissed } from './dismiss';
 import { loadPrefs, safeLocalStorage, savePrefs, worldOptionsFrom, type UiPrefs } from './prefs';
+import { applyVisualMode } from './visual-mode';
 import { SettingsPopover } from './settings';
 import { Sidebar } from './sidebar';
 import { SoundControl } from './sound';
@@ -66,7 +67,10 @@ function isTypingTarget(t: EventTarget | null): boolean {
 
 export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi, city?: CitySceneHost): void {
   const storage = safeLocalStorage();
+  const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  const colorScheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
   let prefs: UiPrefs = loadPrefs(storage);
+  applyVisualMode(root, prefs.visualMode, themeColor, colorScheme);
   let selection: Selection = world.getSelection();
   let skew = 0;
   const narrowMq = typeof matchMedia === 'function' ? matchMedia(NARROW_QUERY) : null;
@@ -104,6 +108,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
     },
     updatePrefs(patch) {
       prefs = { ...prefs, ...patch };
+      applyVisualMode(root, prefs.visualMode, themeColor, colorScheme);
       savePrefs(storage, prefs);
       world.setOptions(worldOptionsFrom(prefs));
       invalidate();
