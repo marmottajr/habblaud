@@ -6,6 +6,9 @@
 .ui-root {
   --ui-bg: rgba(18, 21, 29, 0.85);
   --ui-bg-solid: rgba(20, 24, 33, 0.97);
+  --wordmark-shadow: rgba(6, 8, 14, 0.62);
+  --wordmark-hab: #f4f1ea;
+  --wordmark-blaud: #fac665;
   --ui-bg-soft: rgba(255, 255, 255, 0.035);
   --ui-bg-hover: rgba(255, 255, 255, 0.06);
   --ui-line: rgba(160, 176, 210, 0.13);
@@ -11856,6 +11859,9 @@ html.is-replay #world {
   color-scheme: light;
   --ui-bg: rgba(255, 255, 255, 0.94);
   --ui-bg-solid: rgba(255, 255, 255, 0.99);
+  --wordmark-shadow: rgba(255, 255, 255, 0.92);
+  --wordmark-hab: #263246;
+  --wordmark-blaud: #805000;
   --ui-bg-soft: rgba(28, 39, 56, 0.045);
   --ui-bg-hover: rgba(28, 39, 56, 0.075);
   --ui-line: rgba(50, 65, 86, 0.15);
@@ -11993,6 +11999,10 @@ html.is-replay #world {
   border-color: rgba(121, 80, 0, 0.18);
 }
 
+.ui-root[data-visual-mode='light'] .ui-perm-ask__opt-text strong {
+  color: #3d3424;
+}
+
 .ui-root[data-visual-mode='light'] .ui-perm__risk.is-alto {
   color: #922d2d;
 }
@@ -12114,4 +12124,47 @@ html.is-replay #world {
 
 .ui-root[data-visual-mode='light'] .ui-lapse__track {
   background: #eef2f6;
+}
+
+.ui-root[data-visual-mode='light'] .ui-scene-btn {
+  border-color: rgba(121, 80, 0, 0.24);
+  background: rgba(121, 80, 0, 0.06);
+  color: var(--ui-text-warning);
+}
+
+.ui-root[data-visual-mode='light'] .ui-city-toast {
+  border-color: rgba(121, 80, 0, 0.32);
+  box-shadow: 0 10px 26px rgba(24, 37, 55, 0.2);
+  color: var(--ui-text-warning);
+}
+
+.ui-root[data-visual-mode='light'] .ui-visit-bar__title,
+.ui-root[data-visual-mode='light'] .ui-world-chip__visitors {
+  color: var(--ui-text-warning);
+}
+
+.ui-root[data-visual-mode='light'] .ui-world-chip__visitors {
+  background: rgba(121, 80, 0, 0.1);
+}
+
+.ui-root[data-visual-mode='light'] .ui-visit-bar__mode.is-away {
+  color: var(--ui-text-violet);
+}
+
+.ui-root[data-visual-mode='light'] .ui-world-chip__likes {
+  color: #8d2940;
+}
+
+.ui-root[data-visual-mode='light'] .ui-away--float .ui-away__title {
+  color: var(--ui-text-warning);
+}
+
+.ui-root[data-visual-mode='light'] .ui-away__stamp,
+.ui-root[data-visual-mode='light'] .ui-away__stamp:nth-child(3n + 2),
+.ui-root[data-visual-mode='light'] .ui-away__stamp:nth-child(3n + 3) {
+  color: var(--ui-text);
+}
+
+.ui-root[data-visual-mode='light'] .ui-away__code {
+  color: var(--ui-text-info);
 }
