@@ -11983,15 +11983,48 @@ html.is-replay #world {
 .ui-root[data-visual-mode='light'] .ui-ask__question,
 .ui-root[data-visual-mode='light'] .ui-perm,
 .ui-root[data-visual-mode='light'] .ui-perm__plain-what,
+.ui-root[data-visual-mode='light'] .ui-perm__plain-what.is-refined::after,
 .ui-root[data-visual-mode='light'] .ui-perm__plain-why,
 .ui-root[data-visual-mode='light'] .ui-perm__plain-ctx,
 .ui-root[data-visual-mode='light'] .ui-perm__details-summary,
+.ui-root[data-visual-mode='light'] .ui-perm__details-summary:hover,
 .ui-root[data-visual-mode='light'] .ui-perm__tech-what,
 .ui-root[data-visual-mode='light'] .ui-perm__note,
 .ui-root[data-visual-mode='light'] .ui-perm__queue,
 .ui-root[data-visual-mode='light'] .ui-perm__tool,
 .ui-root[data-visual-mode='light'] .ui-perm__tool strong {
   color: #3d3424;
+}
+
+.ui-root[data-visual-mode='light'] .ui-perm__always-label {
+  color: #3d3424;
+}
+
+.ui-root[data-visual-mode='light'] .ui-btn.is-confirm {
+  color: #704700;
+}
+
+.ui-root[data-visual-mode='light'] .ui-pty__away {
+  background: #f4f6f9;
+}
+
+.ui-root[data-visual-mode='light'] .ui-pty__away-title {
+  color: var(--ui-text);
+}
+
+.ui-root[data-visual-mode='light'] .ui-deliv-viewer__bar {
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.ui-root[data-visual-mode='light'] .ui-deliv-toast {
+  background: rgba(255, 255, 255, 0.98);
+  border-color: rgba(121, 80, 0, 0.32);
+  box-shadow: 0 12px 40px rgba(24, 37, 55, 0.2);
+}
+
+.ui-root[data-visual-mode='light'] .ui-world__select option {
+  background: #fff;
+  color: var(--ui-text);
 }
 
 .ui-root[data-visual-mode='light'] .ui-perm__plain {
@@ -12157,6 +12190,18 @@ html.is-replay #world {
 
 .ui-root[data-visual-mode='light'] .ui-away--float .ui-away__title {
   color: var(--ui-text-warning);
+}
+
+.ui-root[data-visual-mode='light'] .ui-away__title {
+  color: var(--ui-text-warning);
+}
+
+.ui-root[data-visual-mode='light'] .ui-away__stat.is-likes b {
+  color: #8d2940;
+}
+
+.ui-root[data-visual-mode='light'] .ui-away__stat.is-stamps b {
+  color: #704700;
 }
 
 .ui-root[data-visual-mode='light'] .ui-away__stamp,
