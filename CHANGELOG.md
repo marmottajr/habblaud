@@ -12,7 +12,7 @@ do meio (0.**3**.0).
 
 ### Adicionado
 
-- **Modo claro:** escolha Escuro ou Claro em **Configurações › Aparência**. A preferência vale para os painéis e o terminal e fica guardada neste navegador; o cenário pixel art não muda.
+- **Modo claro:** escolha Escuro ou Claro em **Configurações › Aparência**. A preferência vale para os painéis e o terminal e fica guardada neste navegador; o cenário pixel art não muda. Contribuição de @edu-lara (#319).
 
 ## [1.0.11] - 2026-12-16
 
