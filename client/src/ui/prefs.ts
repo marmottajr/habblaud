@@ -8,6 +8,8 @@ import { DEFAULT_WORLD_OPTIONS } from '../world/api';
 export const PREFS_KEY = 'habblaud:prefs';
 
 export interface UiPrefs {
+  /** Tema de cores dos painéis da interface (não altera o cenário). */
+  visualMode: 'dark' | 'light';
   showNames: boolean;
   bubbles: WorldOptions['bubbles'];
   liveliness: WorldOptions['liveliness'];
@@ -42,6 +44,7 @@ export interface UiPrefs {
 }
 
 export const DEFAULT_PREFS: UiPrefs = {
+  visualMode: 'dark',
   showNames: DEFAULT_WORLD_OPTIONS.showNames,
   bubbles: DEFAULT_WORLD_OPTIONS.bubbles,
   liveliness: DEFAULT_WORLD_OPTIONS.liveliness,
@@ -74,6 +77,7 @@ export function sanitizePrefs(raw: unknown): UiPrefs {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const d = DEFAULT_PREFS;
   return {
+    visualMode: oneOf(o.visualMode, ['dark', 'light'] as const, d.visualMode),
     showNames: bool(o.showNames, d.showNames),
     bubbles: oneOf(o.bubbles, ['all', 'important', 'none'] as const, d.bubbles),
     liveliness: oneOf(o.liveliness, ['calm', 'normal', 'lively'] as const, d.liveliness),
