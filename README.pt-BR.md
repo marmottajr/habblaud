@@ -160,6 +160,8 @@ npm run build
 npm start
 ```
 
+Ou execute as duas etapas com `npm run start:build`.
+
 Abra **http://localhost:4747**. Para desenvolver, use `npm run dev` (servidor + Vite com recarga automática).
 
 Agora abra o Claude Code em qualquer projeto e veja o seu agente chegar pelo elevador. 🎉
@@ -324,7 +326,7 @@ Atrás de um proxy reverso (ex.: Traefik terminando o HTTPS), `HABBLAUD_REMOTE_T
 
 ### Rodar como serviço (Linux e WSL)
 
-No Linux, ou no WSL com systemd ligado, o Habblaud pode rodar como serviço de usuário: o escritório sobe com a sessão, sem terminal aberto. Antes, rode `npm run build` (o serviço usa o `dist/`, igual ao `npm start`).
+No Linux, ou no WSL com systemd ligado, o Habblaud pode rodar como serviço de usuário: o escritório sobe com a sessão, sem terminal aberto. Antes, rode `npm run build`: o serviço inicia diretamente os arquivos gerados em `dist/`, assim como `npm start`.
 
 ```bash
 npm run build
@@ -1309,7 +1311,9 @@ pública.
 | `npm run dev` | Servidor + Vite em http://localhost:4747, com recarga automática. |
 | `npm run dev:client` | Só o Vite, em http://localhost:5173 (abra com `?mock=1`; `/api` é repassado para a porta 4747). |
 | `npm run demo` | `npm run dev` com o modo demonstração ligado. |
-| `npm run build` / `npm start` | Compila e roda a versão de produção. |
+| `npm start` | Roda os arquivos de produção já compilados em `dist/`. |
+| `npm run start:build` | Compila os arquivos de produção e inicia o servidor. |
+| `npm run build` | Compila os arquivos de produção sem iniciar o servidor. |
 | `npm test` | Testes (Vitest). |
 | `npm run typecheck` | Verificação de tipos de cliente, servidor e scripts. |
 | `claude plugin test mod/habblaud` | Testes do mod (sem sessão, conta nem rede); idem para `mod/habblaud-mensagens`. |

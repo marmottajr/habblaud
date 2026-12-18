@@ -610,7 +610,10 @@ if (config.remote) {
 
 server.listen(config.port, config.host, () => {
   const host = config.host === '0.0.0.0' || config.host === '::' ? 'localhost' : config.host;
-  log.info(tr('🏢 Habblaud {0}{1}{2} em http://{3}:{4}', [config.version, config.dev ? ' (dev)' : '', config.inDocker ? ' (docker)' : '', host, config.port]));
+  const url = `http://${host}:${config.port}`;
+  const displayUrl = process.stdout.isTTY ? `\u001b]8;;${url}\u001b\\${url}\u001b]8;;\u001b\\` : url;
+  const startup = tr('🏢 Habblaud {0}{1}{2} em http://{3}:{4}', [config.version, config.dev ? ' (dev)' : '', config.inDocker ? ' (docker)' : '', host, config.port]);
+  log.info(process.stdout.isTTY ? `\u001b[1;33m${startup.replace(url, displayUrl)}\u001b[0m` : startup);
   const list = accounts.entries();
   if (!list.length) log.warn(tr('Nenhuma pasta do Claude Code encontrada (defina HABBLAUD_CLAUDE_DIRS).'));
   for (const dir of codexDirsRefused(process.env, config.home)) {
@@ -690,12 +693,22 @@ server.listen(config.port, config.host, () => {
       ? tr('   Versão nova: verificando as releases de github.com/{0} a cada 6 h.', [config.repo])
       : tr('   Versão nova: verificação desligada ({0}).', [config.repo ? 'HABBLAUD_UPDATE_CHECK' : tr('package.json sem repositório no GitHub')]),
   );
+  if (process.env.HABBLAUD_QUIT_KEY === '1' && process.stdin.isTTY && process.stdout.isTTY && process.stdin.setRawMode) {
+    log.info(process.stdout.isTTY ? `\u001b[1;33m${tr('Pressione Q neste terminal para sair.')}\u001b[0m` : tr('Pressione Q neste terminal para sair.'));
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (key: string) => {
+      if (key.toLowerCase() === 'q' || key === '\u0003') shutdown(key === '\u0003' ? 'SIGINT' : 'Q');
+    });
+  }
 });
 
 let shuttingDown = false;
 function shutdown(signal: string): void {
   if (shuttingDown) return;
   shuttingDown = true;
+  if (process.stdin.isTTY && process.stdin.setRawMode) process.stdin.setRawMode(false);
   log.info(tr('Encerrando ({0})…', [signal]));
   clearInterval(ticker);
   stats.stop();
