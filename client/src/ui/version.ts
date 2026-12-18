@@ -147,7 +147,7 @@ export class AboutGroup {
         tr(' e de novo '),
         h('code', { class: 'ui-usage-setup__cmd', text: 'npm run docker:up' }),
         tr(' (sem Docker: '),
-        h('code', { class: 'ui-usage-setup__cmd', text: 'npm run build && npm start' }),
+        h('code', { class: 'ui-usage-setup__cmd', text: 'npm start' }),
         ').',
       ),
     );

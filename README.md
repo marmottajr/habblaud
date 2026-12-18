@@ -158,7 +158,6 @@ the image and starts the container — which restarts on its own along with Dock
 **Option B — Node, without Docker**
 
 ```bash
-npm run build
 npm start
 ```
 
@@ -327,7 +326,7 @@ Behind a reverse proxy (e.g. Traefik terminating HTTPS), `HABBLAUD_REMOTE_TRUST_
 
 ### Running as a service (Linux and WSL)
 
-On Linux, or on WSL with systemd on, Habblaud can run as a user service, so the office comes up with your session without a terminal open. Run `npm run build` first: the service runs `dist/`, the same as `npm start`.
+On Linux, or on WSL with systemd on, Habblaud can run as a user service, so the office comes up with your session without a terminal open. Run `npm run build` first: the service starts the generated `dist/` files directly, while `npm start` builds them before launching.
 
 ```bash
 npm run build
@@ -366,7 +365,7 @@ are also in [`CHANGELOG.md`](CHANGELOG.md)). To update:
 ```bash
 git pull
 npm install
-npm run docker:up        # ou: npm run build && npm start (e depois npm run mod:install)
+npm run docker:up        # ou: npm start (e depois npm run mod:install)
 ```
 
 > If `git pull` stops with "Your local changes to the following files would be overwritten by merge:
@@ -1297,7 +1296,8 @@ public issue.
 | `npm run dev` | Server + Vite at http://localhost:4747, with hot reload. |
 | `npm run dev:client` | Vite only, at http://localhost:5173 (open it with `?mock=1`; `/api` is proxied to port 4747). |
 | `npm run demo` | `npm run dev` with demo mode on. |
-| `npm run build` / `npm start` | Builds and runs the production version. |
+| `npm start` | Builds and runs the production version. |
+| `npm run build` | Builds the production files without starting the server. |
 | `npm test` | Tests (Vitest). |
 | `npm run typecheck` | Type checking for the client, the server and the scripts. |
 | `claude plugin test mod/habblaud` | Mod tests (no session, account or network); same for `mod/habblaud-mensagens`. |
@@ -1326,7 +1326,7 @@ sessions, and open the Timelapse:
 npm run demo:timeline -- --data-dir /tmp/habblaud-demo        # opções: --date, --start 8:30, --hours, --sessions, --seed
 mkdir -p /tmp/habblaud-demo/vazio
 HABBLAUD_DATA_DIR=/tmp/habblaud-demo HABBLAUD_TIMELINE=0 HABBLAUD_CLAUDE_DIRS=/tmp/habblaud-demo/vazio \
-  HABBLAUD_PORT=4848 npm start                                 # depois de npm run build; abra http://localhost:4848
+  HABBLAUD_PORT=4848 npm start                                 # abra http://localhost:4848
 ```
 
 `HABBLAUD_TIMELINE=0` avoids writing to that folder; with recording on, days older than 7 days are deleted.
