@@ -14,7 +14,7 @@ do meio (0.**3**.0).
 
 - **Inicialização com um único comando:** `npm start` compila o cliente e o servidor antes de iniciar o Habblaud, sem exigir `npm run build` separado. Contribuição de @edu-lara (#320).
 - **Encerrar pelo terminal com Q:** Mensagem informativa de pressione **Q** no terminal em que o servidor está rodando para sair. Contribuição de @edu-lara (#320).
-- **Destaque das informações de inicialização:** as linhas com a versão, o endereço do Habblaud e a instrução para sair aparecem em amarelo e negrito, para facilitar a leitura do usuário. Contribuição de @edu-lara (#320).
+- **Destaque das informações de inicialização:** as linhas com a versão, o endereço do Habblaud e a instrução para sair aparecem em amarelo e negrito; o endereço também fica clicável em terminais compatíveis com OSC 8. Contribuição de @edu-lara (#320).
 
 ## [1.0.11] - 2026-12-16
 
