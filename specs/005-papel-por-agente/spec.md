@@ -15,6 +15,8 @@ pessoa veja todos os agentes, mas só aja sobre os do próprio setor.
   pessoa é `viewer`: vê, mas não age. Pendência atribuída à própria pessoa é dela (decisão do Igor, 2026-12-15): o agente que fez o trabalho
   não conta, só o responsável agente (que o comentário acorda) e, em "pedir mudanças", quem recebe de volta. Sem
   nenhum desses, vale o papel da conta; atribuída a outra pessoa, conta também o agente do item; rotina sem agente continua só leitura.
+- Recentes e Agenda (decisão do Igor, 2026-12-19): com a lista, mostram só tarefas concluídas e rotinas dos agentes
+  dela; rotina sem agente sai, tarefa concluída atribuída à pessoa ou criada por ela fica.
 - Sem a lista, nada muda (o papel vale para a conta inteira, como antes).
 - Lista vazia, com item que não é texto ou com texto vazio: ACL inválida (falha fecha, como o resto do arquivo).
 

@@ -50,6 +50,8 @@ export interface InboxDeps {
     accountsOf(email: string): AccountSet | undefined;
     roleOf(email: string, account: string | undefined, agent: string | null | undefined): Role;
     keyFile(email: string): string | undefined;
+    /** Recentes e Agenda: com a lista "agents" da ACL, só o que é dos agentes dela (ausente = vê todos). */
+    seesAgent?(email: string, agent: string | undefined): boolean;
     /** Administra alguma conta na ACL (antes de a fonte ler as empresas). */
     isAdmin?(email: string): boolean;
   };
@@ -113,6 +115,8 @@ interface Entry {
   href?: unknown;
   /** Id do agente do item no Paperclip, mesmo sem nome no escritório (o papel decide por ele). */
   agentId?: string;
+  /** Recentes: atribuída à pessoa ou criada por ela (aparece mesmo fora da lista "agents"). */
+  own?: boolean;
   item: InboxItem;
 }
 
@@ -148,6 +152,8 @@ class Upstream extends Error {
 const refused = (status: number): ActionReply => {
   if (status === 401) return fail(403, tr('sua chave do Paperclip não vale mais: ligue a conta de novo'));
   if (status === 403) return fail(403, tr('sua conta do Paperclip não tem permissão para isto'));
+  // Sumiu ou saiu do que a pessoa vê (reatribuída): a tela tira a conversa.
+  if (status === 404) return fail(404, tr('este item não está mais esperando por você'));
   return fail(status === 409 || status === 422 ? 409 : 502, tr('o Paperclip recusou a ação (HTTP {0})', [status]));
 };
 const fail = (status: number, error: string): ActionReply => ({ status, body: { error } });
@@ -173,6 +179,16 @@ export class TeamInbox {
   private allowedNow(email: string, account: string): boolean {
     const set = this.deps.acl.accountsOf(email);
     return !!set && allows(set, account);
+  }
+
+  /** Recentes e Agenda seguem a lista "agents" da ACL; Pendências e Equipe ficam como estão. */
+  private sees(email: string, agent: string | undefined): boolean {
+    return this.deps.acl.seesAgent?.(email, agent) ?? true;
+  }
+
+  /** O item de Recentes aparece: é da própria pessoa ou de agente que ela vê. */
+  private seesEntry(email: string, e: Entry): boolean {
+    return e.kind !== 'done' || !!e.own || this.sees(email, e.agentId ? this.deps.source.agentName(e.agentId) : undefined);
   }
 
   private forget(email: string): void {
@@ -231,7 +247,7 @@ export class TeamInbox {
         if (cached.partial) this.partial.add(email);
         else this.partial.delete(email);
       }
-      return cached.list.filter((e) => allowed(e.account) && mine.companies.has(e.companyId));
+      return cached.list.filter((e) => allowed(e.account) && mine.companies.has(e.companyId) && this.seesEntry(email, e));
     }
     const out: Entry[] = [];
     // Visão Equipe: as outras pessoas com chave ligada (a própria fica nas pendências dela).
@@ -248,7 +264,7 @@ export class TeamInbox {
       if (view === 'recent') {
         const done = recs(await this.get(mine.call, `/companies/${enc(c.companyId)}/issues?status=done&sortField=updated&sortDir=desc&limit=${RECENT_MAX}`));
         for (const raw of done.slice(0, RECENT_MAX)) {
-          const entry = this.finished(raw, c);
+          const entry = this.finished(raw, c, mine.me);
           if (entry) out.push(entry);
         }
         continue;
@@ -289,7 +305,7 @@ export class TeamInbox {
     }
     this.cache.set(`${view}|${email}`, { at: this.now(), me: mine.me, list: out, ...(reads.failed ? { partial: true } : {}) });
     // A permissão pode ter mudado durante as leituras.
-    return out.filter((e) => this.allowedNow(email, e.account) && (view !== 'team' || this.adminOf(email, e.account)));
+    return out.filter((e) => this.allowedNow(email, e.account) && (view !== 'team' || this.adminOf(email, e.account)) && this.seesEntry(email, e));
   }
 
   /** O item das duas visões com esta referência (pendências primeiro). */
@@ -407,7 +423,7 @@ export class TeamInbox {
   }
 
   /** Tarefa concluída da visão "Recentes". */
-  private finished(raw: Rec, company: { companyId: string; account: string }): Entry | undefined {
+  private finished(raw: Rec, company: { companyId: string; account: string }, me: string): Entry | undefined {
     const id = str(raw.id);
     if (!id || str(raw.status) !== 'done') return undefined;
     const ref = opaque(`${company.companyId}|done|${id}`);
@@ -420,6 +436,7 @@ export class TeamInbox {
       ref,
       kind: 'done',
       ...(agentId ? { agentId } : {}),
+      ...(str(raw.assigneeUserId) === me || str(raw.createdByUserId) === me ? { own: true } : {}),
       companyId: company.companyId,
       account: company.account,
       issueId: id,
@@ -525,6 +542,12 @@ export class TeamInbox {
     const issue = rec(await this.get(mine.call, path));
     // Tarefa entre pessoas reatribuída depois da lista: deixa de ser dela (ou de quem pediu).
     if ((entry.kind === 'task' && str(issue.assigneeUserId) !== mine.me) || (entry.kind === 'sent' && str(issue.createdByUserId) !== mine.me)) throw new Upstream(404);
+    // Recentes reatribuída depois da lista: confere de novo com o responsável e o autor de agora (lista "agents").
+    if (entry.kind === 'done') {
+      const agentId = str(issue.assigneeAgentId);
+      const own = str(issue.assigneeUserId) === mine.me || str(issue.createdByUserId) === mine.me;
+      if (!own && !this.sees(email, agentId ? this.deps.source.agentName(agentId) : undefined)) throw new Upstream(404);
+    }
     const comments = recs(await this.get(mine.call, `${path}/comments`))
       .filter((c) => !c.deletedAt)
       .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
@@ -834,7 +857,7 @@ export class TeamInbox {
     }
     // As próximas primeiro; pausadas e sem horário no fim. A permissão pode ter mudado durante as leituras.
     return out
-      .filter((r) => this.allowedNow(email, r.item.account))
+      .filter((r) => this.allowedNow(email, r.item.account) && this.sees(email, r.item.agent))
       .map((r) => ((r.item.canRun = this.deps.acl.roleOf(email, r.item.account, r.item.agent) !== 'viewer'), r))
       .sort((a, b) => (a.item.next ?? Infinity) - (b.item.next ?? Infinity));
   }

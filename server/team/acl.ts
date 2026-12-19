@@ -92,6 +92,12 @@ export function roleIn(acl: Acl, email: string, account: string | undefined, age
   return only && agent !== null && !(agent && only.has(agent.trim().toLowerCase())) ? 'viewer' : role;
 }
 
+/** Vê o item deste agente? Com a lista "agents", só os agentes dela (sem agente ou nome desconhecido = não); sem a lista, todos. */
+export function seesAgent(acl: Acl, email: string, agent: string | undefined): boolean {
+  const only = acl.agents.get(email.trim().toLowerCase());
+  return !only || (!!agent && only.has(agent.trim().toLowerCase()));
+}
+
 /** Uma conta está liberada no conjunto? */
 export function allows(set: AccountSet, account: string | undefined): boolean {
   if (!account) return false;
@@ -170,6 +176,12 @@ export class AclFile {
       const sector = this.acl.sectors.get(email);
       return { email, keyFile, ...(sector ? { sector } : {}) };
     });
+  }
+
+  /** Recentes e Agenda: com a lista "agents", só o que é dos agentes dela. */
+  seesAgent(email: string, agent: string | undefined): boolean {
+    this.reload();
+    return seesAgent(this.acl, email, agent);
   }
 
   keyFile(email: string): string | undefined {

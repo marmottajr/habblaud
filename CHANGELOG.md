@@ -47,6 +47,9 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Recentes e Agenda respeitam a lista `"agents"` da ACL (modo equipe):** quem tem a lista só vê as tarefas
+  concluídas e as rotinas dos agentes dela (e as tarefas concluídas atribuídas a si ou criadas por si), como já
+  acontecia nas Pendências. Antes as duas mostravam tudo da conta.
 - **Nomes das salas do Paperclip (modo equipe):** quando o Paperclip passa a ter mais de uma empresa (ou volta a ter uma só),
   as salas já abertas trocam de nome na hora (com ou sem o nome da empresa antes do setor), sem reiniciar o escritório.
 

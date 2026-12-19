@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import type { AgendaList, InboxDetail, InboxList, RunView } from '../../shared/types';
-import { parseAcl, roleIn } from './acl';
+import { parseAcl, roleIn, seesAgent } from './acl';
 import { fileHeaders } from './inbox-files';
 import type { AuditEntry } from './audit';
 import { answersFor, inboxRoute, taskLink, TeamInbox, teamRoute, type InboxVerb } from './inbox';
@@ -108,6 +108,7 @@ function setup() {
       accountsOf: (e) => ACL.users.get(e),
       roleOf: (e, a, n) => roleIn(ACL, e, a, n),
       keyFile: (e) => ACL.keys.get(e),
+      seesAgent: (e, n) => seesAgent(ACL, e, n),
     },
     audit: (e) => audit.push(e) > 0,
     origin: ORIGIN,
@@ -153,11 +154,11 @@ describe('agenda e execução', () => {
     const key = (t.writes.at(-1)!.body as { idempotencyKey: string }).idempotencyKey;
     await post(t, 'ana@example.com', ref, { draft: 'd' });
     expect((t.writes.at(-1)!.body as { idempotencyKey: string }).idempotencyKey).toBe(key);
-    // Papel só nos agentes da lista: o resto (e rotina sem agente) só se vê.
-    expect(((await t.inbox.agenda('lia@example.com')).body as AgendaList).items.map((i) => i.canRun)).toEqual([false, true, false]);
-    expect(((await t.inbox.agenda('rui@example.com')).body as AgendaList).items.some((i) => i.canRun)).toBe(false);
+    // Com a lista "agents", a Agenda só mostra as rotinas dos agentes dela (rotina sem agente não entra).
+    expect(((await t.inbox.agenda('lia@example.com')).body as AgendaList).items.map((i) => [i.title, i.canRun])).toEqual([['semanal', true]]);
+    expect(((await t.inbox.agenda('rui@example.com')).body as AgendaList).items).toEqual([]);
     const writes = t.writes.length;
-    expect((await post(t, 'rui@example.com', ref, { draft: 'r' })).status).toBe(403);
+    expect((await post(t, 'rui@example.com', ref, { draft: 'r' })).status).toBe(404);
     expect(t.writes.length).toBe(writes);
     // Reatribuída durante as leituras para um agente fora da lista: não roda.
     t.state.onRoutines = () => ((t.state.routines[0].assigneeAgentId = 'a9'), (t.state.onRoutines = undefined));
@@ -262,6 +263,13 @@ describe('recentes', () => {
     expect(r.items.map((i) => [i.title, i.kind, i.agent])).toEqual([['nova', 'done', 'Ada'], ['antiga', 'done', 'Ada']]);
     expect((await recent('fora@example.com')).items).toEqual([]);
     expect(await recent('sem@example.com')).toMatchObject({ linked: false });
+    // Com a lista "agents", só as dos agentes dela e as da própria pessoa.
+    expect((await recent('lia@example.com')).items.map((i) => i.title)).toEqual(['nova', 'antiga']);
+    expect((await recent('rui@example.com')).items).toEqual([]);
+    // Reatribuída a um agente fora da lista depois da leitura: o detalhe não abre mais.
+    const lia = (await recent('lia@example.com')).items[0].ref;
+    t.state.issue = { status: 'done', assigneeAgentId: 'a9', updatedAt: 't1', description: 'feito' };
+    expect((await t.inbox.detail('lia@example.com', lia)).status).toBe(404);
     t.state.issue = { status: 'done', assigneeAgentId: 'a1', updatedAt: 't1', description: 'feito' };
     const d = (await t.inbox.detail('ana@example.com', r.items[0].ref)).body as InboxDetail;
     expect(d).toMatchObject({ kind: 'done', comment: 'reopens', href: 'https://paperclip.example.com/T/issues/T-8' });
