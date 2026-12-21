@@ -10,6 +10,12 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Alterado
+
+- **Inicialização com um único comando:** `npm run start:build` compila o cliente e o servidor e depois inicia o Habblaud. Contribuição de @edu-lara (#320).
+- **Atalho opcional para encerrar pelo terminal:** defina `HABBLAUD_QUIT_KEY=1` ao iniciar o servidor para poder sair com **Q** no terminal. Contribuição de @edu-lara (#320).
+- **Destaque das informações de inicialização:** em terminais, as linhas com a versão e o endereço do Habblaud aparecem em amarelo e negrito; o endereço também fica clicável em terminais compatíveis com OSC 8. Contribuição de @edu-lara (#320).
+
 ## [1.0.11] - 2026-12-16
 
 ### Adicionado

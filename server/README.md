@@ -5,7 +5,7 @@ contas da máquina, mantém o modelo do escritório e transmite tudo via SSE.
 
 ```
 npm run dev      # servidor + Vite (middleware, HMR) em http://127.0.0.1:4747
-npm run build && npm start   # produção: serve dist/client
+npm run build && npm start   # produção: compila e serve dist/client
 ```
 
 ## Fontes de dados (somente leitura)
