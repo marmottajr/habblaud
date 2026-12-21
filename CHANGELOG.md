@@ -10,7 +10,9 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
-### Alterado
+## [1.0.12] - 2026-12-21
+
+### Adicionado
 
 - **Inicialização com um único comando:** `npm run start:build` compila o cliente e o servidor e depois inicia o Habblaud. Contribuição de @edu-lara (#320).
 - **Atalho opcional para encerrar pelo terminal:** defina `HABBLAUD_QUIT_KEY=1` ao iniciar o servidor para poder sair com **Q** no terminal. Contribuição de @edu-lara (#320).
@@ -1303,7 +1305,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.11...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.0.12...HEAD
+[1.0.12]: https://github.com/marmottajr/habblaud/compare/v1.0.11...v1.0.12
 [1.0.11]: https://github.com/marmottajr/habblaud/compare/v1.0.10...v1.0.11
 [1.0.10]: https://github.com/marmottajr/habblaud/compare/v1.0.9...v1.0.10
 [1.0.9]: https://github.com/marmottajr/habblaud/compare/v1.0.8...v1.0.9
