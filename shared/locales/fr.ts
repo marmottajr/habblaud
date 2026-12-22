@@ -2510,6 +2510,10 @@ export const FR: Readonly<Record<string, string>> = {
 
   // client/src/ui/settings.ts
   "Tema do escritório": "Thème du bureau",
+  "Modo de visualização": "Mode d’affichage",
+  "Escuro": "Sombre",
+  "Claro": "Clair",
+  "Altera as cores dos painéis e do terminal; o cenário do escritório continua igual.": "Change les couleurs des panneaux et du terminal ; la scène du bureau reste identique.",
   "Natal": "Noël",
   "Halloween": "Halloween",
   "Automático: Halloween em outubro e Natal de 1º de novembro a 26 de dezembro; no resto do ano, o visual original. Nenhum: sempre o original.": "Automatique : Halloween en octobre et Noël du 1er novembre au 26 décembre ; le reste de l'année, l'apparence d'origine. Aucun : toujours l'original.",

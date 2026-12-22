@@ -178,6 +178,7 @@ export class PtyPanel implements UiComponent, PtyControl {
   }
 
   render(): void {
+    this.pane?.setLightTheme(this.ctx.prefs.visualMode === 'light');
     if (this.external) return this.renderExternal(this.external);
     const info = this.info;
     if (!info) return;
@@ -277,6 +278,7 @@ export class PtyPanel implements UiComponent, PtyControl {
         },
         () => this.closeBtn.focus(),
       );
+      this.pane.setLightTheme(this.ctx.prefs.visualMode === 'light');
       this.screen.append(this.pane.el);
       return this.pane;
     });

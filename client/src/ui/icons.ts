@@ -369,4 +369,8 @@ export const WORDMARK_ROWS = [
   's...s..ssss.ssss..ssss..sss..ssss..ssss..ssss',
 ] as const;
 
-export const WORDMARK = pixelIcon(WORDMARK_ROWS, { s: 'rgba(6, 8, 14, 0.62)', c: '#f4f1ea', t: '#fac665' }, 'ui-wordmark');
+export const WORDMARK = pixelIcon(
+  WORDMARK_ROWS,
+  { s: 'var(--wordmark-shadow)', c: 'var(--wordmark-hab)', t: 'var(--wordmark-blaud)' },
+  'ui-wordmark',
+);
