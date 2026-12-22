@@ -11,7 +11,7 @@
 # ---------------------------------------------------------------------------------------------
 # A imagem base fica presa pelo digest (o mesmo nos dois estágios), para o build ser reproduzível; o Dependabot
 # (.github/dependabot.yml, ecossistema docker) troca a tag e o digest juntos quando sai versão nova.
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS builder
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS builder
 WORKDIR /app
 
 # Dependências primeiro: a camada fica em cache enquanto o lockfile não mudar.
@@ -25,7 +25,7 @@ RUN npm run build
 # Estágio 2: runtime enxuto. O servidor não tem dependências de runtime (só módulos node:*),
 # então basta o dist/ e o package.json (nome, versão e "type": "module").
 # ---------------------------------------------------------------------------------------------
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS runtime
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runtime
 
 # HABBLAUD_USAGE_DIR: onde o docker-up monta (somente leitura) o uso capturado pelo tap de statusline.
 ENV NODE_ENV=production \

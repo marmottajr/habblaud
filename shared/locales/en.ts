@@ -2,6 +2,7 @@
 // As lacunas {0}, {1}... (e as nomeadas, como {sala}) precisam aparecer na tradução, em qualquer ordem.
 // Chave ausente = o texto fica em PT. `npm run i18n:check` lista os textos sem tradução e as chaves que sobraram.
 export const EN: Readonly<Record<string, string>> = {
+  "Pressione Q neste terminal para sair.": "Press Q in this terminal to quit.",
   // client/src/main.ts
   "Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo.": "Pixel-art virtual office that shows, in real time, what your Claude Code agents are doing.",
 
@@ -643,6 +644,10 @@ export const EN: Readonly<Record<string, string>> = {
   "Sempre noite": "Always night",
   "Automático: céu, luzes e sol nas janelas seguem a hora local.": "Automatic: the sky, lights and sun in the windows follow local time.",
   "Tema do escritório": "Office theme",
+  "Modo de visualização": "Display mode",
+  "Escuro": "Dark",
+  "Claro": "Light",
+  "Altera as cores dos painéis e do terminal; o cenário do escritório continua igual.": "Changes the colors of panels and the terminal; the office scene stays the same.",
   "Natal": "Christmas",
   "Halloween": "Halloween",
   "Automático: Halloween em outubro e Natal de 1º de novembro a 26 de dezembro; no resto do ano, o visual original. Nenhum: sempre o original.": "Automatic: Halloween in October and Christmas from November 1 to December 26; the rest of the year, the original look. None: always the original.",

@@ -6,11 +6,29 @@
 .ui-root {
   --ui-bg: rgba(18, 21, 29, 0.85);
   --ui-bg-solid: rgba(20, 24, 33, 0.97);
+  --wordmark-shadow: rgba(6, 8, 14, 0.62);
+  --wordmark-hab: #f4f1ea;
+  --wordmark-blaud: #fac665;
   --ui-bg-soft: rgba(255, 255, 255, 0.035);
   --ui-bg-hover: rgba(255, 255, 255, 0.06);
   --ui-line: rgba(160, 176, 210, 0.13);
   --ui-line-strong: rgba(160, 176, 210, 0.24);
   --ui-text: #e8ecf5;
+  /* Cores semânticas de texto: os componentes usam estes tokens nos dois modos. */
+  --ui-text-strong: #f3f6fc;
+  --ui-text-body: #c9d1e2;
+  --ui-text-info: #cfe9ff;
+  --ui-text-violet: #d3c2ff;
+  --ui-text-warning: #ffcf8a;
+  --ui-text-error: #ff9b8f;
+  --ui-text-success: #b9f2d2;
+  --ui-text-shell: #bdeeea;
+  --ui-text-user: #f0f3fa;
+  --ui-text-code: #c3cbdc;
+  --ui-text-result: #a9b2c4;
+  --ui-text-diff-add: #a6ecc4;
+  --ui-text-diff-del: #ffb3aa;
+  --ui-text-diff-hunk: #8fb8ff;
   --ui-muted: #9aa4b8;
   /* 5,4:1 sobre o painel (#161a23) e 4,8:1 sobre linhas em destaque: AA para texto pequeno. */
   --ui-faint: #8790a6;
@@ -461,7 +479,7 @@
 }
 
 .ui-role--sub {
-  color: #d3c2ff;
+  color: var(--ui-text-violet);
   background: rgba(170, 140, 255, 0.16);
 }
 
@@ -521,7 +539,7 @@
 }
 
 .ui-activity.is-error .ui-activity__text {
-  color: #ff9b8f;
+  color: var(--ui-text-error);
 }
 
 .ui-avatar {
@@ -727,7 +745,7 @@
 .ui-demo-badge {
   font-size: 10.5px;
   font-weight: 600;
-  color: #d3c2ff;
+  color: var(--ui-text-violet);
   padding-left: 2px;
 }
 
@@ -869,7 +887,7 @@
   font: 750 18px/1 var(--font-ui);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
-  color: #f3f6fc;
+  color: var(--ui-text-strong);
 }
 
 .ui-counter__label {
@@ -974,7 +992,7 @@
   border-radius: 4px;
   background: #1a1f2b;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
-  color: #ffcf8a;
+  color: var(--ui-text-warning);
 }
 
 .ui-usage-card__flag .ui-px-icon {
@@ -1027,7 +1045,7 @@
   background: rgba(255, 181, 71, 0.12);
   font-size: 10.5px;
   font-weight: 600;
-  color: #ffcf8a;
+  color: var(--ui-text-warning);
 }
 
 /* Codex com números recentes: a idade fica à mostra, discreta (os números só se renovam com sessão rodando). */
@@ -1311,7 +1329,7 @@
   padding-top: 8px;
   border-top: 1px solid var(--ui-line);
   font-size: 11.5px;
-  color: #c9d1e2;
+  color: var(--ui-text-body);
 }
 
 .ui-usage-tip__setup {
@@ -1369,7 +1387,7 @@
 .ui-usage-setup__inline {
   white-space: nowrap;
   font: 600 0.95em/1 var(--font-mono);
-  color: #c9d1e2;
+  color: var(--ui-text-body);
 }
 
 .ui-usage-setup__cmd {
@@ -2017,7 +2035,7 @@
 }
 
 .ui-feed__item.is-error .ui-feed__text {
-  color: #ff9b8f;
+  color: var(--ui-text-error);
 }
 
 /* ------------------------------------------------------------------ gaveta de detalhes */
@@ -2150,7 +2168,7 @@
   background: var(--ui-bg-soft);
   border-left: 2px solid var(--ui-line-strong);
   font-size: 12.5px;
-  color: #c9d1e2;
+  color: var(--ui-text-body);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -2338,7 +2356,7 @@
 }
 
 .ui-now__text.is-error {
-  color: #ff9b8f;
+  color: var(--ui-text-error);
 }
 
 .ui-now__time {
@@ -2489,7 +2507,7 @@
 }
 
 .ui-tl.is-error .ui-tl__text {
-  color: #ff9b8f;
+  color: var(--ui-text-error);
 }
 
 .ui-tl__time {
@@ -2588,7 +2606,7 @@
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: #c9d1e2;
+  color: var(--ui-text-body);
 }
 
 /* ------------------------------------------------------------------ avisos (toasts) */
@@ -3031,7 +3049,7 @@
 
 .ui-help__intro {
   grid-column: 1 / -1;
-  color: #c9d1e2;
+  color: var(--ui-text-body);
   font-size: 13.5px;
   max-width: 68ch;
 }
@@ -3083,7 +3101,7 @@
   gap: 6px;
   margin-bottom: 12px;
   font-size: 12.5px;
-  color: #c9d1e2;
+  color: var(--ui-text-body);
 }
 
 .ui-help__list li {
@@ -3127,7 +3145,7 @@
 .ui-help__lead {
   margin: 4px 0 10px;
   font-size: 12.5px;
-  color: #c9d1e2;
+  color: var(--ui-text-body);
 }
 
 .ui-help__usage .ui-usage-setup {
@@ -3377,7 +3395,7 @@
 
 .ui-empty__text {
   max-width: 34ch;
-  color: #c9d1e2;
+  color: var(--ui-text-body);
   font-size: 13.5px;
   margin-bottom: 8px;
 }
@@ -3697,7 +3715,7 @@
 }
 
 .ui-activity.is-shell .ui-activity__text {
-  color: #bdeeea;
+  color: var(--ui-text-shell);
 }
 
 /* Fim de um shell (atividade ShellDone do servidor). */
@@ -3706,7 +3724,7 @@
 }
 
 .ui-activity.is-shell-fail .ui-activity__text {
-  color: #ff9b8f;
+  color: var(--ui-text-error);
 }
 
 .ui-agent.is-shell {
@@ -3868,7 +3886,7 @@
 }
 
 .ui-shell__badge--monitor {
-  color: #d3c2ff;
+  color: var(--ui-text-violet);
   background: rgba(170, 140, 255, 0.16);
 }
 
@@ -3958,7 +3976,7 @@
   grid-template-columns: 20px minmax(0, 1fr);
   align-items: baseline;
   gap: 8px;
-  color: #c9d1e2;
+  color: var(--ui-text-body);
 }
 
 .ui-shell-legend .ui-icon-legend__icon {
@@ -4394,7 +4412,7 @@
   border-radius: var(--radius-sm);
   background: rgba(124, 200, 255, 0.08);
   border: 1px solid rgba(124, 200, 255, 0.2);
-  color: #cfe9ff;
+  color: var(--ui-text-info);
   font-size: 12.5px;
 }
 
@@ -4712,7 +4730,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font: 700 13.5px/1.2 var(--font-ui);
-  color: #f3f6fc;
+  color: var(--ui-text-strong);
 }
 
 .ui-term__who .ui-role {
@@ -4742,7 +4760,7 @@
   gap: 6px;
   flex: none;
   font-size: 11.5px;
-  color: #ffcf8a;
+  color: var(--ui-text-warning);
 }
 
 .ui-term__reconn::before {
@@ -4843,11 +4861,11 @@
 }
 
 .ui-term__row--user .ui-term__col {
-  color: #f0f3fa;
+  color: var(--ui-text-user);
 }
 
 .ui-term__row--assistant .ui-term__dot {
-  color: #f0f3fa;
+  color: var(--ui-text-user);
 }
 
 /* Ferramenta: ⏺ verde (ok), vermelho (erro) ou apagado (ainda sem resultado). */
@@ -4865,12 +4883,12 @@
 }
 
 .ui-term__title {
-  color: #c9d1e2;
+  color: var(--ui-text-body);
 }
 
 .ui-term__title strong {
   font-weight: 700;
-  color: #f3f6fc;
+  color: var(--ui-text-strong);
 }
 
 .ui-term__in {
@@ -4879,7 +4897,7 @@
   border-radius: 5px;
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid var(--ui-line);
-  color: #c3cbdc;
+  color: var(--ui-text-code);
 }
 
 .ui-term__in--command {
@@ -4934,16 +4952,16 @@
 
 .ui-term__dl.is-add {
   background: rgba(79, 209, 139, 0.13);
-  color: #a6ecc4;
+  color: var(--ui-text-diff-add);
 }
 
 .ui-term__dl.is-del {
   background: rgba(255, 107, 107, 0.13);
-  color: #ffb3aa;
+  color: var(--ui-text-diff-del);
 }
 
 .ui-term__dl.is-hunk {
-  color: #8fb8ff;
+  color: var(--ui-text-diff-hunk);
 }
 
 /* "  ⎿  resultado" */
@@ -4951,11 +4969,11 @@
   display: grid;
   grid-template-columns: 3ch minmax(0, 1fr);
   margin-top: 2px;
-  color: #a9b2c4;
+  color: var(--ui-text-result);
 }
 
 .ui-term__result.is-error {
-  color: #ff9b8f;
+  color: var(--ui-text-error);
 }
 
 .ui-term__elbow {
@@ -5013,11 +5031,11 @@ button.ui-term__think:hover,
 }
 
 .ui-term__row--system.is-warn {
-  color: #ffcf8a;
+  color: var(--ui-text-warning);
 }
 
 .ui-term__row--system.is-error {
-  color: #ff9b8f;
+  color: var(--ui-text-error);
 }
 
 .ui-term__row--system.is-warn .ui-term__mark,
@@ -5400,7 +5418,7 @@ button.ui-term__think:hover,
   height: 32px;
   background: var(--ui-accent-soft);
   border-color: rgba(124, 200, 255, 0.5);
-  color: #cfe9ff;
+  color: var(--ui-text-info);
   font-weight: 600;
 }
 
@@ -5576,7 +5594,7 @@ button.ui-term__think:hover,
 }
 
 .ui-msg__status.is-ok {
-  color: #b9f2d2;
+  color: var(--ui-text-success);
 }
 
 .ui-msg__status.is-error {
@@ -5596,7 +5614,7 @@ button.ui-term__think:hover,
 
 .ui-md__h {
   font-weight: 700;
-  color: #f3f6fc;
+  color: var(--ui-text-strong);
 }
 
 .ui-md__h1 {
@@ -5605,12 +5623,12 @@ button.ui-term__think:hover,
 }
 
 .ui-md__h2 {
-  color: #cfe9ff;
+  color: var(--ui-text-info);
 }
 
 .ui-md strong {
   font-weight: 700;
-  color: #f3f6fc;
+  color: var(--ui-text-strong);
 }
 
 .ui-md em {
@@ -5635,7 +5653,7 @@ a.ui-md__link {
 }
 
 a.ui-md__link:hover {
-  color: #cfe9ff;
+  color: var(--ui-text-info);
 }
 
 .ui-md__block {
@@ -5677,7 +5695,7 @@ a.ui-md__link:hover {
 }
 
 .ui-md__table {
-  color: #c9d1e2;
+  color: var(--ui-text-body);
 }
 
 .ui-md__tbl {
@@ -5699,7 +5717,7 @@ a.ui-md__link:hover {
 
 .ui-md__tbl th {
   font-weight: 700;
-  color: #f3f6fc;
+  color: var(--ui-text-strong);
   background: rgba(255, 255, 255, 0.04);
 }
 
@@ -5896,7 +5914,7 @@ a.ui-md__link:hover {
 }
 
 .ui-term__search.is-miss .ui-term__count {
-  color: #ff9b8f;
+  color: var(--ui-text-error);
 }
 
 .ui-term__step.ui-icon-btn--sm {
@@ -6005,7 +6023,7 @@ a.ui-md__link:hover {
 
 .ui-term__copy.is-fail {
   border-color: rgba(255, 107, 107, 0.55);
-  color: #ff9b8f;
+  color: var(--ui-text-error);
 }
 
 .ui-term__copy.is-done .ui-term__copy-done,
@@ -6027,7 +6045,7 @@ a.ui-md__link:hover {
 }
 
 .ui-term.is-session .ui-term__kind {
-  color: #ffcf8a;
+  color: var(--ui-text-warning);
 }
 
 .ui-term.is-session .ui-term__name {
@@ -6805,7 +6823,7 @@ html.is-replay #world {
 .ui-perm__tool {
   margin-top: 9px;
   font: 12px/1.45 var(--font-mono);
-  color: #c9d1e2;
+  color: var(--ui-text-body);
   overflow-wrap: anywhere;
 }
 
@@ -6814,7 +6832,7 @@ html.is-replay #world {
 }
 
 .ui-perm__tool strong {
-  color: #f3f6fc;
+  color: var(--ui-text-strong);
   font-weight: 700;
 }
 
@@ -6856,7 +6874,7 @@ html.is-replay #world {
 .ui-perm__btn--allow {
   background: rgba(79, 209, 139, 0.18);
   border-color: rgba(79, 209, 139, 0.6);
-  color: #b9f2d2;
+  color: var(--ui-text-success);
   font-weight: 600;
 }
 
@@ -6945,7 +6963,7 @@ html.is-replay #world {
 .ui-perm__status:not(:empty) {
   margin-top: 8px;
   font-size: 12px;
-  color: #b9f2d2;
+  color: var(--ui-text-success);
 }
 
 .ui-perm__status.is-error {
@@ -7283,7 +7301,7 @@ html.is-replay #world {
   border-radius: 5px;
   font-size: 11px;
   font-weight: 600;
-  color: #d3c2ff;
+  color: var(--ui-text-violet);
   background: rgba(170, 140, 255, 0.16);
 }
 
@@ -9239,7 +9257,7 @@ html.is-replay #world {
   flex: none;
   border-radius: 6px;
   background: rgba(124, 200, 255, 0.16);
-  color: #cfe9ff;
+  color: var(--ui-text-info);
   font: 700 12px/1 var(--font-px);
 }
 
@@ -11836,4 +11854,377 @@ html.is-replay #world {
 .ui-pcity-chip__x .ui-px-icon {
   width: 10px;
   height: 10px;
+}
+
+/* Modo claro: só os painéis HTML mudam; o canvas do escritório mantém a pixel art original. */
+.ui-root[data-visual-mode='light'] {
+  color-scheme: light;
+  --ui-bg: rgba(255, 255, 255, 0.94);
+  --ui-bg-solid: rgba(255, 255, 255, 0.99);
+  --wordmark-shadow: rgba(255, 255, 255, 0.92);
+  --wordmark-hab: #263246;
+  --wordmark-blaud: #805000;
+  --ui-bg-soft: rgba(28, 39, 56, 0.045);
+  --ui-bg-hover: rgba(28, 39, 56, 0.075);
+  --ui-line: rgba(50, 65, 86, 0.15);
+  --ui-line-strong: rgba(50, 65, 86, 0.25);
+  --ui-text: #202a3a;
+  --ui-text-strong: #202a3a;
+  --ui-text-body: #263246;
+  --ui-text-info: #245b9b;
+  --ui-text-violet: #573c9b;
+  --ui-text-warning: #704700;
+  --ui-text-error: #a52822;
+  --ui-text-success: #17613d;
+  --ui-text-shell: #16534f;
+  --ui-text-user: #202a3a;
+  --ui-text-code: #35445a;
+  --ui-text-result: #526176;
+  --ui-text-diff-add: #14613b;
+  --ui-text-diff-del: #922d2d;
+  --ui-text-diff-hunk: #245b9b;
+  --ui-muted: #526176;
+  --ui-faint: #59677c;
+  --ui-accent: #1769aa;
+  --ui-accent-soft: rgba(23, 105, 170, 0.12);
+  --st-working: #17613d;
+  --st-waiting: #805000;
+  --st-shell: #087a76;
+  --st-idle: #65748a;
+  --st-done: #245b9b;
+  --st-offline: #596273;
+}
+
+.ui-root[data-visual-mode='light'] .ui-panel {
+  box-shadow: 0 12px 32px rgba(24, 37, 55, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.ui-root[data-visual-mode='light'] .ui-term {
+  --term-fg: #263246;
+  --term-dim: #66758b;
+  background: rgba(255, 255, 255, 0.98);
+  border-color: rgba(50, 65, 86, 0.22);
+  box-shadow: 0 18px 48px rgba(24, 37, 55, 0.24);
+}
+
+.ui-root[data-visual-mode='light'] .ui-term__bar,
+.ui-root[data-visual-mode='light'] .ui-ttabs {
+  background: #f2f5f9;
+}
+
+.ui-root[data-visual-mode='light'] .ui-term__row--user {
+  background: rgba(23, 105, 170, 0.07);
+}
+
+.ui-root[data-visual-mode='light'] .ui-term__in {
+  background: #f3f5f8;
+}
+
+.ui-root[data-visual-mode='light'] .ui-term__in--json,
+.ui-root[data-visual-mode='light'] .ui-term__in--text {
+  color: #526176;
+}
+
+.ui-root[data-visual-mode='light'] .ui-term__foot {
+  background: #f7f8fa;
+}
+
+.ui-root[data-visual-mode='light'] .ui-pty__body,
+.ui-root[data-visual-mode='light'] .ui-ttab.is-on {
+  background: #fff;
+}
+
+/* Textos definidos com tons claros para o tema escuro precisam de equivalentes escuros em painéis brancos. */
+.ui-root[data-visual-mode='light'] .ui-prov,
+.ui-root[data-visual-mode='light'] .ui-role,
+.ui-root[data-visual-mode='light'] .ui-counter__value,
+.ui-root[data-visual-mode='light'] .ui-meter__reset,
+.ui-root[data-visual-mode='light'] .ui-usage-tip__note,
+.ui-root[data-visual-mode='light'] .ui-usage-setup__inline,
+.ui-root[data-visual-mode='light'] .ui-hero__title,
+.ui-root[data-visual-mode='light'] .ui-now__details pre,
+.ui-root[data-visual-mode='light'] .ui-acc-item,
+.ui-root[data-visual-mode='light'] .ui-help__intro,
+.ui-root[data-visual-mode='light'] .ui-help__list,
+.ui-root[data-visual-mode='light'] .ui-help__lead,
+.ui-root[data-visual-mode='light'] .ui-empty__text,
+.ui-root[data-visual-mode='light'] .ui-shell__cmd pre,
+.ui-root[data-visual-mode='light'] .ui-shell-legend li {
+  color: #263246;
+}
+
+.ui-root[data-visual-mode='light'] .ui-role--sub,
+.ui-root[data-visual-mode='light'] .ui-counter--subagents .ui-counter__value,
+.ui-root[data-visual-mode='light'] .ui-demo-badge,
+.ui-root[data-visual-mode='light'] .ui-shell__badge--monitor,
+.ui-root[data-visual-mode='light'] .ui-trait,
+.ui-root[data-visual-mode='light'] .ui-day__badge {
+  color: #573c9b;
+}
+
+.ui-root[data-visual-mode='light'] .ui-usage-card__flag,
+.ui-root[data-visual-mode='light'] .ui-usage-card__state,
+.ui-root[data-visual-mode='light'] .ui-agent.is-waiting .ui-activity__text,
+.ui-root[data-visual-mode='light'] .ui-alert,
+.ui-root[data-visual-mode='light'] .ui-ask__tag,
+.ui-root[data-visual-mode='light'] .ui-alert__title,
+.ui-root[data-visual-mode='light'] .ui-perm__timer,
+.ui-root[data-visual-mode='light'] .ui-lapse-badge,
+.ui-root[data-visual-mode='light'] .ui-lapse-badge__time,
+.ui-root[data-visual-mode='light'] .ui-toast__answer {
+  color: #704700;
+}
+
+.ui-root[data-visual-mode='light'] .ui-usage-card__flag,
+.ui-root[data-visual-mode='light'] .ui-usage-card__state,
+.ui-root[data-visual-mode='light'] .ui-alert,
+.ui-root[data-visual-mode='light'] .ui-perm {
+  background-color: #fff8e8;
+}
+
+.ui-root[data-visual-mode='light'] .ui-ask__question,
+.ui-root[data-visual-mode='light'] .ui-perm,
+.ui-root[data-visual-mode='light'] .ui-perm__plain-what,
+.ui-root[data-visual-mode='light'] .ui-perm__plain-what.is-refined::after,
+.ui-root[data-visual-mode='light'] .ui-perm__plain-why,
+.ui-root[data-visual-mode='light'] .ui-perm__plain-ctx,
+.ui-root[data-visual-mode='light'] .ui-perm__details-summary,
+.ui-root[data-visual-mode='light'] .ui-perm__details-summary:hover,
+.ui-root[data-visual-mode='light'] .ui-perm__tech-what,
+.ui-root[data-visual-mode='light'] .ui-perm__note,
+.ui-root[data-visual-mode='light'] .ui-perm__queue,
+.ui-root[data-visual-mode='light'] .ui-perm__tool,
+.ui-root[data-visual-mode='light'] .ui-perm__tool strong {
+  color: #3d3424;
+}
+
+.ui-root[data-visual-mode='light'] .ui-perm__always-label {
+  color: #3d3424;
+}
+
+.ui-root[data-visual-mode='light'] .ui-btn.is-confirm {
+  color: #704700;
+}
+
+.ui-root[data-visual-mode='light'] .ui-pty__away {
+  background: #f4f6f9;
+}
+
+.ui-root[data-visual-mode='light'] .ui-pty__away-title {
+  color: var(--ui-text);
+}
+
+.ui-root[data-visual-mode='light'] .ui-deliv-viewer {
+  background: #f4f6f9;
+}
+
+.ui-root[data-visual-mode='light'] .ui-deliv-viewer__text {
+  border: 1px solid var(--ui-line);
+  background: #fff;
+}
+
+.ui-root[data-visual-mode='light'] .ui-deliv-viewer__bar {
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.ui-root[data-visual-mode='light'] .ui-deliv-toast {
+  background: rgba(255, 255, 255, 0.98);
+  border-color: rgba(121, 80, 0, 0.32);
+  box-shadow: 0 12px 40px rgba(24, 37, 55, 0.2);
+}
+
+.ui-root[data-visual-mode='light'] .ui-deliv-toast__icon {
+  color: var(--ui-text-warning);
+}
+
+.ui-root[data-visual-mode='light'] .ui-world__select option {
+  background: #fff;
+  color: var(--ui-text);
+}
+
+.ui-root[data-visual-mode='light'] .ui-perm__plain {
+  background: #fff;
+  border-color: rgba(121, 80, 0, 0.18);
+}
+
+.ui-root[data-visual-mode='light'] .ui-perm-ask__opt-text strong {
+  color: #3d3424;
+}
+
+.ui-root[data-visual-mode='light'] .ui-perm__risk.is-alto {
+  color: #922d2d;
+}
+
+.ui-root[data-visual-mode='light'] .ui-activity.is-error .ui-activity__text,
+.ui-root[data-visual-mode='light'] .ui-usage-card__msg.is-noquota,
+.ui-root[data-visual-mode='light'] .ui-feed__item.is-error .ui-feed__text,
+.ui-root[data-visual-mode='light'] .ui-now__text.is-error,
+.ui-root[data-visual-mode='light'] .ui-tl.is-error .ui-tl__text,
+.ui-root[data-visual-mode='light'] .ui-activity.is-shell-fail .ui-activity__text,
+.ui-root[data-visual-mode='light'] .ui-minus,
+.ui-root[data-visual-mode='light'] .ui-rename__hint.is-error,
+.ui-root[data-visual-mode='light'] .ui-actions__msg.is-error,
+.ui-root[data-visual-mode='light'] .ui-world__error {
+  color: #a52822;
+}
+
+.ui-root[data-visual-mode='light'] .ui-activity.is-shell .ui-activity__text,
+.ui-root[data-visual-mode='light'] .ui-activity.is-shell-ok .ui-activity__text,
+.ui-root[data-visual-mode='light'] .ui-tl.is-shell-ok .ui-tl__text,
+.ui-root[data-visual-mode='light'] .ui-feed__item.is-shell-ok .ui-feed__text,
+.ui-root[data-visual-mode='light'] .ui-alert--shell,
+.ui-root[data-visual-mode='light'] .ui-shell__badge--bg,
+.ui-root[data-visual-mode='light'] .ui-msg__status.is-ok,
+.ui-root[data-visual-mode='light'] .ui-perm__risk.is-baixo,
+.ui-root[data-visual-mode='light'] .ui-perm__btn--allow,
+.ui-root[data-visual-mode='light'] .ui-perm__status:not(:empty) {
+  color: #17613d;
+}
+
+.ui-root[data-visual-mode='light'] .ui-social__doing,
+.ui-root[data-visual-mode='light'] .ui-world-sent__json,
+.ui-root[data-visual-mode='light'] .ui-deliv-initial,
+.ui-root[data-visual-mode='light'] .ui-md__h2,
+.ui-root[data-visual-mode='light'] a.ui-md__link:hover {
+  color: #245b9b;
+}
+
+.ui-root[data-visual-mode='light'] .ui-social__coins,
+.ui-root[data-visual-mode='light'] .ui-social__balance,
+.ui-root[data-visual-mode='light'] .ui-social__entry.is-plus .ui-social__delta,
+.ui-root[data-visual-mode='light'] .ui-feed__item.is-social .ui-feed__text,
+.ui-root[data-visual-mode='light'] .ui-lapse__peak,
+.ui-root[data-visual-mode='light'] .ui-lapse__peak:hover,
+.ui-root[data-visual-mode='light'] .ui-deliv-card__new,
+.ui-root[data-visual-mode='light'] .ui-perm__risk.is-medio {
+  color: #795000;
+}
+
+.ui-root[data-visual-mode='light'] .ui-social__entry.is-minus .ui-social__delta,
+.ui-root[data-visual-mode='light'] .ui-perm__btn--deny {
+  color: #a52822;
+}
+
+.ui-root[data-visual-mode='light'] .ui-md__h,
+.ui-root[data-visual-mode='light'] .ui-md strong,
+.ui-root[data-visual-mode='light'] .ui-md__table,
+.ui-root[data-visual-mode='light'] .ui-md__tbl th {
+  color: #202a3a;
+}
+
+.ui-root[data-visual-mode='light'] .ui-md__code,
+.ui-root[data-visual-mode='light'] .ui-md__pre {
+  color: #34435a;
+}
+
+.ui-root[data-visual-mode='light'] .ui-md__block {
+  background: #f2f5f9;
+}
+
+.ui-root[data-visual-mode='light'] .ui-md__tbl th,
+.ui-root[data-visual-mode='light'] .ui-md__tbl tbody tr:nth-child(even) td {
+  background: rgba(28, 39, 56, 0.04);
+}
+
+.ui-root[data-visual-mode='light'] .ui-term__reconn,
+.ui-root[data-visual-mode='light'] .ui-term__status.is-working .ui-term__status-text,
+.ui-root[data-visual-mode='light'] .ui-term__search.is-miss .ui-term__count,
+.ui-root[data-visual-mode='light'] .ui-term__copy.is-fail {
+  color: #805000;
+}
+
+.ui-root[data-visual-mode='light'] .ui-term__alert,
+.ui-root[data-visual-mode='light'] .ui-btn--danger,
+.ui-root[data-visual-mode='light'] .ui-termact__msg.is-error,
+.ui-root[data-visual-mode='light'] .ui-msg__status.is-error,
+.ui-root[data-visual-mode='light'] .ui-perm__status.is-error {
+  color: #922d2d;
+}
+
+.ui-root[data-visual-mode='light'] .ui-shell__badge--fg {
+  color: #795000;
+}
+
+.ui-root[data-visual-mode='light'] .ui-shell-mood {
+  color: #16534f;
+}
+
+.ui-root[data-visual-mode='light'] .ui-lapse-badge {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: var(--ui-line-strong);
+  box-shadow: 0 8px 24px rgba(24, 37, 55, 0.2);
+}
+
+.ui-root[data-visual-mode='light'] .ui-lapse__day option {
+  background: #fff;
+  color: var(--ui-text);
+}
+
+.ui-root[data-visual-mode='light'] .ui-search,
+.ui-root[data-visual-mode='light'] .ui-usage-setup__cmd,
+.ui-root[data-visual-mode='light'] .ui-term-cta,
+.ui-root[data-visual-mode='light'] .ui-msg__menu,
+.ui-root[data-visual-mode='light'] .ui-day__select option,
+.ui-root[data-visual-mode='light'] .ui-day__tip {
+  background: #fff;
+  color: var(--ui-text);
+}
+
+.ui-root[data-visual-mode='light'] .ui-lapse__track {
+  background: #eef2f6;
+}
+
+.ui-root[data-visual-mode='light'] .ui-scene-btn {
+  border-color: rgba(121, 80, 0, 0.24);
+  background: rgba(121, 80, 0, 0.06);
+  color: var(--ui-text-warning);
+}
+
+.ui-root[data-visual-mode='light'] .ui-city-toast {
+  border-color: rgba(121, 80, 0, 0.32);
+  box-shadow: 0 10px 26px rgba(24, 37, 55, 0.2);
+  color: var(--ui-text-warning);
+}
+
+.ui-root[data-visual-mode='light'] .ui-visit-bar__title,
+.ui-root[data-visual-mode='light'] .ui-world-chip__visitors {
+  color: var(--ui-text-warning);
+}
+
+.ui-root[data-visual-mode='light'] .ui-world-chip__visitors {
+  background: rgba(121, 80, 0, 0.1);
+}
+
+.ui-root[data-visual-mode='light'] .ui-visit-bar__mode.is-away {
+  color: var(--ui-text-violet);
+}
+
+.ui-root[data-visual-mode='light'] .ui-world-chip__likes {
+  color: #8d2940;
+}
+
+.ui-root[data-visual-mode='light'] .ui-away--float .ui-away__title {
+  color: var(--ui-text-warning);
+}
+
+.ui-root[data-visual-mode='light'] .ui-away__title {
+  color: var(--ui-text-warning);
+}
+
+.ui-root[data-visual-mode='light'] .ui-away__stat.is-likes b {
+  color: #8d2940;
+}
+
+.ui-root[data-visual-mode='light'] .ui-away__stat.is-stamps b {
+  color: #704700;
+}
+
+.ui-root[data-visual-mode='light'] .ui-away__stamp,
+.ui-root[data-visual-mode='light'] .ui-away__stamp:nth-child(3n + 2),
+.ui-root[data-visual-mode='light'] .ui-away__stamp:nth-child(3n + 3) {
+  color: var(--ui-text);
+}
+
+.ui-root[data-visual-mode='light'] .ui-away__code {
+  color: var(--ui-text-info);
 }

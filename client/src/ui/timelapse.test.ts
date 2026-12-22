@@ -35,6 +35,7 @@ class ElementStub extends EventTarget {
   className = '';
   textContent = '';
   value = '';
+  dataset: Record<string, string> = {};
   children: ElementStub[] = [];
   classList = { add() {}, toggle() {} };
   style = { getPropertyValue: () => '', setProperty() {} };
@@ -82,6 +83,7 @@ describe('timelapse: relógio dos painéis', () => {
     vi.stubGlobal('document', {
       createElement: () => new ElementStub(),
       documentElement: new ElementStub(),
+      querySelector: () => null,
       addEventListener() {},
     });
     vi.stubGlobal('addEventListener', () => {});
