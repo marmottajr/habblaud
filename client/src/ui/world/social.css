@@ -1,7 +1,7 @@
 /* ------------------------------------------------------------------ Habblaud World: social leve (Fase 5)
    O "❤️ 3 hoje" do chip da barra, o "Enquanto você estava fora" (no cartão "Seu prédio" e no canto do escritório, ao
-   conectar), o código do prédio e a lista de Bloqueados. A interface só tem o tema escuro: as cores saem dos tokens
-   do .ui-root (ui/styles.css). */
+   conectar), o código do prédio e a lista de Bloqueados. As cores neutras usam tokens do .ui-root (ui/styles.css);
+   detalhes coloridos têm ajustes no tema claro. */
 
 .ui-world-chip__likes {
   margin-left: 2px;
