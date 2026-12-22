@@ -5,10 +5,10 @@
 //   npm run service:status      # mostra a unit, se está ligada e se o linger está ativo
 //   (opções: --dry-run, --port <n>, --force)
 //
-// A unit roda `node dist/server/index.js` (o mesmo que `npm start`), com o node que rodou o instalador, a pasta
-// deste projeto e o PATH de quem instalou (assim o servidor acha `claude` e `codex`). O instalador não roda o build:
-// antes, `npm run build`. Depois de um `git pull`: `npm install`, `npm run build` e
-// `systemctl --user restart habblaud`.
+// A unit roda `node dist/server/index.js` (o mesmo que `npm start`, sem compilar; para compilar e iniciar use
+// `npm run start:build`), com o node que rodou o instalador, a pasta deste projeto e o PATH de quem instalou (assim o
+// servidor acha `claude` e `codex`). O instalador não roda o build: antes, `npm run build`. Depois de um `git pull`:
+// `npm install`, `npm run build` e `systemctl --user restart habblaud`.
 //
 // A primeira linha da unit é uma marca. Uma unit sem a marca (feita à mão) só é trocada ou apagada com --force.
 // Rodar o install de novo, sem nada que mudar, não grava nem reinicia nada.
