@@ -48,6 +48,15 @@ describe('preferências', () => {
     savePrefs(st, { ...DEFAULT_PREFS, bubbles: 'none', feedOpen: false });
     expect(loadPrefs(st)).toEqual({ ...DEFAULT_PREFS, bubbles: 'none', feedOpen: false });
   });
+  it('modo de visualização: valida e persiste a escolha', () => {
+    expect(DEFAULT_PREFS.visualMode).toBe('dark');
+    expect(sanitizePrefs({ visualMode: 'light' }).visualMode).toBe('light');
+    expect(sanitizePrefs({ visualMode: 'sepia' }).visualMode).toBe(DEFAULT_PREFS.visualMode);
+
+    const st = memoryStorage();
+    savePrefs(st, { ...DEFAULT_PREFS, visualMode: 'light' });
+    expect(loadPrefs(st).visualMode).toBe('light');
+  });
   it('não quebra quando o armazenamento lança exceção', () => {
     const broken = {
       getItem: () => {
