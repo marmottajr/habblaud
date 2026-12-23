@@ -13,6 +13,7 @@ import {
   MAX_PTYS,
   PtyError,
   PtyManager,
+  runClaude,
   spawnProblem,
   type PtyAgentRef,
   type PtyManagerOptions,
@@ -52,6 +53,7 @@ interface Setup {
   alive: Set<number>;
   killPid: ReturnType<typeof vi.fn>;
   forceKill: ReturnType<typeof vi.fn>;
+  runClaude: ReturnType<typeof vi.fn>;
 }
 
 /** Gerenciador com tudo de fora trocado: um agente "acc:4242" aberto noutro terminal, vivo e conferido. */
@@ -64,6 +66,7 @@ function setup(over: Partial<Omit<PtyManagerOptions, 'agent'>> & { agent?: Parti
   const proc = 'proc' in over ? procOver : { startMs: STARTED - 800, name: 'claude' };
   const killPid = vi.fn((pid: number) => void alive.delete(pid));
   const forceKill = vi.fn((pid: number) => void alive.delete(pid));
+  const runClaude = vi.fn(async (_args: string[], _env: NodeJS.ProcessEnv) => void alive.delete(PID));
   const manager = new PtyManager({
     spawn: (file, args, o) => {
       spawned.push({ file, args, cwd: o.cwd });
@@ -80,9 +83,10 @@ function setup(over: Partial<Omit<PtyManagerOptions, 'agent'>> & { agent?: Parti
     sleep: async () => {},
     killPid,
     forceKill,
+    runClaude,
     ...opts,
   });
-  return { manager, spawned, alive, killPid, forceKill };
+  return { manager, spawned, alive, killPid, forceKill, runClaude };
 }
 
 async function rejects(p: Promise<unknown>, status: number): Promise<PtyError> {
@@ -293,6 +297,79 @@ function fakeStream(): { req: IncomingMessage; res: ServerResponse; out: string[
   }) as unknown as ServerResponse;
   return { req, res, out };
 }
+
+describe('PtyManager: sessão em segundo plano (claude --bg)', () => {
+  const bg = { sessionId: SESSION, startedAt: STARTED, kind: 'bg', jobId: '3dec7392' };
+
+  it('encerra com claude stop, sem mandar o sinal (só com ele o Claude Code reabre a sessão)', async () => {
+    const s = setup({ session: bg });
+    await s.manager.stop(`acc:${PID}`);
+    expect(s.runClaude).toHaveBeenCalledExactlyOnceWith(['stop', '3dec7392'], expect.anything());
+    expect(s.killPid).not.toHaveBeenCalled();
+  });
+
+  it('roda na conta do agente e sem as variáveis da sessão de quem abriu o Habblaud', async () => {
+    const env = { PATH: '/bin', CLAUDE_CONFIG_DIR: '/outra', CLAUDECODE: '1' };
+    const padrao = setup({ session: bg, env });
+    await padrao.manager.stop(`acc:${PID}`);
+    expect(padrao.runClaude.mock.calls[0][1]).toEqual({ PATH: '/bin' });
+    const segunda = setup({ session: bg, env, accounts: () => [{ id: 'acc', dir: '/contas/b', isDefault: false }] });
+    await segunda.manager.stop(`acc:${PID}`);
+    expect(segunda.runClaude.mock.calls[0][1]).toEqual({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/contas/b' });
+  });
+
+  it('sessão comum continua só com o sinal', async () => {
+    const s = setup({ session: { sessionId: SESSION, startedAt: STARTED, kind: 'interactive' } });
+    await s.manager.stop(`acc:${PID}`);
+    expect(s.killPid).toHaveBeenCalledOnce();
+    expect(s.runClaude).not.toHaveBeenCalled();
+  });
+
+  it('assumir: para com claude stop e só depois retoma aqui', async () => {
+    const s = setup({ session: bg });
+    await s.manager.takeover(`acc:${PID}`);
+    expect(s.runClaude).toHaveBeenCalledOnce();
+    expect(s.killPid).not.toHaveBeenCalled();
+    expect(s.spawned.map((p) => p.args)).toEqual([['--resume', SESSION]]);
+  });
+
+  it('claude stop falhou: mostra o erro, sem tentar o sinal nem abrir uma segunda cópia', async () => {
+    const falha = async () => {
+      throw new Error('No job found');
+    };
+    const s = setup({ session: bg, runClaude: falha });
+    expect((await rejects(s.manager.stop(`acc:${PID}`), 500)).message).toContain('No job found');
+    await rejects(s.manager.takeover(`acc:${PID}`), 500);
+    expect(s.killPid).not.toHaveBeenCalled();
+    expect(s.spawned).toEqual([]);
+  });
+
+  it('sem id válido no registro: recusa, sem encerrar nada', async () => {
+    for (const jobId of [undefined, '', 7, '--all', 'a b']) {
+      const s = setup({ session: { ...bg, jobId } });
+      await rejects(s.manager.stop(`acc:${PID}`), 409);
+      expect(s.runClaude).not.toHaveBeenCalled();
+      expect(s.killPid).not.toHaveBeenCalled();
+    }
+  });
+
+  it('PID reaproveitado ou registro de outra sessão: não chama claude stop', async () => {
+    const reused = setup({ session: bg, proc: { startMs: STARTED + 3_600_000, name: 'claude' } });
+    await rejects(reused.manager.stop(`acc:${PID}`), 409);
+    const other = setup({ session: { ...bg, sessionId: 'outra' } });
+    await rejects(other.manager.stop(`acc:${PID}`), 409);
+    expect(reused.runClaude).not.toHaveBeenCalled();
+    expect(other.runClaude).not.toHaveBeenCalled();
+  });
+
+  it('runClaude: espera sair, e na falha ou na demora diz por quê', async () => {
+    // O node no lugar do claude: roda em qualquer sistema.
+    const run = (code: string, ms?: number) => runClaude(process.execPath, ['-e', code], process.env, ms);
+    await expect(run('')).resolves.toBeUndefined();
+    await expect(run("console.error('No job found'); process.exit(1)")).rejects.toThrow('No job found');
+    await expect(run('setInterval(() => {}, 1000)', 300)).rejects.toThrow('0.3 s');
+  });
+});
 
 describe('PtyManager: tela para quem conecta', () => {
   it('manda a tela montada e, depois, a saída que chegou enquanto ela terminava de processar', () => {

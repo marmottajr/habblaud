@@ -2204,6 +2204,7 @@ export const ES: Readonly<Record<string, string>> = {
   "só dá para encerrar ou assumir o agente principal de uma sessão": "solo se puede cerrar o tomar el control del agente principal de una sesión",
   "agente sem processo conhecido": "agente sin proceso conocido",
   "a sessão não está mais aberta": "la sesión ya no está abierta",
+  "sessão em segundo plano sem id conhecido: encerre com claude stop no terminal": "sesión en segundo plano sin id conocido: ciérrala con claude stop en la terminal",
   "o processo não é mais desta sessão": "el proceso ya no es de esta sesión",
   "não consegui conferir o processo desta sessão (talvez já tenha encerrado)": "no pude verificar el proceso de esta sesión (quizás ya terminó)",
   "o processo {0} não é mais esta sessão do Claude Code (registro antigo?)": "el proceso {0} ya no es esta sesión de Claude Code (¿registro antiguo?)",

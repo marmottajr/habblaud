@@ -10,6 +10,12 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Encerrar uma sessão em segundo plano encerra de vez.** Uma sessão aberta pelo **Novo agente** (`claude --bg`) voltava
+  sozinha segundos depois, com outro PID, porque o Claude Code entendia que ela tinha caído; em **Assumir daqui**, a
+  conversa ficava aberta duas vezes. Agora o Habblaud usa o `claude stop` nessas sessões. Contribuição de @LuizKirsch.
+
 ## [1.0.13] - 2026-12-22
 
 ### Adicionado
