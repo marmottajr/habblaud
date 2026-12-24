@@ -5,10 +5,12 @@
 // Três usos: sessão nova numa pasta; "assumir" uma sessão aberta noutro terminal (o processo de lá é
 // encerrado e a mesma conversa continua aqui com `claude --resume`); e encerrar um agente, esteja ele aqui
 // ou noutro terminal (só processos que o registro de sessões do Claude Code confirma como sessão e cujo início
-// e executável batem com o registro: pty/procinfo.ts).
+// e executável batem com o registro: pty/procinfo.ts). Uma sessão em segundo plano (`claude --bg`, a do Novo agente)
+// é encerrada com `claude stop`: só com o sinal, o gerenciador do Claude Code acha que ela caiu e a abre de novo.
 //
 // Segurança: quem controla um terminal destes executa comandos na máquina. O recurso é opt-in (HABBLAUD_PTY=1),
 // as rotas só aceitam conexões do próprio computador (ver http/pty.ts) e ele fica desligado no Docker.
+import { execFile } from 'node:child_process';
 import { chmodSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
@@ -84,6 +86,8 @@ export interface PtyManagerOptions {
   killPid?: (pid: number, proc: ProcInfo) => void | Promise<void>;
   /** Encerra à força quando o processo não sai a tempo ao assumir (padrão: SIGKILL; no Windows, TerminateProcess). */
   forceKill?: (pid: number) => void;
+  /** Roda o `claude` com estes argumentos e espera ele sair; rejeita se falhar (padrão: runClaude com o claudeBin). */
+  runClaude?: (args: string[], env: NodeJS.ProcessEnv) => Promise<void>;
   /** Início e executável de um processo vivo (padrão: pty/procinfo.ts). */
   procInfo?: (pid: number) => Promise<ProcInfo | undefined>;
   /** Lê `<conta>/sessions/<pid>.json` (testes). */
@@ -113,6 +117,10 @@ const TAKEOVER_WAIT_MS = 5_000;
 /** Depois de encerrar à força: quanto mais esperar. */
 const FORCE_WAIT_MS = 3_000;
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Prazo do `claude stop`. */
+const STOP_JOB_TIMEOUT_MS = 15_000;
+/** Id curto de uma sessão em segundo plano (`jobId` do registro). Nunca começa com `-`: não pode virar uma opção. */
+const JOB_ID = /^[a-z0-9][\w-]{0,63}$/i;
 /** Id de agente principal: "<conta>:<pid>". */
 const MAIN_ID = /^(.+):(\d+)$/;
 /**
@@ -177,6 +185,9 @@ interface Pty {
 interface ExternalProc {
   pid: number;
   proc: ProcInfo;
+  account: PtyAccount;
+  /** Id curto, se a sessão roda em segundo plano (`claude --bg`). */
+  jobId?: string;
 }
 
 /** O que uma sessão nova precisa, já validado (pasta, conta e tamanho). */
@@ -204,6 +215,7 @@ export class PtyManager {
   private readonly now: () => number;
   private readonly killPid: (pid: number, proc: ProcInfo) => void | Promise<void>;
   private readonly forceKill: (pid: number) => void;
+  private readonly runClaude: (args: string[], env: NodeJS.ProcessEnv) => Promise<void>;
   private readonly procInfo: (pid: number) => Promise<ProcInfo | undefined>;
   private readonly readSession: (accountDir: string, pid: number) => unknown;
   private readonly hasConversation: (accountDir: string, sessionId: string) => boolean;
@@ -222,6 +234,7 @@ export class PtyManager {
         ? (pid, proc) => killWithConsoleReset(pid, proc.fileTime ?? '', () => this.stillSame(pid, proc))
         : (pid) => void process.kill(pid, 'SIGTERM'));
     this.forceKill = opts.forceKill ?? ((pid) => void process.kill(pid, 'SIGKILL'));
+    this.runClaude = opts.runClaude ?? ((args, env) => runClaude(opts.claudeBin, args, env));
     this.readSession = opts.readSession ?? ((dir, pid) => JSON.parse(readFileSync(join(dir, 'sessions', `${pid}.json`), 'utf8')));
     this.hasConversation = opts.hasConversation ?? conversationExists;
     this.sessionPids = opts.sessionPids ?? sessionPidsIn;
@@ -252,7 +265,7 @@ export class PtyManager {
   /**
    * Encerra um agente principal. Aberto aqui: fecha o pty. Aberto noutro terminal: encerra o processo, mas só
    * se o registro de sessões da conta confirmar que aquele PID é aquela sessão do Claude Code (e o processo vivo
-   * com esse PID começou quando o registro diz e é o Claude Code).
+   * com esse PID começou quando o registro diz e é o Claude Code). Em segundo plano: `claude stop` (ver endExternal).
    */
   async stop(agentId: string): Promise<void> {
     const own = this.byAgent(agentId);
@@ -262,7 +275,7 @@ export class PtyManager {
     }
     const ext = await this.external(agentId);
     try {
-      await this.killPid(ext.pid, ext.proc);
+      await this.endExternal(ext);
     } catch (err) {
       throw new PtyError(500, tr('não consegui encerrar a sessão: {0}', [errMsg(err)]));
     }
@@ -295,7 +308,7 @@ export class PtyManager {
     const plan = this.plan({ cwd: agent.cwd, account: agent.account, cols: size.cols, rows: size.rows }, this.takeovers.size - 1);
     const ext = await this.external(agentId);
     try {
-      await this.killPid(ext.pid, ext.proc);
+      await this.endExternal(ext);
     } catch (err) {
       throw new PtyError(500, tr('não consegui encerrar a sessão no outro terminal: {0}', [errMsg(err)]));
     }
@@ -422,10 +435,7 @@ export class PtyManager {
     const spawn = this.opts.spawn;
     if (!spawn) throw new PtyError(503, tr('terminal desligado: {0}', [this.opts.disabledReason ?? tr('indisponível')]));
     const { cwd, account, cols, rows } = plan;
-    const env: NodeJS.ProcessEnv = { ...(this.opts.env ?? process.env), TERM: 'xterm-256color', COLORTERM: 'truecolor' };
-    for (const k of INHERITED_SESSION_VARS) delete env[k];
-    if (account.isDefault) delete env.CLAUDE_CONFIG_DIR;
-    else env.CLAUDE_CONFIG_DIR = account.dir;
+    const env: NodeJS.ProcessEnv = { ...this.accountEnv(account), TERM: 'xterm-256color', COLORTERM: 'truecolor' };
 
     let proc: PtyProcess;
     try {
@@ -458,6 +468,15 @@ export class PtyManager {
     this.opts.onChange();
     void this.adopt(pty, account);
     return { ...info };
+  }
+
+  /** Ambiente para rodar o `claude` numa conta, sem as variáveis da sessão de quem abriu o Habblaud. */
+  private accountEnv(account: PtyAccount): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = { ...(this.opts.env ?? process.env) };
+    for (const k of INHERITED_SESSION_VARS) delete env[k];
+    if (account.isDefault) delete env.CLAUDE_CONFIG_DIR;
+    else env.CLAUDE_CONFIG_DIR = account.dir;
+    return env;
   }
 
   /**
@@ -516,7 +535,7 @@ export class PtyManager {
     } catch {
       throw new PtyError(409, tr('a sessão não está mais aberta'));
     }
-    const r = (registered ?? {}) as { sessionId?: unknown; startedAt?: unknown; procStart?: unknown };
+    const r = (registered ?? {}) as { sessionId?: unknown; startedAt?: unknown; procStart?: unknown; kind?: unknown; jobId?: unknown };
     if (r.sessionId !== agent.sessionId) throw new PtyError(409, tr('o processo não é mais desta sessão'));
     if (!this.isAlive(pid)) throw new PtyError(409, tr('a sessão não está mais aberta'));
     const reg: RegisteredProc = {
@@ -526,7 +545,19 @@ export class PtyManager {
     const proc = await this.procInfo(pid);
     if (!proc) throw new PtyError(409, tr('não consegui conferir o processo desta sessão (talvez já tenha encerrado)'));
     if (!sameProcess(reg, proc)) throw new PtyError(409, tr('o processo {0} não é mais esta sessão do Claude Code (registro antigo?)', [pid]));
-    return { pid, proc };
+    if (r.kind !== 'bg') return { pid, proc, account };
+    // Sem o id não há como avisar o gerenciador, e só o sinal faria a sessão voltar sozinha.
+    if (typeof r.jobId !== 'string' || !JOB_ID.test(r.jobId)) throw new PtyError(409, tr('sessão em segundo plano sem id conhecido: encerre com claude stop no terminal'));
+    return { pid, proc, account, jobId: r.jobId };
+  }
+
+  /**
+   * Encerra uma sessão conferida por external(). Em segundo plano, pelo `claude stop` da conta dela: o gerenciador do
+   * Claude Code reabre em segundos, com outro PID, a que só recebe o sinal. Se ele falhar, o erro sobe, sem tentar o sinal.
+   */
+  private async endExternal(ext: ExternalProc): Promise<void> {
+    if (ext.jobId) await this.runClaude(['stop', ext.jobId], this.accountEnv(ext.account));
+    else await this.killPid(ext.pid, ext.proc);
   }
 
   /** O processo `pid` ainda é o mesmo de `proc` (vivo, mesmo executável e mesmo início)? */
@@ -675,6 +706,21 @@ export function spawnProblem(spawn: SpawnPty, timeoutMs = 5_000): Promise<string
       clearTimeout(timer);
       ok(exitCode === 0 ? null : tr('node-pty abriu o terminal de teste, mas ele saiu com o código {0}', [exitCode]));
     });
+  });
+}
+
+/** Roda o `claude` sem terminal e espera ele sair; se falhar, rejeita com a primeira linha que ele escreveu. */
+export function runClaude(bin: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs = STOP_JOB_TIMEOUT_MS): Promise<void> {
+  return new Promise((ok, fail) => {
+    const run = claudeLaunch(bin, args, env);
+    const opts = { env, timeout: timeoutMs, windowsHide: true, windowsVerbatimArguments: run.verbatim, encoding: 'utf8' } as const;
+    const child = execFile(run.file, run.args, opts, (err, stdout, stderr) => {
+      if (!err) return ok();
+      if (err.killed) return fail(new Error(tr('"{0} {1}" não terminou em {2} s', ['claude', args.join(' '), timeoutMs / 1000])));
+      const line = [stderr, stdout].flatMap((t) => t.split('\n')).map((l) => l.trim()).find(Boolean);
+      fail(new Error((line ?? err.message).slice(0, 300)));
+    });
+    child.stdin?.end();
   });
 }
 
