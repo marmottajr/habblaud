@@ -4,7 +4,7 @@
 //
 // Aceita:
 // - Gemini CLI `session-*.jsonl` (metadados + mensagens `user` / `gemini` / `error`);
-// - Gemini CLI legado `session-*.json` (mesmo quando indentado em várias linhas).
+// - Gemini CLI legado `session-*.json`, que o GeminiJsonTail (openTail) entrega como as linhas do JSONL.
 import type { TerminalEntry } from '../../../shared/types';
 import {
   INPUT_MAX,
@@ -18,13 +18,14 @@ import {
   TITLE_ARG_MAX,
   type TerminalParser,
 } from '../terminal';
+import { FileTail, type TranscriptTail } from '../tail';
+import { GeminiJsonTail } from './json-tail';
 import { extractToolPath, geminiContentText } from './session';
 import { tr } from '../../../shared/i18n';
 
 type Rec = Record<string, unknown>;
 
 const SEEN_MAX = 20_000;
-const JSON_BUF_MAX = 2 * 1024 * 1024;
 
 function rec(v: unknown): Rec | undefined {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : undefined;
@@ -89,14 +90,15 @@ class GeminiTerminalParser implements TerminalParser {
   private readonly seen = new Set<string>();
   private lastAt?: number;
   private seq = 0;
-  /** Acumulador para arquivos `session-*.json` legados formatados em múltiplas linhas. */
-  private jsonBuf = '';
-  private lastToolId?: string;
+
+  openTail(path: string): TranscriptTail {
+    return /\.json$/i.test(path) ? new GeminiJsonTail(path) : new FileTail(path);
+  }
 
   push(line: string): TerminalEntry[] {
     this.out = [];
     try {
-      this.feed(line);
+      this.handleObject(rec(JSON.parse(line)));
     } catch {
       // Linha inválida: segue o baile.
     }
@@ -110,46 +112,13 @@ class GeminiTerminalParser implements TerminalParser {
     this.out.push(e);
   }
 
-  private feed(raw: string): void {
-    const trimmed = raw.trim();
-    if (!trimmed) return;
-    if (this.jsonBuf) {
-      this.jsonBuf += `\n${raw}`;
-      if (this.jsonBuf.length > JSON_BUF_MAX) {
-        this.jsonBuf = '';
-        return;
-      }
-      try {
-        const parsed = JSON.parse(this.jsonBuf);
-        this.jsonBuf = '';
-        this.handleObject(rec(parsed));
-      } catch {
-        // Ainda faltam linhas para fechar o JSON.
-      }
-      return;
-    }
-    try {
-      this.handleObject(rec(JSON.parse(trimmed)));
-    } catch {
-      if (trimmed.startsWith('{')) this.jsonBuf = trimmed;
-    }
-  }
-
   private handleObject(j: Rec | undefined): void {
     if (!j) return;
-    // Monolítico legado (`session-*.json`)
-    if (Array.isArray(j.messages)) {
-      const start = toMs(j.startTime);
-      if (start !== undefined) this.lastAt = start;
-      for (const m of j.messages) {
-        const mo = rec(m);
-        if (mo) this.handleGeminiCliMessage(mo);
-      }
-      return;
-    }
     const type = str(j.type);
     if (type === 'user' || type === 'gemini' || type === 'info' || type === 'error') {
       this.handleGeminiCliMessage(j);
+    } else if (!type && this.lastAt === undefined) {
+      this.lastAt = toMs(j.startTime); // Cabeçalho: vale para as mensagens sem `timestamp`.
     }
   }
 

@@ -2,7 +2,8 @@
 import { createHash } from 'node:crypto';
 import { closeSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
-import { createGeminiState, inferWorkspacePath, isGeminiSessionId, normalizeGeminiWorkspace, parseGeminiJsonSession, parseGeminiLine, type GeminiMeta } from './session';
+import { MAX_JSON_SESSION_BYTES } from './json-tail';
+import { createGeminiState, inferWorkspacePath, isGeminiSessionId, normalizeGeminiDir, parseGeminiJsonSession, parseGeminiLine, type GeminiMeta } from './session';
 
 export interface GeminiSessionFile {
   sessionId: string;
@@ -144,7 +145,6 @@ export class GeminiIndex {
 }
 
 export const HEAD_SCAN_BYTES = 256 * 1024;
-export const MAX_JSON_SESSION_BYTES = 16 * 1024 * 1024;
 export interface GeminiHead { meta?: GeminiMeta; title?: string; cwd?: string; model?: string; firstAt?: number }
 export function readGeminiHead(file: GeminiSessionFile): GeminiHead {
   if (file.kind === 'gemini-cli-json') {
@@ -154,7 +154,7 @@ export function readGeminiHead(file: GeminiSessionFile): GeminiHead {
       const raw = readFileSync(file.path, 'utf8');
       const state = createGeminiState();
       parseGeminiJsonSession(state, raw, { idPrefix: '', now: 0, activities: false });
-      return { meta: state.meta, title: state.title, cwd: (state.cwd ? normalizeGeminiWorkspace(state.cwd) : undefined) ?? inferWorkspacePath(state.seenPaths), model: state.model, firstAt: state.firstAt };
+      return { meta: state.meta, title: state.title, cwd: (state.cwd ? normalizeGeminiDir(state.cwd) : undefined) ?? inferWorkspacePath(state.seenPaths), model: state.model, firstAt: state.firstAt };
     } catch { return {}; }
   }
   let fd: number;
@@ -166,7 +166,7 @@ export function readGeminiHead(file: GeminiSessionFile): GeminiHead {
     if (n === HEAD_SCAN_BYTES && lines.length > 1) lines.pop();
     const state = createGeminiState();
     for (const line of lines) if (line.trim()) parseGeminiLine(state, line, { idPrefix: '', now: 0, activities: false });
-    return { meta: state.meta, title: state.title, cwd: (state.cwd ? normalizeGeminiWorkspace(state.cwd) : undefined) ?? inferWorkspacePath(state.seenPaths), model: state.model, firstAt: state.firstAt };
+    return { meta: state.meta, title: state.title, cwd: (state.cwd ? normalizeGeminiDir(state.cwd) : undefined) ?? inferWorkspacePath(state.seenPaths), model: state.model, firstAt: state.firstAt };
   } catch { return {}; }
   finally { closeSync(fd); }
 }

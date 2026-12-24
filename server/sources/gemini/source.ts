@@ -1,21 +1,26 @@
 // Read-only Gemini CLI session observer.
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import type { AgentStatus, SourceInfo } from '../../../shared/types';
 import type { AccountsService, AccountEntry } from '../../accounts/service';
 import type { Office, TranscriptSummary } from '../../model/office';
 import type { AgentSource } from '../source';
-import { FileTail } from '../tail';
+import { FileTail, type TranscriptTail } from '../tail';
 import type { TerminalParser } from '../terminal';
 import type { ParsedActivity } from '../transcript';
 import { detectGeminiAccounts } from './accounts';
-import { GeminiIndex, MAX_JSON_SESSION_BYTES, readGeminiHead, readGeminiProjectRoot, readGeminiProjectsMap, type GeminiSessionFile } from './files';
-import { createGeminiState, inferWorkspacePath, normalizeGeminiWorkspace, parseGeminiJsonSession, parseGeminiLine, type GeminiSignal, type GeminiState } from './session';
+import { GeminiIndex, readGeminiHead, readGeminiProjectRoot, readGeminiProjectsMap, type GeminiSessionFile } from './files';
+import { GeminiJsonTail, MAX_JSON_SESSION_BYTES } from './json-tail';
+import { createGeminiState, inferWorkspacePath, normalizeGeminiDir, parseGeminiLine, type GeminiSignal, type GeminiState } from './session';
 import { createGeminiTerminalParser } from './terminal';
 import { tr } from '../../../shared/i18n';
 
 const RECENT_MS = 30 * 60_000;
 const MISSING_MS = 1_500;
 const DEFAULT_TAIL_BYTES = 1024 * 1024;
+/** Atividades já mandadas ao escritório lembradas por sessão. */
+const SENT_MAX = 20_000;
+/** Na primeira leitura de uma sessão, só o que aconteceu há menos disto é novidade para o feed (o resto é histórico). */
+const FRESH_MS = 60_000;
 const MAIN_ROLE = tr('Agente principal (Gemini)');
 
 export interface GeminiSourceOptions {
@@ -35,7 +40,9 @@ interface Account {
 }
 interface Tracked {
   id: string; sessionId: string; account: Account; file: GeminiSessionFile;
-  signature: string; state: GeminiState; tail?: FileTail; waitingFor?: string;
+  signature: string; state: GeminiState; tail?: TranscriptTail; waitingFor?: string;
+  /** Ids das atividades já mandadas: reler uma mensagem (ou o arquivo todo) não as repete no feed. */
+  sent: Set<string>;
   inOffice: boolean; missingSince?: number;
 }
 
@@ -89,7 +96,7 @@ export class GeminiSource implements AgentSource {
         seen.add(id);
         let tracked = this.sessions.get(id);
         if (!tracked) {
-          tracked = { id, sessionId: file.sessionId, account, file, signature: '', state: createGeminiState(), inOffice: false };
+          tracked = { id, sessionId: file.sessionId, account, file, signature: '', state: createGeminiState(), sent: new Set(), inOffice: false };
           this.sessions.set(id, tracked);
         }
         tracked.file = file;
@@ -126,53 +133,44 @@ export class GeminiSource implements AgentSource {
     const signature = `${stat.mtimeMs}:${stat.size}`;
     if (signature === session.signature && session.inOffice) return;
     const activities: ParsedActivity[] = [];
-    if (file.kind === 'gemini-cli-json') {
-      if (stat.size > MAX_JSON_SESSION_BYTES) return;
-      let raw: string;
-      try { raw = readFileSync(file.path, 'utf8'); } catch { return; }
-      const state = createGeminiState();
+    const json = file.kind === 'gemini-cli-json';
+    if (json && stat.size > MAX_JSON_SESSION_BYTES) return;
+    // O JSON legado é lido inteiro; do JSONL grande, só o fim (com o título e o projeto tirados do começo).
+    const maxTail = json ? Infinity : this.opts.tailBytes ?? DEFAULT_TAIL_BYTES;
+    if (!session.tail || session.tail.path !== file.path) {
+      session.state = createGeminiState();
       delete session.waitingFor;
-      const res = parseGeminiJsonSession(state, raw, { idPrefix: session.id, now: this.now() });
-      this.applySignals(session, res.signals);
-      activities.push(...res.activities);
-      session.state = state;
-      delete session.tail;
-    } else {
-      const maxTail = this.opts.tailBytes ?? DEFAULT_TAIL_BYTES;
-      if (!session.tail || session.tail.path !== file.path) {
-        session.state = createGeminiState();
+      session.tail = json ? new GeminiJsonTail(file.path) : new FileTail(file.path);
+      if (stat.size > maxTail) {
+        this.seedHead(session, file);
+        session.tail.seekTail(maxTail);
+      }
+    }
+    while (true) {
+      let chunk;
+      try { chunk = session.tail.read(); } catch { return; }
+      if (chunk.missing) return;
+      if (chunk.reset) {
+        // A numeração das atividades sem id continua: recomeçar do zero repetiria ids já mandados.
+        session.state = { ...createGeminiState(), seq: session.state.seq };
         delete session.waitingFor;
-        session.tail = new FileTail(file.path);
         if (stat.size > maxTail) {
           this.seedHead(session, file);
           session.tail.seekTail(maxTail);
+          continue;
         }
       }
-      while (true) {
-        let chunk;
-        try { chunk = session.tail.read(); } catch { return; }
-        if (chunk.missing) return;
-        if (chunk.reset) {
-          session.state = createGeminiState();
-          delete session.waitingFor;
-          if (stat.size > maxTail) {
-            this.seedHead(session, file);
-            session.tail.seekTail(maxTail);
-            continue;
-          }
-        }
-        for (const line of chunk.lines) {
-          const res = parseGeminiLine(session.state, line, { idPrefix: session.id, now: this.now() });
-          this.applySignals(session, res.signals);
-          activities.push(...res.activities);
-        }
-        if (!chunk.more) break;
+      for (const line of chunk.lines) {
+        const res = parseGeminiLine(session.state, line, { idPrefix: session.id, now: this.now() });
+        this.applySignals(session, res.signals);
+        activities.push(...res.activities);
       }
+      if (!chunk.more) break;
     }
     const state = session.state;
     session.signature = signature;
     const project = readGeminiProjectRoot(account.dir, file.projectHash, account.projects);
-    const cwd = (state.cwd ? normalizeGeminiWorkspace(state.cwd) : undefined) ?? (project ? normalizeGeminiWorkspace(project) : undefined) ?? inferWorkspacePath(state.seenPaths);
+    const cwd = (state.cwd ? normalizeGeminiDir(state.cwd) : undefined) ?? (project ? normalizeGeminiDir(project) : undefined) ?? inferWorkspacePath(state.seenPaths);
     if (!cwd) return;
     const active = state.turnOpen && this.now() - stat.mtimeMs < RECENT_MS;
     const status: AgentStatus = !active ? 'idle' : session.waitingFor ? 'waiting' : 'working';
@@ -192,6 +190,13 @@ export class GeminiSource implements AgentSource {
     if (state.firstAt !== undefined) summary.firstAt = state.firstAt;
     if (state.lastAt !== undefined) summary.lastAt = state.lastAt;
     this.opts.office.applyTranscript(session.id, summary);
-    for (const activity of activities) this.opts.office.addActivity(session.id, activity.activity, activity.current, { feed: !boot });
+    const first = !session.sent.size;
+    for (const { activity, current } of activities) {
+      if (session.sent.has(activity.id)) continue;
+      session.sent.add(activity.id);
+      if (session.sent.size > SENT_MAX) session.sent.delete(session.sent.values().next().value as string);
+      const fresh = !first || this.now() - activity.at < FRESH_MS;
+      this.opts.office.addActivity(session.id, activity, current, { feed: !boot && fresh });
+    }
   }
 }

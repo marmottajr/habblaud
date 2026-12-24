@@ -1,7 +1,7 @@
 // Comando de terminal que reabre uma sessão encerrada do histórico (botão "Copiar comando para retomar"). Função pura:
 // só monta texto, não executa nada, não fala com o servidor e não toca no DOM. O texto é para shells POSIX (bash, zsh):
 // todo caminho vai entre aspas simples e só um UUID aparece sem aspas. Testada em ui/resume.test.ts.
-import type { AccountInfo, RecentSession } from '../../../shared/types';
+import type { AccountInfo, Provider, RecentSession } from '../../../shared/types';
 
 export type ShellPlatform = 'posix' | 'windows';
 export type ResumeSession = Pick<RecentSession, 'account' | 'provider' | 'sessionId' | 'project' | 'open'>;
@@ -24,7 +24,8 @@ export function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-const TOOLS = {
+/** Ferramentas com comando de retomada conhecido; as outras (ex.: Gemini CLI) ficam sem o botão. */
+const TOOLS: Partial<Record<Provider, { bin: string; envVar: string; defaultId: string }>> = {
   claude: { bin: 'claude --resume', envVar: 'CLAUDE_CONFIG_DIR', defaultId: '.claude' },
   codex: { bin: 'codex resume', envVar: 'CODEX_HOME', defaultId: '.codex' },
 };
@@ -40,7 +41,8 @@ export function resumeCommand(
   const project = session.project;
   if (!project || CONTROL_CHARS.test(project)) return undefined;
   if (!SESSION_ID.test(session.sessionId)) return undefined;
-  const tool = session.provider === 'codex' ? TOOLS.codex : TOOLS.claude;
+  const tool = TOOLS[session.provider ?? 'claude'];
+  if (!tool) return undefined;
   let env = '';
   if (session.account !== tool.defaultId) {
     const dir = account?.id === session.account ? account.configDir : undefined;

@@ -8,7 +8,8 @@ import { Office } from '../../model/office';
 import { symlinkOrSkip } from '../../test/fixtures';
 import { discoverGeminiDirs } from './accounts';
 import { GeminiHistory } from './history';
-import { GeminiIndex, HEAD_SCAN_BYTES, MAX_JSON_SESSION_BYTES, readGeminiHead } from './files';
+import { GeminiIndex, HEAD_SCAN_BYTES, readGeminiHead } from './files';
+import { MAX_JSON_SESSION_BYTES } from './json-tail';
 import { createGeminiState, inferWorkspacePath, normalizeGeminiWorkspace, parseGeminiJsonSession, parseGeminiLine } from './session';
 import { GeminiSource } from './source';
 import { createGeminiTerminalParser } from './terminal';
@@ -323,7 +324,7 @@ describe('GeminiSource: waiting e arquivos grandes (.jsonl > 16 MB)', () => {
 });
 
 describe('GeminiTerminalParser (terminal.ts)', () => {
-  it('formata conversa .jsonl e .json multilinha, deduplica ids e mascara segredos (incluindo OAuth Google/T3/Antigravity)', () => {
+  it('formata conversa .jsonl, deduplica ids e mascara segredos (incluindo OAuth Google/T3/Antigravity)', () => {
     const parser = createGeminiTerminalParser();
     const secret = `ghp_${'Z'.repeat(36)}`;
     const googleApiKey = `AIza${'B'.repeat(35)}`;
@@ -362,19 +363,6 @@ describe('GeminiTerminalParser (terminal.ts)', () => {
 
     const e3 = parser.push(JSON.stringify({ type: 'error', id: 'm3', timestamp: t0, content: 'Limite excedido' }));
     expect(e3).toEqual([expect.objectContaining({ kind: 'system', level: 'error', text: 'Limite excedido' })]);
-
-    // JSON legado formatado em múltiplas linhas
-    const multiParser = createGeminiTerminalParser();
-    const pretty = JSON.stringify({
-      sessionId: 'leg-pretty',
-      startTime: t0,
-      messages: [
-        { type: 'user', id: 'u1', content: 'Pergunta multilinha' },
-        { type: 'gemini', id: 'g1', content: 'Resposta multilinha' },
-      ],
-    }, null, 2).split('\n');
-    const collected = pretty.flatMap((line) => multiParser.push(line));
-    expect(collected.map((x) => x.kind)).toEqual(['user', 'assistant']);
   });
 });
 

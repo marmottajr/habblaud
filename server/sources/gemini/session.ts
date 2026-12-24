@@ -122,6 +122,13 @@ export function extractToolPath(args: Rec): string | undefined {
   return undefined;
 }
 
+const DIR_ARGS = ['DirectoryPath', 'SearchDirectory', 'Cwd', 'dir_path', 'directory'];
+
+/** O caminho de extractToolPath é de uma pasta (pelo argumento ou pela ferramenta), e não de um arquivo? */
+function isDirArg(toolName: string, args: Rec, path: string): boolean {
+  return /^list_dir(ectory)?$/i.test(toolName) || DIR_ARGS.some((k) => args[k] === path);
+}
+
 /**
  * do shared/activity.ts mapeando os nomes nativos para o vocabulário do escritório).
  */
@@ -296,22 +303,31 @@ function matchKnownProjectRoot(p: string, projectRoots?: ReadonlyMap<string, str
 }
 
 /**
- * - Ignora a pasta interna de dados `.gemini/`;
- *   (ou `<base>/<projeto>` como reserva);
- * - Encaixa arquivos dentro de um projeto conhecido em `projectRoots` direto na raiz do projeto.
+ * Caminho que já se sabe ser uma pasta (`cwd`, `.project_root`, `projects.json`): vale como veio, mesmo com ponto no
+ * nome (`meusite.com`, `next.js`). A pasta interna de dados `.gemini/` é ignorada.
  */
-export function normalizeGeminiWorkspace(rawPath: string, projectRoots?: ReadonlyMap<string, string>): string | undefined {
+export function normalizeGeminiDir(rawPath: string): string | undefined {
   const raw = rawPath.trim();
   if (!raw) return undefined;
-  const converted = fileUriToPath(raw) ?? raw;
-  const p = normalizeWinDrive(converted);
+  const p = normalizeWinDrive(fileUriToPath(raw) ?? raw);
   if (!isAbsPath(p)) return undefined;
-  if (/[\\/]\.gemini(?:[\\/]|$)/i.test(p)) return undefined;
+  return /[\\/]\.gemini(?:[\\/]|$)/i.test(p) ? undefined : p;
+}
+
+/**
+ * Pasta de um caminho visto numa ferramenta, que pode ser de arquivo ou de pasta:
+ * - Ignora a pasta interna de dados `.gemini/`;
+ * - Encaixa arquivos dentro de um projeto conhecido em `projectRoots` direto na raiz do projeto;
+ * - Terminado em barra é pasta (ver recordPath); senão, com cara de arquivo (`.ext`), vale a pasta dele.
+ */
+export function normalizeGeminiWorkspace(rawPath: string, projectRoots?: ReadonlyMap<string, string>): string | undefined {
+  const p = normalizeGeminiDir(rawPath);
+  if (!p) return undefined;
 
   const known = matchKnownProjectRoot(p, projectRoots);
   if (known) return known;
 
-  const looksFile = /\.[A-Za-z0-9]{1,8}$/.test(p);
+  const looksFile = !/[\\/]\s*$/.test(rawPath) && /\.[A-Za-z0-9]{1,8}$/.test(p);
   return looksFile ? parentDir(p) : p;
 }
 
@@ -404,8 +420,10 @@ function recordPrompt(state: GeminiState, out: GeminiLineResult, ctx: GeminiPars
   pushActivity(state, out, ctx, describePrompt(cleaned), { key });
 }
 
-function recordPath(state: GeminiState, p: string | undefined): void {
-  if (!p || !isAbsPath(p)) return;
+function recordPath(state: GeminiState, raw: string | undefined, dir: boolean): void {
+  if (!raw || !isAbsPath(raw)) return;
+  // A barra no fim diz a normalizeGeminiWorkspace que é pasta, mesmo com ponto no nome.
+  const p = dir && !/[\\/]$/.test(raw) ? `${raw}/` : raw;
   if (state.seenPaths.length < 32 && !state.seenPaths.includes(p)) state.seenPaths.push(p);
 }
 
@@ -531,9 +549,15 @@ function applyGeminiCliMessage(state: GeminiState, j: Rec, out: GeminiLineResult
       }
     }
 
+    // O texto vem antes das ferramentas pedidas na mesma mensagem: a atividade atual fica sendo a ferramenta.
+    const text = geminiContentText(j.content);
+    if (text) pushActivity(state, out, ctx, SPECIAL.respond(text), { key: msgKey ? `${msgKey}.r` : undefined });
+
     const calls = Array.isArray(j.toolCalls) ? j.toolCalls : [];
+    let anyCall = false;
     let anyRunning = false;
     let anyAwaiting = false;
+    let allCancelled = true;
     calls.forEach((rawCall, idx) => {
       const tc = rec(rawCall);
       const toolName = str(tc?.name);
@@ -542,6 +566,8 @@ function applyGeminiCliMessage(state: GeminiState, j: Rec, out: GeminiLineResult
       const tcStatus = (str(tc?.status) ?? '').toLowerCase();
       if (tcStatus === 'executing' || tcStatus === 'scheduled' || tcStatus === 'validating') anyRunning = true;
       if (tcStatus === 'awaiting_approval') anyAwaiting = true;
+      anyCall = true;
+      if (tcStatus !== 'cancelled') allCancelled = false;
       const callId = str(tc?.id) ?? (msgKey ? `${msgKey}.t${idx}` : undefined);
       if (!callId || !state.seenToolCalls.has(callId)) {
         if (callId) {
@@ -557,12 +583,12 @@ function applyGeminiCliMessage(state: GeminiState, j: Rec, out: GeminiLineResult
         const tasks = parseTaskList(args.todos ?? args.tasks);
         if (tasks) state.tasks = tasks;
       }
-      recordPath(state, extractToolPath(args));
+      const path = extractToolPath(args);
+      recordPath(state, path, path !== undefined && isDirArg(toolName, args, path));
       const { desc, tool } = describeGeminiTool(toolName, args);
       pushActivity(state, out, ctx, desc, { key: callId, tool, error: tcStatus === 'error' });
     });
 
-    const text = geminiContentText(j.content);
     const thoughts = Array.isArray(j.thoughts) ? j.thoughts : [];
 
     if (anyAwaiting) {
@@ -575,20 +601,23 @@ function applyGeminiCliMessage(state: GeminiState, j: Rec, out: GeminiLineResult
       out.signals.push({ type: 'turnStart' });
       return;
     }
-    if (text) {
-      pushActivity(state, out, ctx, SPECIAL.respond(text), { key: msgKey ? `${msgKey}.r` : undefined });
+    if (anyCall && !allCancelled) {
+      // Ferramentas concluídas: o resultado volta para o modelo, e o turno segue até uma resposta sem ferramentas.
+      state.turnOpen = true;
+      out.signals.push({ type: 'progress' });
+      return;
+    }
+    // Resposta final, ou todas as ferramentas canceladas pelo usuário (o Gemini CLI não continua o turno).
+    if (text || anyCall) {
       state.turnOpen = false;
       out.signals.push({ type: 'turnEnd' });
       return;
     }
-    if (thoughts.length && !calls.length) {
+    if (thoughts.length) {
+      state.turnOpen = true;
       if (state.current?.kind !== 'think' || out.at - state.current.at >= 30_000) {
         pushActivity(state, out, ctx, SPECIAL.think(), { key: msgKey ? `${msgKey}.th` : undefined });
       }
-      out.signals.push({ type: 'progress' });
-      return;
-    }
-    if (calls.length) {
       out.signals.push({ type: 'progress' });
     }
     return;

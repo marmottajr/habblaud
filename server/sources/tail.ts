@@ -14,6 +14,14 @@ export interface TailRead {
   more: boolean;
 }
 
+/** Leitura incremental de uma conversa: o FileTail (JSONL) ou o leitor próprio de quem grava em outro formato. */
+export interface TranscriptTail {
+  readonly path: string;
+  /** Recomeça a leitura do fim do arquivo (até `maxBytes`) e devolve o offset escolhido (0 = arquivo inteiro). */
+  seekTail(maxBytes: number): number;
+  read(): TailRead;
+}
+
 const NL = 0x0a;
 /** Quanto do começo do arquivo guardar para confirmar uma troca que só o birthtime aponta (ver `replaced`). */
 const HEAD_BYTES = 256;
@@ -106,7 +114,7 @@ function readHead(fd: number, max: number): Buffer {
   return max > 0 ? buf.subarray(0, readSync(fd, buf, 0, max, 0)) : buf;
 }
 
-export class FileTail {
+export class FileTail implements TranscriptTail {
   /** Próximo byte a ler. */
   offset = 0;
   size = 0;
