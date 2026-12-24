@@ -3,7 +3,7 @@
 //   npm run codex:install     # acrescenta os grupos do Habblaud em <CODEX_HOME>/hooks.json (backup antes)
 //   npm run codex:uninstall   # tira só os grupos do Habblaud (os outros hooks ficam)
 //   npm run codex:status      # mostra, por pasta, se os grupos estão lá e se o Habblaud está respondendo
-//   (opções: --dry-run, --conta <id>, --port <n>, --espera <s>)
+//   (opções: --dry-run, --conta <id>, --port <n>, --espera <s>; em inglês: --account <id>, --timeout <s>)
 //
 // O hook (mod/habblaud-codex/hook.mjs) manda ao escritório o que as sessões do Codex fazem (SessionStart,
 // UserPromptSubmit, PreToolUse, PostToolUse, Stop, SubagentStart, SubagentStop, SessionEnd) e deixa aprovar ou recusar
@@ -69,7 +69,7 @@ export const CONFIG_NAME = 'codex-hook.json';
 export const MIN_NODE_MAJOR = 22;
 
 const USAGE = tr(
-  'Uso: npm run codex:<install|uninstall|status> [-- opções]\n\n  install     acrescenta os hooks do Habblaud no hooks.json de cada pasta do Codex (faz backup antes)\n  uninstall   tira os hooks do Habblaud de cada pasta (os outros hooks ficam)\n  status      mostra se os hooks estão lá e se o Habblaud está respondendo\n\nOpções:\n  --dry-run        mostra o que mudaria, sem gravar nada\n  --conta <id>     só a pasta desta conta (o nome da pasta, ex.: .codex)\n  --port <n>       porta do Habblaud (padrão: HABBLAUD_PORT ou {0})\n  --espera <s>     quanto o Codex espera sua resposta no Habblaud antes de pedir a aprovação no terminal\n                   (padrão: {1} s; entre {2} e {3})\n  --node <caminho> o Node {4}+ que roda os hooks (padrão: o `node` que o Codex acha, se for {5}+: o do shell\n                   de login no macOS/Linux, o do PATH no Windows; senão o primeiro {6}+ entre /opt/homebrew/bin,\n                   /usr/local/bin e o deste comando; no Windows, o deste comando, na forma do PowerShell)\n  -h, --help       mostra esta ajuda\n\nPastas: HABBLAUD_CODEX_DIRS (lista separada por vírgula) ou CODEX_HOME e as pastas ~/.codex* do Codex.\nDepois de instalar, abra o Codex e aprove os hooks do Habblaud em /hooks.',
+  'Uso: npm run codex:<install|uninstall|status> [-- opções]\n\n  install     acrescenta os hooks do Habblaud no hooks.json de cada pasta do Codex (faz backup antes)\n  uninstall   tira os hooks do Habblaud de cada pasta (os outros hooks ficam)\n  status      mostra se os hooks estão lá e se o Habblaud está respondendo\n\nOpções:\n  --dry-run        mostra o que mudaria, sem gravar nada\n  --conta, --account <id>\n                   só a pasta desta conta (o nome da pasta, ex.: .codex)\n  --port <n>       porta do Habblaud (padrão: HABBLAUD_PORT ou {0})\n  --espera, --timeout <s>\n                   quanto o Codex espera sua resposta no Habblaud antes de pedir a aprovação no terminal\n                   (padrão: {1} s; entre {2} e {3})\n  --node <caminho> o Node {4}+ que roda os hooks (padrão: o `node` que o Codex acha, se for {5}+: o do shell\n                   de login no macOS/Linux, o do PATH no Windows; senão o primeiro {6}+ entre /opt/homebrew/bin,\n                   /usr/local/bin e o deste comando; no Windows, o deste comando, na forma do PowerShell)\n  -h, --help       mostra esta ajuda\n\nPastas: HABBLAUD_CODEX_DIRS (lista separada por vírgula) ou CODEX_HOME e as pastas ~/.codex* do Codex.\nDepois de instalar, abra o Codex e aprove os hooks do Habblaud em /hooks.',
   [DEFAULT_PORT, DEFAULT_WAIT_S, MIN_WAIT_S, MAX_WAIT_S, MIN_NODE_MAJOR, MIN_NODE_MAJOR, MIN_NODE_MAJOR],
 );
 
@@ -515,15 +515,15 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
     const a = argv[i];
     if (a === '-h' || a === '--help') return 'help';
     if (a === '--dry-run') dryRun = true;
-    else if (a === '--conta') {
+    else if (a === '--conta' || a === '--account') {
       account = argv[++i];
-      if (!account) throw new FatalError(tr('--conta precisa do nome da pasta da conta (ex.: .codex).'));
+      if (!account) throw new FatalError(tr('--conta (ou --account) precisa do nome da pasta da conta (ex.: .codex).'));
     } else if (a === '--port') {
       port = Number(argv[++i]);
       if (!Number.isInteger(port) || port <= 0 || port >= 65_536) throw new FatalError(tr('--port precisa de um número entre 1 e 65535.'));
-    } else if (a === '--espera') {
+    } else if (a === '--espera' || a === '--timeout') {
       waitS = Number(argv[++i]);
-      if (!Number.isInteger(waitS) || waitS < MIN_WAIT_S || waitS > MAX_WAIT_S) throw new FatalError(tr('--espera precisa de um número de segundos entre {0} e {1}.', [MIN_WAIT_S, MAX_WAIT_S]));
+      if (!Number.isInteger(waitS) || waitS < MIN_WAIT_S || waitS > MAX_WAIT_S) throw new FatalError(tr('--espera (ou --timeout) precisa de um número de segundos entre {0} e {1}.', [MIN_WAIT_S, MAX_WAIT_S]));
     } else if (a === '--node') {
       node = argv[++i];
       if (!node || !isAbsolute(node)) throw new FatalError(tr('--node precisa do caminho absoluto de um Node 22+ (ex.: /opt/homebrew/bin/node).'));
