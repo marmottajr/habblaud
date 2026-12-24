@@ -397,6 +397,31 @@ describe('mod-install.ts (funções puras)', () => {
     expect(() => parseArgs(['install', '--conta'])).toThrow(/--conta/);
     expect(() => parseArgs(['install', '--xyz'])).toThrow(/opção desconhecida/);
   });
+
+  it('parseArgs: as opções em inglês dão o mesmo resultado (e os mesmos erros) que as em português', () => {
+    const outcome = (args: string[]) => {
+      try {
+        return { ok: parseArgs(args) };
+      } catch (e) {
+        return { error: (e as Error).message };
+      }
+    };
+    const pairs: Array<[pt: string[], en: string[]]> = [
+      [['install', '--sem-permissoes'], ['install', '--no-permissions']],
+      [['install', '--sem-mensagens'], ['install', '--no-messages']],
+      [['status', '--conta', '/x'], ['status', '--account', '/x']],
+      [['install', '--conta', '/x', '--conta', '/y', '--sem-permissoes', '--sem-mensagens'], ['install', '--account', '/x', '--conta', '/y', '--no-permissions', '--no-messages']],
+    ];
+    for (const [pt, en] of pairs) {
+      expect(outcome(en)).toEqual(outcome(pt));
+      expect(outcome(en)).toHaveProperty('ok');
+    }
+    expect(parseArgs(['install', '--account', '/x', '--no-permissions', '--no-messages'])).toMatchObject({ permissions: false, messages: false, accounts: ['/x'] });
+    for (const value of [[], ['']]) {
+      expect(outcome(['install', '--account', ...value])).toEqual(outcome(['install', '--conta', ...value]));
+      expect(outcome(['install', '--account', ...value]).error).toMatch(/--conta \(ou --account\)/);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------------------------

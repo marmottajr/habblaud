@@ -172,8 +172,8 @@ Now open Claude Code in any project and watch your agent arrive by elevator. �
 
 ```bash
 npm run mod:install                        # o mod e os plugins de permissões e de mensagens, em cada conta
-npm run mod:install -- --sem-permissoes    # sem responder permissões e perguntas pelo escritório
-npm run mod:install -- --sem-mensagens     # sem mandar mensagens aos agentes pelo escritório
+npm run mod:install -- --sem-permissoes    # sem responder permissões e perguntas pelo escritório (ou --no-permissions)
+npm run mod:install -- --sem-mensagens     # sem mandar mensagens aos agentes pelo escritório (ou --no-messages)
 ```
 
 Habblaud ships a [mod](https://code.claude.com/docs/en/plugins/mods/overview) (a plugin that runs inside
@@ -709,7 +709,7 @@ Codex account chip is hollow and carries the **CODEX** tag.
     `HABBLAUD_CODEX_APPSERVER=0` turns it off.
   - **Everywhere else** (the Codex app, the VS Code extension and the CLI outside the daemon): through the hook. With
     some Habblaud page open, the request waits for your answer for up to **25 seconds**
-    (`npm run codex:install -- --espera <s>`, from 5 to 120): **Approve** or **Deny** (with the reason). Unlike Claude
+    (`npm run codex:install -- --espera <s>`, or `--timeout <s>`, from 5 to 120): **Approve** or **Deny** (with the reason). Unlike Claude
     Code, Codex only shows the approval in the terminal **after** the office answers or the time runs out — in the
     meantime the terminal shows "Waiting for an answer in Habblaud…". Once the time runs out, the card's buttons turn
     off: the decision would no longer reach Codex.
@@ -1234,14 +1234,14 @@ on the host by `docker:up` and passed to the container.
   whoever opened the page from the computer it runs on. "Always allow" only applies a rule that Claude Code itself suggested
   for that request. Note: any program or person that can open `http://localhost:4747` on this machine
   can also answer; on computers shared with other users, don't install the hook
-  (`npm run mod:install -- --sem-permissoes`).
+  (`npm run mod:install -- --sem-permissoes`, or `--no-permissions`).
   Exception: the [phone with login](#phone-with-login-and-https-approving-requests) answers too (that is its default) and sees the same command or diff.
 - **Sending messages, local only — and with a warning:** the message goes into the session as if you had typed it, so
   whatever the agent can do with a request of yours applies. It follows the same safeguard (local bind, local `Host`, JSON and local origin,
   so a site open in the browser can't send one), but **any program on this machine** that talks to
   `http://localhost:4747` — including an agent running a command — can leave a message for another session
   that has the plugin. If that doesn't work for you (shared computer, agents running unsupervised), don't
-  install the plugin (`npm run mod:install -- --sem-mensagens`) or turn it off with `HABBLAUD_MENSAGENS=0`. The text of the
+  install the plugin (`npm run mod:install -- --sem-mensagens`, or `--no-messages`) or turn it off with `HABBLAUD_MENSAGENS=0`. The text of the
   messages isn't saved: it disappears from the server as soon as it's delivered.
   From the [phone with login](#phone-with-login-and-https-approving-requests), only with `messages` in `HABBLAUD_REMOTE_ALLOW`.
 - **Interactive terminal, opt-in — and with a warning:** with `HABBLAUD_PTY=1`, the office opens Claude Code in

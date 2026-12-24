@@ -176,8 +176,8 @@ Ouvrez maintenant Claude Code dans n'importe quel projet et regardez votre agent
 
 ```bash
 npm run mod:install                        # o mod e os plugins de permissões e de mensagens, em cada conta
-npm run mod:install -- --sem-permissoes    # sem responder permissões e perguntas pelo escritório
-npm run mod:install -- --sem-mensagens     # sem mandar mensagens aos agentes pelo escritório
+npm run mod:install -- --sem-permissoes    # sem responder permissões e perguntas pelo escritório (ou --no-permissions)
+npm run mod:install -- --sem-mensagens     # sem mandar mensagens aos agentes pelo escritório (ou --no-messages)
 ```
 
 Habblaud fournit un [mod](https://code.claude.com/docs/en/plugins/mods/overview) (un plugin qui tourne à l'intérieur de
@@ -738,7 +738,7 @@ seulement : Codex n'indique pas le coût). La pastille du compte Codex est évid
     `HABBLAUD_CODEX_BIN` vers l'exécutable natif. `HABBLAUD_CODEX_APPSERVER=0` le désactive.
   - **Pour les autres** (l'app de Codex, l'extension de VS Code et la CLI hors du daemon) : via le hook. Avec une page
     de Habblaud ouverte, la demande attend votre réponse jusqu'à **25 secondes**
-    (`npm run codex:install -- --espera <s>`, de 5 à 120) : **Valider** ou **Refuser** (avec le motif). Contrairement à
+    (`npm run codex:install -- --espera <s>`, ou `--timeout <s>`, de 5 à 120) : **Valider** ou **Refuser** (avec le motif). Contrairement à
     Claude Code, Codex n'affiche la validation dans le terminal **qu'après** la réponse du bureau ou la fin du délai —
     en attendant, le terminal affiche « En attente de réponse dans Habblaud… ». Une fois le délai passé, les boutons de
     la carte se désactivent : la décision n'arriverait plus à Codex.
@@ -1280,14 +1280,14 @@ conteneur.
   l'ordinateur lui-même. « Toujours autoriser » n'applique qu'une règle que Claude Code lui-même a proposée pour cette
   demande. Attention : tout programme ou toute personne capable d'ouvrir `http://localhost:4747` sur cette machine peut
   aussi répondre ; sur des ordinateurs partagés avec d'autres utilisateurs, n'installez pas le hook
-  (`npm run mod:install -- --sem-permissoes`).
+  (`npm run mod:install -- --sem-permissoes`, ou `--no-permissions`).
   Exception : le [téléphone avec connexion](#téléphone-avec-connexion-et-https-valider-les-demandes) répond aussi (c'est son réglage par défaut) et voit la même commande ou le même diff.
 - **Envoyer des messages, en local uniquement — avec un avertissement :** le message entre dans la session comme si vous
   l'aviez tapé, donc tout ce que l'agent peut faire à votre demande s'applique. Cela suit le même verrou (bind local,
   `Host` local, JSON et origine locale, si bien qu'un site ouvert dans le navigateur ne peut pas en envoyer), mais
   **n'importe quel programme de cette machine** qui parle à `http://localhost:4747` — y compris un agent qui exécute une
   commande — peut déposer un message pour une autre session qui a le plugin. Si cela ne vous convient pas (ordinateur
-  partagé, agents qui tournent sans supervision), n'installez pas le plugin (`npm run mod:install -- --sem-mensagens`)
+  partagé, agents qui tournent sans supervision), n'installez pas le plugin (`npm run mod:install -- --sem-mensagens`, ou `--no-messages`)
   ou désactivez-le avec `HABBLAUD_MENSAGENS=0`. Le texte des messages n'est pas enregistré : il disparaît du serveur dès
   qu'il est remis.
   Depuis le [téléphone avec connexion](#téléphone-avec-connexion-et-https-valider-les-demandes), seulement avec `messages` dans `HABBLAUD_REMOTE_ALLOW`.
