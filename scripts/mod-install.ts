@@ -4,7 +4,8 @@
 //                            # habblaud-mensagens
 //   npm run mod:uninstall    # tira os três plugins e o marketplace de cada conta
 //   npm run mod:status       # por conta: marketplace, plugins (e versões) e restos do jeito antigo
-//   (opções: --sem-permissoes, --sem-mensagens, --conta <pasta>, --dry-run, --claude <comando>)
+//   (opções: --sem-permissoes, --sem-mensagens, --conta <pasta>, --dry-run, --claude <comando>;
+//   em inglês: --no-permissions, --no-messages, --account <pasta>)
 //
 // Tudo passa pelo CLI do próprio Claude Code (`claude plugin ...`), rodado uma vez por conta com o
 // CLAUDE_CONFIG_DIR daquela conta, como faz o atalho do shell (`alias d='CLAUDE_CONFIG_DIR=... claude'`). Assim
@@ -79,7 +80,7 @@ const SCOPE = 'user';
 /** Tempo máximo de cada chamada ao CLI (o add/update de um diretório local leva poucos segundos). */
 const CLI_TIMEOUT_MS = 120_000;
 
-const USAGE = tr('Uso: npm run mod:<install|uninstall|status> [-- opções]\n\n  install     instala o mod do Habblaud no Claude Code de cada conta (marketplace desta pasta + plugins)\n              e tira o que ele substitui: o tap de statusline e o hook de permissão antigos e o mod do\n              nome antigo (codetown)\n  uninstall   tira os plugins e o marketplace do Habblaud de cada conta (e os do nome antigo, se sobraram)\n  status      mostra, por conta, o marketplace, os plugins (e versões) e o que sobrou do jeito antigo\n\nOpções:\n  --sem-permissoes   não instala o plugin de responder permissões pelo escritório (e mantém o hook antigo)\n  --sem-mensagens    não instala o plugin de mandar mensagens pelo escritório (um já instalado continua)\n  --conta <pasta>    só esta conta (ex.: --conta ~/.claude-conta2); pode repetir\n  --dry-run          mostra o que faria, sem instalar nem gravar nada\n  --claude <cmd>     comando do Claude Code (padrão: claude, do PATH)\n  -h, --help         mostra esta ajuda\n\nPrecisa do Claude Code {0} ou mais novo. Em versões anteriores, use o jeito antigo:\nnpm run usage:install (uso ao vivo) e npm run hooks:install (responder permissões); mandar mensagens pelo\nescritório só existe com o mod.\n\nContas: as mesmas do servidor (~/.claude* com projects/ ou sessions/, CLAUDE_CONFIG_DIR ou\nHABBLAUD_CLAUDE_DIRS). Uso capturado em HABBLAUD_USAGE_DIR (padrão ~/.habblaud/usage).', [MIN_CLAUDE_VERSION]);
+const USAGE = tr('Uso: npm run mod:<install|uninstall|status> [-- opções]\n\n  install     instala o mod do Habblaud no Claude Code de cada conta (marketplace desta pasta + plugins)\n              e tira o que ele substitui: o tap de statusline e o hook de permissão antigos e o mod do\n              nome antigo (codetown)\n  uninstall   tira os plugins e o marketplace do Habblaud de cada conta (e os do nome antigo, se sobraram)\n  status      mostra, por conta, o marketplace, os plugins (e versões) e o que sobrou do jeito antigo\n\nOpções:\n  --sem-permissoes, --no-permissions\n                     não instala o plugin de responder permissões pelo escritório (e mantém o hook antigo)\n  --sem-mensagens, --no-messages\n                     não instala o plugin de mandar mensagens pelo escritório (um já instalado continua)\n  --conta, --account <pasta>\n                     só esta conta (ex.: --conta ~/.claude-conta2); pode repetir\n  --dry-run          mostra o que faria, sem instalar nem gravar nada\n  --claude <cmd>     comando do Claude Code (padrão: claude, do PATH)\n  -h, --help         mostra esta ajuda\n\nPrecisa do Claude Code {0} ou mais novo. Em versões anteriores, use o jeito antigo:\nnpm run usage:install (uso ao vivo) e npm run hooks:install (responder permissões); mandar mensagens pelo\nescritório só existe com o mod.\n\nContas: as mesmas do servidor (~/.claude* com projects/ ou sessions/, CLAUDE_CONFIG_DIR ou\nHABBLAUD_CLAUDE_DIRS). Uso capturado em HABBLAUD_USAGE_DIR (padrão ~/.habblaud/usage).', [MIN_CLAUDE_VERSION]);
 
 // ---------------------------------------------------------------------------------------------
 // O CLI do Claude Code (injetável: os testes nunca chamam o de verdade)
@@ -637,11 +638,11 @@ export function parseArgs(argv: string[]): RunOptions | 'help' {
     const a = argv[i];
     if (a === '-h' || a === '--help') return 'help';
     if (a === '--dry-run') dryRun = true;
-    else if (a === '--sem-permissoes') permissions = false;
-    else if (a === '--sem-mensagens') messages = false;
-    else if (a === '--conta') {
+    else if (a === '--sem-permissoes' || a === '--no-permissions') permissions = false;
+    else if (a === '--sem-mensagens' || a === '--no-messages') messages = false;
+    else if (a === '--conta' || a === '--account') {
       const dir = argv[++i];
-      if (!dir) throw new FatalError(tr('--conta precisa da pasta da conta (ex.: --conta ~/.claude-conta2).'));
+      if (!dir) throw new FatalError(tr('--conta (ou --account) precisa da pasta da conta (ex.: --conta ~/.claude-conta2).'));
       accounts.push(dir);
     } else if (a === '--claude') {
       claudeCmd = argv[++i];
@@ -683,7 +684,7 @@ function accountDirs(opts: RunOptions, env: NodeJS.ProcessEnv, home: string): st
     } catch {
       ok = false;
     }
-    if (!ok) throw new FatalError(tr('--conta {0}: pasta não encontrada.', [dir]));
+    if (!ok) throw new FatalError(tr('--conta (ou --account) {0}: pasta não encontrada.', [dir]));
     return dir;
   });
 }

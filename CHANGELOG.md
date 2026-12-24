@@ -10,6 +10,12 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Opções dos instaladores também em inglês:** o `mod:install` aceita `--account`, `--no-permissions` e `--no-messages`
+  (iguais a `--conta`, `--sem-permissoes` e `--sem-mensagens`), e o `codex:install`, `--account` e `--timeout` (iguais a
+  `--conta` e `--espera`). As opções em português continuam valendo. Contribuição sugerida por @MaxRev-Dev (#323).
+
 ### Corrigido
 
 - **Encerrar uma sessão em segundo plano encerra de vez.** Uma sessão aberta pelo **Novo agente** (`claude --bg`) voltava

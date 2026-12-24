@@ -147,6 +147,21 @@ describe('codex-install.ts (funções puras)', () => {
     expect(() => parseArgs(['install', '--node', 'node'], {})).toThrow(/--node/);
   });
 
+  it('parseArgs: --account e --timeout dão o mesmo resultado (e os mesmos erros) que --conta e --espera', () => {
+    const outcome = (args: string[]) => {
+      try {
+        return { ok: parseArgs(args, {}) };
+      } catch (e) {
+        return { error: (e as Error).message };
+      }
+    };
+    expect(parseArgs(['install', '--account', '.codex', '--timeout', '60'], {})).toMatchObject({ account: '.codex', waitS: 60 });
+    for (const value of [['.codex'], [], ['']]) expect(outcome(['install', '--account', ...value])).toEqual(outcome(['install', '--conta', ...value]));
+    for (const value of [['5'], ['60'], ['120'], ['4'], ['121'], ['7.5'], ['x'], []]) expect(outcome(['install', '--timeout', ...value])).toEqual(outcome(['install', '--espera', ...value]));
+    expect(outcome(['install', '--account']).error).toMatch(/--conta \(ou --account\)/);
+    expect(outcome(['install', '--timeout', '4']).error).toMatch(/--espera \(ou --timeout\)/);
+  });
+
   it('Node dos hooks: o do shell de login se for 22+; senão o primeiro candidato 22+ com caminho absoluto', () => {
     expect(nodeMajor('v18.12.1')).toBe(18);
     expect(nodeMajor('v24.17.0\n')).toBe(24);
