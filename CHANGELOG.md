@@ -10,6 +10,12 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Subagentes de uma sessão que entra num worktree aparecem no escritório.** O Claude Code pode deixar o transcript no
+  projeto de origem e gravar os subagentes no projeto do `cwd` novo, onde o Habblaud não procurava. Agora ele olha as
+  duas pastas (#209).
+
 ## [1.1.0] - 2026-12-24
 
 ### Adicionado

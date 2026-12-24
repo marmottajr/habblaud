@@ -7,7 +7,7 @@
 // abertas e nas pastas subagents/ dessas sessões (nunca no acervo de transcripts antigos).
 // fs.watch é só um acelerador (no Docker com bind mount do macOS os eventos podem não chegar).
 import { existsSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
-import { join, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { SPECIAL } from '../../shared/activity';
 import type { Activity, AgentStatus, SourceInfo } from '../../shared/types';
 import type { ContextWindowLookup } from '../accounts/context-window';
@@ -147,11 +147,16 @@ interface SessionTracker {
   shells: ShellTracker;
   workflowAgents: number;
   lastSubScanAt: number;
-  /** A pasta de subagentes já foi varrida ao menos uma vez. */
-  scanned: boolean;
+  /**
+   * Pastas de dados da sessão nos projetos por onde ela passou. O Claude Code pode deixar o transcript no projeto de
+   * origem e gravar os subagentes no projeto do cwd atual (ex.: depois de entrar numa worktree).
+   */
+  cwdDirs: Set<string>;
+  /** Pastas de dados cujos subagentes já foram varridos ao menos uma vez. */
+  scannedDirs: Set<string>;
   watchers: FSWatcher[];
-  /** fs.watch da pasta subagents/ já instalado (ela pode surgir depois do transcript). */
-  watchingSubs: boolean;
+  /** Pastas subagents/ com fs.watch já instalado (elas podem surgir depois do transcript). */
+  watchedSubs: Set<string>;
   /** Quando a sessão deixou de aparecer no registro. */
   missingSince?: number;
   /** Desde quando o registro (de uma versão que grava "shell") diz "idle". */
@@ -418,9 +423,10 @@ export class ClaudeWatcher implements AgentSource {
       shells: new ShellTracker(),
       workflowAgents: 0,
       lastSubScanAt: 0,
-      scanned: false,
+      cwdDirs: new Set(),
+      scannedDirs: new Set(),
       watchers: [],
-      watchingSubs: false,
+      watchedSubs: new Set(),
     };
   }
 
@@ -507,6 +513,7 @@ export class ClaudeWatcher implements AgentSource {
       sub.tail.relocate(sub.file.path);
     }
     t.known = new Map([...t.known].map(([p, size]) => [move(p), size]));
+    t.scannedDirs.add(newDir);
     this.closeWatchers(t);
     this.watchSession(t);
     log.info(tr('Sessão {0}: transcript mudou de pasta; seguindo em {1}.', [t.key, to]));
@@ -681,21 +688,21 @@ export class ClaudeWatcher implements AgentSource {
       if (t.finishedRuns.has(file.runId)) return true;
       const tool = t.runToTool.get(file.runId);
       if (tool && t.finishedTools.has(tool)) return true;
-      if (this.journal(t, file.runId).get(file.agentId)?.done) return true;
+      if (this.journal(t, file).get(file.agentId)?.done) return true;
     }
     return false;
   }
 
-  private journal(t: SessionTracker, runId: string): Map<string, JournalAgent> {
-    if (!t.transcriptPath) return new Map();
-    const path = join(sessionDirOf(t.transcriptPath), 'subagents', 'workflows', runId, 'journal.jsonl');
+  /** journal.jsonl do workflow do subagente: fica na mesma pasta que ele. */
+  private journal(t: SessionTracker, file: SubagentFile): Map<string, JournalAgent> {
+    const path = join(dirname(file.path), 'journal.jsonl');
     let size = -1;
     try {
       size = statSync(path).size;
     } catch {
       // workflow sem journal
     }
-    const cached = t.journals.get(runId);
+    const cached = t.journals.get(path);
     if (cached && cached.size === size) return cached.agents;
     let agents = new Map<string, JournalAgent>();
     if (size >= 0) {
@@ -705,26 +712,38 @@ export class ClaudeWatcher implements AgentSource {
         // ilegível agora: tenta no próximo ciclo
       }
     }
-    t.journals.set(runId, { size, agents });
+    t.journals.set(path, { size, agents });
     return agents;
+  }
+
+  /** Pastas onde a sessão pode ter subagentes: a irmã do transcript e as dos projetos por onde ela passou. */
+  private sessionDirs(t: SessionTracker): string[] {
+    return t.transcriptPath ? [...new Set([sessionDirOf(t.transcriptPath), ...t.cwdDirs])] : [];
   }
 
   private scanSubagents(t: SessionTracker, boot: boolean): void {
     if (!t.transcriptPath) return;
+    t.cwdDirs.add(join(t.dir, 'projects', encodeCwd(t.entry.cwd), t.sessionId));
     const now = this.now();
     const busy = (t.entry.status !== 'idle' && t.entry.status !== 'shell') || t.subs.size > 0;
     if (!boot && !busy && now - t.lastSubScanAt < 5_000) return;
     t.lastSubScanAt = now;
     this.watchSubagents(t);
-    const files = listSubagentFiles(sessionDirOf(t.transcriptPath));
-    const workflowAgents = files.filter((f) => f.runId).length;
+    const found = this.sessionDirs(t).map((dir) => ({ dir, files: listSubagentFiles(dir) }));
+    const workflowAgents = found.reduce((n, { files }) => n + files.filter((f) => f.runId).length, 0);
     if (workflowAgents !== t.workflowAgents) {
       t.workflowAgents = workflowAgents;
       this.applyMainSummary(t);
     }
-    // Primeira varredura da sessão (boot ou sessão retomada): só entra quem foi escrito há pouco —
-    // ou quem ainda está no meio de uma ferramenta (ex.: comando longo, sem gravar nada há minutos).
-    const firstScan = !t.scanned;
+    for (const { dir, files } of found) this.scanSubagentFiles(t, files, !t.scannedDirs.has(dir), now);
+    for (const { dir } of found) t.scannedDirs.add(dir);
+  }
+
+  /**
+   * Primeira varredura da pasta (boot, sessão retomada ou projeto novo): só entra quem foi escrito há pouco —
+   * ou quem ainda está no meio de uma ferramenta (ex.: comando longo, sem gravar nada há minutos).
+   */
+  private scanSubagentFiles(t: SessionTracker, files: SubagentFile[], firstScan: boolean, now: number): void {
     for (const file of files) {
       if (t.subs.has(file.agentId)) continue;
       let size: number;
@@ -753,7 +772,6 @@ export class ClaudeWatcher implements AgentSource {
         this.openSub(t, file, 'regrown');
       }
     }
-    t.scanned = true;
   }
 
   /**
@@ -765,7 +783,7 @@ export class ClaudeWatcher implements AgentSource {
   private maybeStillRunning(t: SessionTracker, file: SubagentFile, quietMs: number): boolean {
     if (quietMs >= PENDING_TOOL_TIMEOUT_MS) return false;
     if (file.runId && !t.finishedRuns.has(file.runId)) {
-      const j = this.journal(t, file.runId).get(file.agentId);
+      const j = this.journal(t, file).get(file.agentId);
       if (j && !j.done) return true;
     }
     return pendingToolAtEnd(file.path);
@@ -818,7 +836,7 @@ export class ClaudeWatcher implements AgentSource {
     }
     const spawn = meta?.toolUseId ? t.spawns.get(meta.toolUseId) : undefined;
     const parentId = spawn && spawn.owner !== t.key && office.has(spawn.owner) && !office.isSubDone(spawn.owner) ? spawn.owner : t.key;
-    const journalLabel = file.runId ? this.journal(t, file.runId).get(file.agentId)?.label : undefined;
+    const journalLabel = file.runId ? this.journal(t, file).get(file.agentId)?.label : undefined;
     const title = meta?.description ?? spawn?.description ?? journalLabel;
     const background = meta?.requestShape ? meta.requestShape !== 'foreground' || !!spawn?.background : !!spawn?.background;
     const added = office.addSub({
@@ -961,15 +979,17 @@ export class ClaudeWatcher implements AgentSource {
   }
 
   private watchSubagents(t: SessionTracker): void {
-    if (!this.useWatch || t.watchingSubs || !t.transcriptPath) return;
-    const subDir = join(sessionDirOf(t.transcriptPath), 'subagents');
-    if (existsSync(subDir)) t.watchingSubs = this.addWatch(t, subDir, true);
+    if (!this.useWatch) return;
+    for (const dir of this.sessionDirs(t)) {
+      const subDir = join(dir, 'subagents');
+      if (!t.watchedSubs.has(subDir) && existsSync(subDir) && this.addWatch(t, subDir, true)) t.watchedSubs.add(subDir);
+    }
   }
 
   private closeWatchers(t: SessionTracker): void {
     for (const w of t.watchers) w.close();
     t.watchers = [];
-    t.watchingSubs = false;
+    t.watchedSubs.clear();
   }
 }
 
