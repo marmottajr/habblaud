@@ -1,6 +1,6 @@
 // Integração: registro + transcript + subagentes em um config dir temporário.
-import { mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo, Notice } from '../../shared/types';
 import { AccountsService } from '../accounts/service';
@@ -69,8 +69,8 @@ function setup(opts: { tailBytes?: number; platform?: NodeJS.Platform; windows?:
     transcript(sessionId: string) {
       return join(dir, 'projects', encodeCwd(CWD), `${sessionId}.jsonl`);
     },
-    subFile(sessionId: string, agentId: string, meta: Record<string, unknown>, lines: string[], runId?: string) {
-      const base = join(dir, 'projects', encodeCwd(CWD), sessionId, 'subagents', ...(runId ? ['workflows', runId] : []));
+    subFile(sessionId: string, agentId: string, meta: Record<string, unknown>, lines: string[], runId?: string, cwd = CWD) {
+      const base = join(dir, 'projects', encodeCwd(cwd), sessionId, 'subagents', ...(runId ? ['workflows', runId] : []));
       mkdirSync(base, { recursive: true });
       writeFileSync(join(base, `agent-${agentId}.meta.json`), JSON.stringify(meta));
       const path = join(base, `agent-${agentId}.jsonl`);
@@ -1146,6 +1146,148 @@ describe('ClaudeWatcher — sessão que troca de worktree', () => {
     c.advance(1_000);
     c.poll();
     expect(c.office.commit().snapshot.rooms.map((r) => r.id)).toEqual([NEW]);
+  });
+
+  describe('transcript que fica no projeto de origem', () => {
+    const NEW = '/projetos/loja/.claude/worktrees/t2';
+    const meta = (toolUseId: string) => ({ agentType: 'Explore', description: 'Mapear arquivos', toolUseId, spawnDepth: 1 });
+    const lines = (agentId: string, at = c.now()) => [
+      L.prompt('Mapeie os arquivos', { agentId, at }),
+      L.assistant([L.tool(`g-${agentId}`, 'Grep', { pattern: 'useCart' })], { agentId, at }),
+    ];
+
+    function openInOrigin() {
+      writeLines(c.transcript('sess-a'), [L.prompt('Arruma o total do carrinho', { at: c.now() - 5000 })]);
+      c.openSession(100, 'sess-a');
+      c.watcher.boot();
+      c.poll();
+    }
+    function enter(cwd: string) {
+      c.openSession(100, 'sess-a', { cwd });
+      c.advance(6_000);
+      c.poll();
+    }
+
+    it('mostra os subagentes gravados no projeto do cwd novo e continua vendo os do projeto de origem', () => {
+      openInOrigin();
+      c.subFile('sess-a', 'f1', meta('toolu_1'), lines('f1'));
+      c.poll();
+      enter(NEW);
+      const path = c.subFile('sess-a', 'f2', meta('toolu_2'), lines('f2'), undefined, NEW);
+      c.poll();
+      expect(c.agent('sess-a:f1')).toMatchObject({ status: 'working', roomId: NEW });
+      expect(c.agent('sess-a:f2')).toMatchObject({ status: 'working', roomId: NEW });
+
+      appendLines(path, [L.assistant([L.tool('g2', 'Grep', { pattern: 'total' })], { agentId: 'f2' })]);
+      c.poll();
+      expect(c.agent('sess-a:f2')!.activity?.text).toBe('Buscando “total”');
+    });
+
+    it('subagente do worktree retomado depois que a sessão voltou ao projeto de origem reaparece', () => {
+      openInOrigin();
+      enter(NEW);
+      const path = c.subFile('sess-a', 'f2', meta('toolu_2'), lines('f2'), undefined, NEW);
+      c.poll();
+      appendLines(path, [L.result('g-f2', 'ok', { agentId: 'f2' }), L.assistant([L.text('Pronto.')], { agentId: 'f2', stop: 'end_turn' })]);
+      enter(CWD);
+      expect(c.agent('sess-a:f2')!.status).toBe('done');
+      c.advance(26_000);
+      c.poll();
+      expect(c.agent('sess-a:f2')).toBeUndefined();
+
+      appendLines(path, lines('f2'));
+      c.poll();
+      c.poll();
+      expect(c.agent('sess-a:f2')).toMatchObject({ status: 'working' });
+    });
+
+    it('subagentes antigos do worktree não voltam quando a sessão entra nele de novo', () => {
+      openInOrigin();
+      const old = c.subFile('sess-a', 'f0', meta('toolu_0'), lines('f0', c.now() - 3_600_000), undefined, NEW);
+      utimesSync(old, (c.now() - 3_600_000) / 1000, (c.now() - 3_600_000) / 1000);
+      enter(NEW);
+      expect(c.agent('sess-a:f0')).toBeUndefined();
+    });
+
+    const finish = (path: string, agentId: string) =>
+      appendLines(path, [L.result(`g-${agentId}`, 'ok', { agentId }), L.assistant([L.text('Pronto.')], { agentId, stop: 'end_turn' })]);
+    /** Conclui o subagente e espera ele sair do escritório; falha se ele voltar em algum dos ciclos seguintes. */
+    function expectLeavesForGood(id: string) {
+      c.advance(6_000);
+      c.poll();
+      expect(c.agent(id)!.status).toBe('done');
+      c.advance(26_000);
+      c.poll();
+      expect(c.agent(id)).toBeUndefined();
+      for (let i = 0; i < 3; i++) {
+        c.advance(1_000);
+        c.poll();
+        expect(c.agent(id)).toBeUndefined();
+      }
+    }
+
+    it('subagente concluído não reaparece por causa da cópia dele em outra pasta', () => {
+      openInOrigin();
+      enter(NEW);
+      const path = c.subFile('sess-a', 'f1', meta('toolu_1'), lines('f1'));
+      c.poll();
+      const copy = c.subFile('sess-a', 'f1', meta('toolu_1'), [], undefined, NEW);
+      copyFileSync(path, copy);
+      c.poll();
+      finish(path, 'f1');
+      copyFileSync(path, copy);
+      expectLeavesForGood('sess-a:f1');
+    });
+
+    it('cwd que só muda maiúsculas e minúsculas é a mesma pasta', () => {
+      const UPPER = NEW.replace(/t2$/, 'T2');
+      const project = (cwd: string) => join(c.dir, 'projects', encodeCwd(cwd));
+      openInOrigin();
+      enter(NEW);
+      const path = c.subFile('sess-a', 'f2', meta('toolu_2'), lines('f2'), undefined, NEW);
+      c.subFile('sess-a', 'w1', { agentType: 'workflow-subagent' }, lines('w1'), 'wf_1', NEW);
+      // Onde o sistema de arquivos diferencia (Linux), um link faz os dois caminhos levarem à mesma pasta.
+      if (!existsSync(project(UPPER))) symlinkSync(project(NEW), project(UPPER));
+      c.poll();
+      const subagents = () => c.agent('.claude:100')!.stats.subagents;
+      expect(subagents()).toBe(1);
+      finish(path, 'f2');
+      enter(UPPER);
+      expect(subagents()).toBe(1);
+      expectLeavesForGood('sess-a:f2');
+    });
+
+    it('só o transcript muda de pasta: os subagentes que ficaram na antiga não voltam, e o aberto continua', () => {
+      openInOrigin();
+      const done = c.subFile('sess-a', 'f1', meta('toolu_1'), lines('f1'));
+      c.poll();
+      finish(done, 'f1');
+      expectLeavesForGood('sess-a:f1');
+      const open = c.subFile('sess-a', 'f2', meta('toolu_2'), lines('f2'));
+      c.poll();
+
+      const newProject = join(c.dir, 'projects', encodeCwd(NEW));
+      mkdirSync(newProject, { recursive: true });
+      renameSync(c.transcript('sess-a'), join(newProject, 'sess-a.jsonl'));
+      enter(NEW);
+      c.poll();
+      expect(c.agent('sess-a:f1')).toBeUndefined();
+      appendLines(open, [L.assistant([L.tool('g2', 'Grep', { pattern: 'total' })], { agentId: 'f2' })]);
+      c.poll();
+      expect(c.agent('sess-a:f2')!.activity?.text).toBe('Buscando “total”');
+      appendLines(open, [L.result('g2', 'ok', { agentId: 'f2' })]);
+      finish(open, 'f2');
+      expectLeavesForGood('sess-a:f2');
+    });
+
+    it('agentes de workflow do worktree usam o journal da própria pasta', () => {
+      openInOrigin();
+      enter(NEW);
+      const path = c.subFile('sess-a', 'w1', { agentType: 'workflow-subagent' }, lines('w1'), 'wf_1', NEW);
+      writeLines(join(dirname(path), 'journal.jsonl'), [JSON.stringify({ type: 'started', agentId: 'w1', label: 'Revisar carrinho' })]);
+      c.poll();
+      expect(c.agent('sess-a:w1')).toMatchObject({ status: 'working', title: 'Revisar carrinho' });
+    });
   });
 });
 
