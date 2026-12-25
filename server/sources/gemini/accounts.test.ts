@@ -35,8 +35,8 @@ describe('contas do Gemini CLI', () => {
   });
 
   it('alias com GEMINI_CLI_HOME dá o atalho à conta certa, e cada conta tem a sua letra', () => {
-    expect(parseToolAliases("alias gt='GEMINI_CLI_HOME=~/trabalho gemini'", '/home/ana', 'gemini')).toEqual([
-      { name: 'gt', configDir: join('/home/ana', 'trabalho', '.gemini') },
+    expect(parseToolAliases("alias gt='GEMINI_CLI_HOME=~/trabalho gemini'", tmp.dir, 'gemini')).toEqual([
+      { name: 'gt', configDir: join(tmp.dir, 'trabalho', '.gemini') },
     ]);
     const own = account('.gemini');
     const work = account('trabalho', '.gemini');
