@@ -67,8 +67,9 @@ describe('agentSession (estrela da gaveta)', () => {
     expect(sessionKey(agentSession(agent(), room, false)!)).toBe('.claude:s1');
   });
 
-  it('provider codex vai no retrato; claude fica sem; sem sala nem título, só o essencial', () => {
+  it('provider codex e gemini vão no retrato; claude fica sem; sem sala nem título, só o essencial', () => {
     expect(agentSession(agent({ provider: 'codex', account: '.codex' }), room, false)?.provider).toBe('codex');
+    expect(agentSession(agent({ provider: 'gemini', account: '.gemini' }), room, false)?.provider).toBe('gemini');
     expect(agentSession(agent({ provider: 'claude' }), room, false)?.provider).toBeUndefined();
     const bare = agentSession(agent({ title: undefined, lastEventAt: 0 }), undefined, false)!;
     expect(bare).toMatchObject({ projectDir: '', lastAt: 100 });

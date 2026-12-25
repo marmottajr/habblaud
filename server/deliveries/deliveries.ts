@@ -10,8 +10,7 @@ import { statSync } from 'node:fs';
 import { isAbsolute, join, normalize } from 'node:path';
 import { tr } from '../../shared/i18n';
 import type { DeliveryAttachment, DeliveryInfo, Provider, RecentSession, TerminalEntry } from '../../shared/types';
-import type { TerminalParser } from '../sources/terminal';
-import { FileTail } from '../sources/tail';
+import { openTranscript, type TerminalParser } from '../sources/terminal';
 import { fileType, pathProblem } from './files';
 
 /** Quanto do fim de cada transcript entra (os pedidos mais antigos de uma sessão longa ficam de fora). */
@@ -281,8 +280,9 @@ export class DeliveryIndex {
     }
     const cached = this.cache.get(src.path);
     if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) return cached;
-    const tail = new FileTail(src.path);
     try {
+      const parser = src.createParser();
+      const tail = openTranscript(parser, src.path);
       tail.seekTail(TAIL_BYTES);
       const lines: string[] = [];
       for (let i = 0; i < 64; i++) {
@@ -290,7 +290,7 @@ export class DeliveryIndex {
         lines.push(...r.lines);
         if (!r.more) break;
       }
-      const { turns, last } = parseTurns(lines, src.createParser());
+      const { turns, last } = parseTurns(lines, parser);
       for (const t of turns.slice(0, Math.max(0, turns.length - (last ? TURNS_WITH_CAPTURES - 1 : TURNS_WITH_CAPTURES)))) t.captures = [];
       const parsed: Parsed = { mtimeMs: st.mtimeMs, size: st.size, turns, last };
       this.cache.set(src.path, parsed);

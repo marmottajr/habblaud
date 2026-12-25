@@ -16,10 +16,18 @@ import type { TerminalEntry, TerminalInputKind } from '../../shared/types';
 import { APP_PLAN_TOOL, APP_WRAP_UP_TOOL, formatDuration, maskSecrets, truncate } from '../../shared/activity';
 import { forkDirective, parseTaskNotification } from './transcript';
 import { tr } from '../../shared/i18n';
+import { FileTail, type TranscriptTail } from './tail';
 
 export interface TerminalParser {
   /** Interpreta uma linha do JSONL. Linhas inválidas ou irrelevantes devolvem []. */
   push(line: string): TerminalEntry[];
+  /** Leitor do transcript, quando ele pode não ser JSONL. Ausente = FileTail. */
+  openTail?(path: string): TranscriptTail;
+}
+
+/** Abre o transcript com o leitor do formato dele. */
+export function openTranscript(parser: TerminalParser, path: string): TranscriptTail {
+  return parser.openTail?.(path) ?? new FileTail(path);
 }
 
 // ------------------------------------------------------------------ limites (caracteres)

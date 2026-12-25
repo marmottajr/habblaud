@@ -88,15 +88,52 @@ export interface Highlights {
   activity: string;
 }
 
+export interface CostContext {
+  codex?: boolean;
+  gemini?: boolean;
+  /** Alguma conta fora do Claude Code (ex.: Grok Build) gravou costUSD > 0 no dia. */
+  nonClaudeCost?: boolean;
+}
+
+function resolveCostHint(hasCost: boolean, hasTokens: boolean, ctx: CostContext): string {
+  const { codex, gemini, nonClaudeCost } = ctx;
+  if (hasCost) {
+    if (codex && gemini) {
+      return nonClaudeCost
+        ? tr('Custo gravado nos transcripts (Codex e Gemini não gravam custo, só tokens)')
+        : tr('Só do Claude Code: Codex e Gemini não gravam custo, só tokens');
+    }
+    if (gemini) {
+      return nonClaudeCost
+        ? tr('Custo gravado nos transcripts (o Gemini não grava custo, só tokens)')
+        : tr('Só do Claude Code: o Gemini não grava custo, só tokens');
+    }
+    if (codex) {
+      return nonClaudeCost
+        ? tr('Custo gravado nos transcripts (o Codex não grava custo, só tokens)')
+        : tr('Só do Claude Code: o Codex não grava custo, só tokens');
+    }
+    return nonClaudeCost ? tr('Custo gravado nos transcripts') : tr('Custo calculado pelo próprio Claude Code');
+  }
+  if (hasTokens) {
+    if (codex && gemini) return tr('Codex e Gemini não gravam custo, só tokens');
+    if (gemini) return tr('O Gemini não grava custo, só tokens');
+    if (codex) return tr('O Codex não grava custo, só tokens');
+    return tr('Os transcripts não trouxeram o custo');
+  }
+  return tr('Nenhum gasto registrado');
+}
+
 /**
- * `codex` = alguma conta do Codex trabalhou no dia: o custo é só o do Claude Code (o Codex não grava custo, só
- * tokens), e a dica diz isso.
+ * `costCtx` (ou `codex: boolean`) indica quais provedores sem custo (Codex/Gemini) ou com custo fora do Claude
+ * (Grok Build) trabalharam no dia.
  */
-export function highlights(stats: DayStats, clock: (t: number) => string, codex = false): Highlights {
+export function highlights(stats: DayStats, clock: (t: number) => string, costCtx: boolean | CostContext = false): Highlights {
   const t = stats.totals;
   const c = t.counts;
   const top = stats.waits[0];
   const plural = (n: number, one: string, many: string) => `${formatInt(n)} ${n === 1 ? one : many}`;
+  const ctx: CostContext = typeof costCtx === 'boolean' ? { codex: costCtx } : costCtx;
   return {
     waiting: formatAgentTime(t.ms.waiting),
     waitingMs: t.ms.waiting,
@@ -109,16 +146,7 @@ export function highlights(stats: DayStats, clock: (t: number) => string, codex 
     tokens: formatTokens(c.tokensIn + c.tokensOut),
     tokensDetail: tr('{0} entrada · {1} saída', [formatTokens(c.tokensIn), formatTokens(c.tokensOut)]),
     cost: c.costUSD > 0 ? formatUSD(c.costUSD) : '—',
-    costHint:
-      c.costUSD > 0
-        ? codex
-          ? tr('Só do Claude Code: o Codex não grava custo, só tokens')
-          : tr('Custo calculado pelo próprio Claude Code')
-        : c.tokensIn + c.tokensOut > 0
-          ? codex
-            ? tr('O Codex não grava custo, só tokens')
-            : tr('Os transcripts não trouxeram o custo')
-          : tr('Nenhum gasto registrado'),
+    costHint: resolveCostHint(c.costUSD > 0, c.tokensIn + c.tokensOut > 0, ctx),
     prompts: formatInt(c.prompts),
     activity: `${plural(c.toolCalls, tr('ferramenta'), tr('ferramentas'))} · ${plural(c.tasksDone, tr('tarefa concluída'), tr('tarefas concluídas'))}`,
   };

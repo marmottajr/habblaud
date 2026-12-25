@@ -1586,6 +1586,12 @@ forgotten three days after the agent leaves.
 
 ---
 
+## Gemini CLI
+
+Gemini CLI sessions join the office with a **GEMINI** badge and recent history. Habblaud reads `tmp/*/chats/session-*.jsonl` and legacy `session-*.json` files, plus `.project_root` or `projects.json` to identify the project. It does not change Gemini settings or install hooks. For custom account folders, use `GEMINI_CLI_HOME` (as in the Gemini CLI, the account is the `.gemini` folder inside it) or `HABBLAUD_GEMINI_DIRS` (the account folders themselves), and `HABBLAUD_GEMINI=0` to disable the source. This first step runs in Node mode; Docker support follows separately.
+
+---
+
 <p align="center">
   Made with ☕ and lots of <a href="https://code.claude.com">Claude Code</a> agents.
 </p>

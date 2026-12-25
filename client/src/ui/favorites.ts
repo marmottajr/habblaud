@@ -69,7 +69,7 @@ export function agentSession(agent: AgentInfo, room: Pick<RoomInfo, 'path'> | un
     size: 0,
     open: false,
   };
-  if (agent.provider === 'codex') s.provider = 'codex';
+  if (agent.provider === 'codex' || agent.provider === 'gemini') s.provider = agent.provider;
   if (room?.path) s.project = room.path;
   if (agent.title) s.title = agent.title;
   return s;

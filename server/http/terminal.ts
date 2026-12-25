@@ -3,8 +3,8 @@
 // Eventos nomeados: init | append (o `data` é o de TerminalMessage em shared/types.ts). A rota
 // (http/app.ts) já conferiu que o recurso está ligado e que o acesso é local.
 //
-// Cada conexão tem o próprio FileTail e o próprio parser (o da ferramenta do agente: SourceSet.parserFor; o do
-// Claude Code por padrão): ao conectar, lê o fim do transcript (≈4 MB, últimas 500 entradas) e manda `init`;
+// Cada conexão tem o próprio leitor (FileTail, ou o do parser) e o próprio parser (o da ferramenta do agente:
+// SourceSet.parserFor; o do Claude Code por padrão): ao conectar, lê o fim do transcript (≈4 MB, últimas 500 entradas) e manda `init`;
 // depois, polling de ~400 ms manda `append` com o que for novo.
 // Transcript truncado/substituído (ou trocado por /clear no mesmo processo) = parser novo e `init` de
 // novo. Agentes do demo não têm transcript: a conversa fictícia sai de demoTerminalEntries a cada ~500 ms.
@@ -15,8 +15,8 @@ import { demoTerminalEntries } from '../../shared/demo/terminal';
 import type { Activity, AgentInfo, TerminalEntry, TerminalInit } from '../../shared/types';
 import { errMsg, log } from '../log';
 import type { Office } from '../model/office';
-import { FileTail } from '../sources/tail';
-import { createTerminalParser, type TerminalParser } from '../sources/terminal';
+import type { TranscriptTail } from '../sources/tail';
+import { createTerminalParser, openTranscript, type TerminalParser } from '../sources/terminal';
 import { sendJson } from './app';
 import { frame } from './sse';
 import { tr } from '../../shared/i18n';
@@ -92,25 +92,24 @@ function parseInto(parser: TerminalParser, lines: readonly string[], out: Termin
 }
 
 /**
- * Agente real (ou sessão do histórico): lê o transcript JSONL com um FileTail próprio. `transcriptPathOf`
+ * Agente real (ou sessão do histórico): lê o transcript com um leitor próprio (openTranscript). `transcriptPathOf`
  * informa a troca de transcript do principal (/clear); numa sessão do histórico ele nunca muda.
  */
 class TranscriptSource implements ConversationSource {
-  private tail: FileTail;
-  /** Criado em load(), que sempre roda antes do primeiro poll(). */
+  /** Criados em load(), que sempre roda antes do primeiro poll(). */
+  private tail!: TranscriptTail;
   private parser!: TerminalParser;
 
   constructor(
     private readonly agentId: string,
-    path: string,
+    private path: string,
     private readonly o: Required<Pick<TerminalOptions, 'transcriptPathOf' | 'createParser' | 'initTailBytes' | 'initEntries'>>,
     readonly intervalMs: number,
-  ) {
-    this.tail = new FileTail(path);
-  }
+  ) {}
 
   load(): TerminalInit {
     this.parser = this.o.createParser();
+    this.tail = openTranscript(this.parser, this.path);
     const offset = this.tail.seekTail(this.o.initTailBytes);
     const keep = this.o.initEntries;
     let entries: TerminalEntry[] = [];
@@ -135,8 +134,8 @@ class TranscriptSource implements ConversationSource {
   poll(): PollResult {
     // /clear ou /resume no mesmo processo: o principal continua o mesmo, o transcript é outro.
     const path = this.o.transcriptPathOf(this.agentId);
-    if (path && path !== this.tail.path) {
-      this.tail = new FileTail(path);
+    if (path && path !== this.path) {
+      this.path = path;
       return { init: this.load() };
     }
     const fresh: TerminalEntry[] = [];

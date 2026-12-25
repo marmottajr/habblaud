@@ -8,7 +8,7 @@
 // guardados por "dia de arquivo" (o dia no fuso do servidor). O dia que o painel mostra só é montado na
 // consulta (queryDay), no fuso de quem pergunta: o Docker roda em UTC e o navegador no fuso do usuário, e os
 // dois concordam sobre onde o dia começa e termina.
-import type { AgentInfo, AgentStatus } from './types';
+import type { AgentInfo, AgentStatus, Provider } from './types';
 import { tr } from './i18n';
 
 export const HOUR_MS = 3_600_000;
@@ -75,6 +75,8 @@ export interface RoomDayStats extends StatsTotals {
 export interface AccountDayStats extends StatsTotals {
   /** = AccountInfo.id. */
   id: string;
+  /** Ausente = 'claude' (AccountInfo.provider). */
+  provider?: Provider;
   name: string;
   short: string;
   color: string;
@@ -367,6 +369,7 @@ export interface HourBucket {
 }
 
 export interface AccountMeta {
+  provider?: Provider;
   name: string;
   short: string;
   color: string;
@@ -549,11 +552,14 @@ export function parseDayFile(raw: unknown, key: string): DayData | null {
       const m = obj(a[1]);
       if (!id || !m) continue;
       const color = text(m.color, 32);
-      d.accounts.set(id, {
+      const prov = m.provider;
+      const meta: AccountMeta = {
         name: text(m.name, LIMITS.name) ?? id,
         short: text(m.short, 3) ?? '?',
         color: color && /^#[0-9a-f]{3,8}$/i.test(color) ? color : '#8b98b3',
-      });
+      };
+      if (prov === 'codex' || prov === 'gemini' || prov === 'opencode' || prov === 'grok' || prov === 'external') meta.provider = prov;
+      d.accounts.set(id, meta);
     }
   }
   if (Array.isArray(o.waits)) {
@@ -857,7 +863,9 @@ export function queryDay(datas: readonly DayData[], dayKey: string, tz: string, 
   const accountList: AccountDayStats[] = [...accounts]
     .map(([id, a]) => {
       const m = accMeta.get(id);
-      return { id, name: m?.name ?? id, short: m?.short ?? '?', color: m?.color ?? '#8b98b3', ...finishAgg(a) };
+      const out: AccountDayStats = { id, name: m?.name ?? id, short: m?.short ?? '?', color: m?.color ?? '#8b98b3', ...finishAgg(a) };
+      if (m?.provider && m.provider !== 'claude') out.provider = m.provider;
+      return out;
     })
     .sort((a, b) => b.ms.working - a.ms.working || totalMs(b.ms) - totalMs(a.ms) || a.name.localeCompare(b.name));
 
@@ -917,7 +925,7 @@ export function fileDaysForQuery(dayKey: string, tz: string, fileTz: string): st
 export interface StatsView {
   agents: readonly AgentInfo[];
   rooms: readonly { id: string; name: string }[];
-  accounts: readonly { id: string; name: string; short: string; color: string }[];
+  accounts: readonly { id: string; provider?: Provider; name: string; short: string; color: string }[];
 }
 
 export interface TrackerOptions {
@@ -998,7 +1006,17 @@ export class StatsTracker {
     const dt = this.lastSample === undefined ? Infinity : now - this.lastSample;
     this.lastSample = now;
     const roomNames = new Map(view.rooms.map((r) => [r.id, r.name]));
-    const accounts = new Map(view.accounts.map((a) => [a.id, { name: a.name, short: a.short, color: a.color }]));
+    const accounts = new Map(
+      view.accounts.map((a) => [
+        a.id,
+        {
+          name: a.name,
+          short: a.short,
+          color: a.color,
+          ...(a.provider && a.provider !== 'claude' ? { provider: a.provider } : {}),
+        },
+      ]),
+    );
     const waiting: Array<[number, number]> = [];
     const present = new Set<string>();
     for (const a of view.agents) {

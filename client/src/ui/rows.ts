@@ -109,6 +109,6 @@ export function updateAgentRow(
   setAttr(
     row,
     'aria-label',
-    `${agentNameTip(agent)}, ${agent.kind === 'main' ? tr('agente principal') : agent.codexProfileName ? tr('Subagente') : tr('subagente {0}', [agent.role])}, ${account?.name ?? agent.account}${agent.provider === 'codex' ? ' (Codex)' : ''}${agent.provider === 'grok' ? ' (Grok Build)' : ''}, ${statusLabel(status)}${doing ? `: ${doing}` : ''}`,
+    `${agentNameTip(agent)}, ${agent.kind === 'main' ? tr('agente principal') : agent.codexProfileName ? tr('Subagente') : tr('subagente {0}', [agent.role])}, ${account?.name ?? agent.account}${agent.provider === 'codex' ? ' (Codex)' : ''}${agent.provider === 'gemini' ? ' (Gemini)' : ''}${agent.provider === 'grok' ? ' (Grok Build)' : ''}, ${statusLabel(status)}${doing ? `: ${doing}` : ''}`,
   );
 }

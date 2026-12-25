@@ -102,6 +102,13 @@ describe('resumeCommand (Claude Code)', () => {
 describe('resumeCommand (Codex)', () => {
   const codex = (p: Partial<ResumeSession> = {}) => session({ account: '.codex', provider: 'codex', ...p });
 
+  it('Gemini CLI e outras ferramentas sem comando conhecido: nada de comando do Claude Code', () => {
+    const gemini = { id: '.gemini', configDir: '/home/ana/.gemini' };
+    expect(resumeCommand(session({ account: '.gemini', provider: 'gemini' }), gemini)).toBeUndefined();
+    expect(resumeCommand(session({ account: 'opencode', provider: 'opencode' }), { id: 'opencode', configDir: '/home/ana/.opencode' })).toBeUndefined();
+    expect(resumeCommand(session({ provider: 'claude' }), undefined)).toBe(`cd '/home/ana/proj' && claude --resume ${ID}`);
+  });
+
   it('conta .codex: cd e codex resume, sem CODEX_HOME', () => {
     expect(resumeCommand(codex(), undefined)).toBe(`cd '/home/ana/proj' && codex resume ${ID}`);
   });
