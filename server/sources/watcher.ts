@@ -69,6 +69,19 @@ export interface WatcherOptions {
 }
 
 /**
+ * Identifica a pasta, e não o caminho: em sistemas de arquivos que não diferenciam maiúsculas (macOS, Windows), `…-t2`
+ * e `…-T2` são a mesma. A que ainda não existe vale pelo caminho.
+ */
+function folderId(dir: string): string {
+  try {
+    const { dev, ino } = statSync(dir, { bigint: true });
+    return ino ? `${dev}:${ino}` : dir;
+  } catch {
+    return dir;
+  }
+}
+
+/**
  * Pasta da sessão como esta máquina a enxerga: a de uma sessão do Claude Code do Windows (`C:\...`) vira o caminho
  * montado no WSL. O transcript continua na pasta de projects/ do cwd original (encodeCwd).
  */
@@ -148,10 +161,10 @@ interface SessionTracker {
   workflowAgents: number;
   lastSubScanAt: number;
   /**
-   * Pastas de dados da sessão nos projetos por onde ela passou. O Claude Code pode deixar o transcript no projeto de
-   * origem e gravar os subagentes no projeto do cwd atual (ex.: depois de entrar numa worktree).
+   * Pastas de dados da sessão: a do transcript e as dos projetos por onde ela passou. O Claude Code pode deixar o
+   * transcript no projeto de origem e gravar os subagentes no projeto do cwd atual (ex.: depois de entrar numa worktree).
    */
-  cwdDirs: Set<string>;
+  dirs: Set<string>;
   /** Pastas de dados cujos subagentes já foram varridos ao menos uma vez. */
   scannedDirs: Set<string>;
   watchers: FSWatcher[];
@@ -423,7 +436,7 @@ export class ClaudeWatcher implements AgentSource {
       shells: new ShellTracker(),
       workflowAgents: 0,
       lastSubScanAt: 0,
-      cwdDirs: new Set(),
+      dirs: new Set(),
       scannedDirs: new Set(),
       watchers: [],
       watchedSubs: new Set(),
@@ -509,10 +522,12 @@ export class ClaudeWatcher implements AgentSource {
     t.tail.relocate(to);
     t.transcriptPath = to;
     for (const sub of t.subs.values()) {
+      // Só o transcript pode ter mudado: o subagente que ficou na pasta antiga continua sendo lido lá.
+      if (existsSync(sub.file.path)) continue;
       sub.file = { ...sub.file, path: move(sub.file.path), metaPath: move(sub.file.metaPath) };
       sub.tail.relocate(sub.file.path);
     }
-    t.known = new Map([...t.known].map(([p, size]) => [move(p), size]));
+    for (const [p, size] of [...t.known]) t.known.set(move(p), size);
     t.scannedDirs.add(newDir);
     this.closeWatchers(t);
     this.watchSession(t);
@@ -716,14 +731,20 @@ export class ClaudeWatcher implements AgentSource {
     return agents;
   }
 
-  /** Pastas onde a sessão pode ter subagentes: a irmã do transcript e as dos projetos por onde ela passou. */
+  /** Pastas onde a sessão pode ter subagentes, uma vez cada (a mesma pasta pode ter dois caminhos). */
   private sessionDirs(t: SessionTracker): string[] {
-    return t.transcriptPath ? [...new Set([sessionDirOf(t.transcriptPath), ...t.cwdDirs])] : [];
+    const byFolder = new Map<string, string>();
+    for (const dir of t.dirs) {
+      const id = folderId(dir);
+      if (!byFolder.has(id)) byFolder.set(id, dir);
+    }
+    return [...byFolder.values()];
   }
 
   private scanSubagents(t: SessionTracker, boot: boolean): void {
     if (!t.transcriptPath) return;
-    t.cwdDirs.add(join(t.dir, 'projects', encodeCwd(t.entry.cwd), t.sessionId));
+    t.dirs.add(sessionDirOf(t.transcriptPath));
+    t.dirs.add(join(t.dir, 'projects', encodeCwd(t.entry.cwd), t.sessionId));
     const now = this.now();
     const busy = (t.entry.status !== 'idle' && t.entry.status !== 'shell') || t.subs.size > 0;
     if (!boot && !busy && now - t.lastSubScanAt < 5_000) return;
@@ -745,7 +766,8 @@ export class ClaudeWatcher implements AgentSource {
    */
   private scanSubagentFiles(t: SessionTracker, files: SubagentFile[], firstScan: boolean, now: number): void {
     for (const file of files) {
-      if (t.subs.has(file.agentId)) continue;
+      const open = t.subs.get(file.agentId);
+      if (open?.file.path === file.path) continue;
       let size: number;
       let mtimeMs: number;
       try {
@@ -753,6 +775,11 @@ export class ClaudeWatcher implements AgentSource {
         size = st.size;
         mtimeMs = st.mtimeMs;
       } catch {
+        continue;
+      }
+      if (open) {
+        // Cópia, em outra pasta, de um subagente já aberto: não pode entrar como novidade quando ele sair do escritório.
+        t.known.set(file.path, size);
         continue;
       }
       const known = t.known.get(file.path);
