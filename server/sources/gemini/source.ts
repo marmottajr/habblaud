@@ -10,7 +10,7 @@ import type { ParsedActivity } from '../transcript';
 import { detectGeminiAccounts } from './accounts';
 import { GeminiIndex, readGeminiHead, readGeminiProjectRoot, readGeminiProjectsMap, type GeminiSessionFile } from './files';
 import { GeminiJsonTail, MAX_JSON_SESSION_BYTES } from './json-tail';
-import { createGeminiState, inferWorkspacePath, normalizeGeminiDir, parseGeminiLine, type GeminiSignal, type GeminiState } from './session';
+import { createGeminiState, geminiProjectDir, parseGeminiLine, type GeminiSignal, type GeminiState } from './session';
 import { createGeminiTerminalParser } from './terminal';
 import { tr } from '../../../shared/i18n';
 
@@ -19,6 +19,8 @@ const MISSING_MS = 1_500;
 const DEFAULT_TAIL_BYTES = 1024 * 1024;
 /** Atividades já mandadas ao escritório lembradas por sessão. */
 const SENT_MAX = 20_000;
+/** Atividades guardadas enquanto a pasta do projeto não é conhecida. */
+const PENDING_MAX = 500;
 /** Na primeira leitura de uma sessão, só o que aconteceu há menos disto é novidade para o feed (o resto é histórico). */
 const FRESH_MS = 60_000;
 const MAIN_ROLE = tr('Agente principal (Gemini)');
@@ -43,6 +45,8 @@ interface Tracked {
   signature: string; state: GeminiState; tail?: TranscriptTail; waitingFor?: string;
   /** Ids das atividades já mandadas: reler uma mensagem (ou o arquivo todo) não as repete no feed. */
   sent: Set<string>;
+  /** Lidas e ainda não mandadas: a sessão só entra no escritório quando a pasta do projeto aparece. */
+  pending: Array<ParsedActivity & { feed: boolean }>;
   inOffice: boolean; missingSince?: number;
 }
 
@@ -96,7 +100,7 @@ export class GeminiSource implements AgentSource {
         seen.add(id);
         let tracked = this.sessions.get(id);
         if (!tracked) {
-          tracked = { id, sessionId: file.sessionId, account, file, signature: '', state: createGeminiState(), sent: new Set(), inOffice: false };
+          tracked = { id, sessionId: file.sessionId, account, file, signature: '', state: createGeminiState(), sent: new Set(), pending: [], inOffice: false };
           this.sessions.set(id, tracked);
         }
         tracked.file = file;
@@ -123,6 +127,7 @@ export class GeminiSource implements AgentSource {
     if (head.meta) session.state.meta = head.meta;
     if (head.title) session.state.title = head.title;
     if (head.cwd) session.state.cwd = head.cwd;
+    session.state.seenPaths = head.seenPaths;
     if (head.model) session.state.model = head.model;
     if (head.firstAt !== undefined) session.state.firstAt = head.firstAt;
   }
@@ -168,9 +173,18 @@ export class GeminiSource implements AgentSource {
       if (!chunk.more) break;
     }
     const state = session.state;
+    // Na primeira leitura da sessão, o que é antigo não é novidade para o feed.
+    const first = !session.signature;
     session.signature = signature;
+    for (const a of activities) {
+      if (session.sent.has(a.activity.id)) continue;
+      session.sent.add(a.activity.id);
+      if (session.sent.size > SENT_MAX) session.sent.delete(session.sent.values().next().value as string);
+      session.pending.push({ ...a, feed: !boot && (!first || this.now() - a.activity.at < FRESH_MS) });
+    }
+    if (session.pending.length > PENDING_MAX) session.pending.splice(0, session.pending.length - PENDING_MAX);
     const project = readGeminiProjectRoot(account.dir, file.projectHash, account.projects);
-    const cwd = (state.cwd ? normalizeGeminiDir(state.cwd) : undefined) ?? (project ? normalizeGeminiDir(project) : undefined) ?? inferWorkspacePath(state.seenPaths);
+    const cwd = geminiProjectDir(state.cwd, project, state.seenPaths);
     if (!cwd) return;
     const active = state.turnOpen && this.now() - stat.mtimeMs < RECENT_MS;
     const status: AgentStatus = !active ? 'idle' : session.waitingFor ? 'waiting' : 'working';
@@ -183,20 +197,16 @@ export class GeminiSource implements AgentSource {
       session.inOffice = this.opts.office.has(session.id);
     }
     if (!session.inOffice) return;
-    this.opts.office.setStatus(session.id, status, waitingFor);
     const summary: TranscriptSummary = { tasks: state.tasks, stats: { ...state.stats } };
     if (state.title) summary.title = state.title;
     if (state.model) summary.model = state.model;
     if (state.firstAt !== undefined) summary.firstAt = state.firstAt;
     if (state.lastAt !== undefined) summary.lastAt = state.lastAt;
     this.opts.office.applyTranscript(session.id, summary);
-    const first = !session.sent.size;
-    for (const { activity, current } of activities) {
-      if (session.sent.has(activity.id)) continue;
-      session.sent.add(activity.id);
-      if (session.sent.size > SENT_MAX) session.sent.delete(session.sent.values().next().value as string);
-      const fresh = !first || this.now() - activity.at < FRESH_MS;
-      this.opts.office.addActivity(session.id, activity, current, { feed: !boot && fresh });
+    for (const { activity, current, feed } of session.pending.splice(0)) {
+      this.opts.office.addActivity(session.id, activity, current, { feed });
     }
+    // Depois das atividades: o "Concluiu" vem depois da resposta, e não aparece num turno interrompido.
+    this.opts.office.setStatus(session.id, status, waitingFor);
   }
 }

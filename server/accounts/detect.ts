@@ -290,7 +290,9 @@ export function parseToolAliases(text: string, home: string, tool: 'claude' | 'c
     if (!invokes.test(body)) continue;
     const dir = dirRe.exec(body);
     const raw = dir ? (dir[1] ?? dir[2] ?? dir[3]) : undefined;
-    out.push(raw ? { name: m[1], configDir: expandHome(raw, home) } : { name: m[1] });
+    const abs = raw ? expandHome(raw, home) : undefined;
+    // GEMINI_CLI_HOME troca a pasta pessoal, e não a da conta, que fica em `.gemini` dentro dela.
+    out.push(abs ? { name: m[1], configDir: tool === 'gemini' ? join(abs, '.gemini') : abs } : { name: m[1] });
   }
   return out;
 }

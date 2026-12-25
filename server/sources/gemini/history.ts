@@ -6,7 +6,7 @@ import { HISTORY_LIMIT, HISTORY_MAX_AGE_MS } from '../history';
 import type { HistoryProvider, HistoryResolveResult } from '../source';
 import { encodeCwd } from '../watcher';
 import { GeminiIndex, readGeminiHead, readGeminiProjectRoot, readGeminiProjectsMap, type GeminiHead, type GeminiSessionFile } from './files';
-import { isGeminiSessionId, normalizeGeminiDir } from './session';
+import { geminiProjectDir, isGeminiSessionId } from './session';
 import { createGeminiTerminalParser } from './terminal';
 import { tr } from '../../../shared/i18n';
 
@@ -54,7 +54,7 @@ export class GeminiHistory implements HistoryProvider {
       const head = this.headOf(file);
       heads.set(file.path, { mtimeMs: file.mtimeMs, size: file.size, head });
       const root = readGeminiProjectRoot(account.dir, file.projectHash, projects.get(account.id));
-      const cwd = head.cwd ?? (root ? normalizeGeminiDir(root) : undefined);
+      const cwd = geminiProjectDir(head.cwd, root, head.seenPaths);
       const agentId = this.opts.openAgentOf(account.id, file.sessionId);
       const item: RecentSession = {
         account: account.id, provider: 'gemini', sessionId: file.sessionId,

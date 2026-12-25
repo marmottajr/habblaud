@@ -56,6 +56,11 @@ function officeWith(): { office: Office; source: GeminiSource } {
   return { office, source };
 }
 
+function projectRoot(path: string): void {
+  mkdirSync(join(home, 'tmp', 'proj'), { recursive: true });
+  writeFileSync(join(home, 'tmp', 'proj', '.project_root'), `${path}\n`);
+}
+
 /** O feed ao vivo, pelos ids. */
 const feedOf = (office: Office) => (office as unknown as { feed: Array<{ id: string }> }).feed.map((f) => f.id);
 
@@ -177,6 +182,23 @@ describe('GeminiSource com o .json legado', () => {
   });
 });
 
+describe('GeminiSource: pasta do projeto', () => {
+  it('pasta descoberta depois: o que já foi lido entra no feed quando a sessão aparece', () => {
+    const file = chat('session-a.json');
+    const { office, source } = officeWith();
+    const messages = [user('u1', 'Leia o arquivo')];
+    save(file, messages);
+    source.poll();
+    expect(office.commit().snapshot.agents).toHaveLength(0);
+    clock += 120_000;
+    save(file, [...messages, { type: 'gemini', id: 'g1', timestamp: at(clock), toolCalls: [{ id: 't1', name: 'read_file', status: 'success', args: { file_path: '/w/app/a.ts' } }] }]);
+    source.poll();
+    expect(feedOf(office)).toEqual([expect.stringContaining('#u1'), expect.stringContaining('#t1')]);
+    source.poll();
+    expect(feedOf(office)).toHaveLength(2);
+  });
+});
+
 describe('estado do turno', () => {
   const step = (state: ReturnType<typeof createGeminiState>, m: Msg) => parseGeminiLine(state, JSON.stringify(m), { idPrefix: 'g', now: clock });
 
@@ -203,11 +225,45 @@ describe('estado do turno', () => {
     expect(state.turnOpen).toBe(true);
   });
 
-  it('todas as ferramentas canceladas encerram o turno', () => {
+  it('cancelar (ESC) interrompe o turno, contado uma vez mesmo gravado na ferramenta e no aviso', () => {
     const state = createGeminiState();
     step(state, user('u1', 'Apague'));
-    step(state, tool('g1', 'cancelled'));
+    const cancelled = step(state, tool('g1', 'cancelled'));
     expect(state.turnOpen).toBe(false);
+    expect(cancelled.activities.at(-1)?.activity.text).toBe('Interrompido por você');
+    expect(step(state, { type: 'info', id: 'i1', timestamp: at(clock), content: 'Request cancelled.' }).activities).toEqual([]);
+
+    step(state, user('u2', 'Explique'));
+    const esc = step(state, { type: 'info', id: 'i2', timestamp: at(clock), content: [{ text: 'User cancelled the request.' }] });
+    expect(state.turnOpen).toBe(false);
+    expect(esc.activities.map((a) => a.activity.text)).toEqual(['Interrompido por você']);
+  });
+
+  it('erro da API e parada forçada encerram; os outros avisos não', () => {
+    const state = createGeminiState();
+    step(state, user('u1', 'Explique'));
+    step(state, { type: 'info', id: 'i1', timestamp: at(clock), content: 'Context compressed from 80% to 20%.' });
+    expect(state.turnOpen).toBe(true);
+    step(state, { type: 'error', id: 'e1', timestamp: at(clock), content: '[API Error: 429]' });
+    expect(state.turnOpen).toBe(false);
+    step(state, tool('g1', 'success'));
+    expect(state.turnOpen).toBe(true);
+    step(state, { type: 'info', id: 'i2', timestamp: at(clock), content: 'Agent execution stopped: hook' });
+    expect(state.turnOpen).toBe(false);
+  });
+
+  it('no escritório, o turno cancelado fica parado como interrompido, sem "Concluiu"', () => {
+    projectRoot('/w/app');
+    const { office, source } = officeWith();
+    const messages = [user('u1', 'Explique')];
+    save(chat('session-a.json'), messages);
+    source.poll();
+    expect(office.commit().snapshot.agents[0].status).toBe('working');
+    save(chat('session-a.json'), [...messages, { type: 'info', id: 'i1', timestamp: at(clock), content: 'Request cancelled.' }]);
+    source.poll();
+    const agent = office.commit().snapshot.agents[0];
+    expect(agent).toMatchObject({ status: 'idle', activity: { text: 'Interrompido por você' } });
+    expect(agent.recent.some((a) => a.kind === 'done')).toBe(false);
   });
 });
 
@@ -233,11 +289,44 @@ describe('pasta com ponto no nome', () => {
     };
     expect(paths('run_shell_command', { command: 'ls', dir_path: '/home/u/next.js' })).toBe('/home/u/next.js');
     expect(paths('list_directory', { path: '/home/u/next.js' })).toBe('/home/u/next.js');
+    expect(paths('glob', { pattern: '*', path: '/home/u/next.js' })).toBe('/home/u/next.js');
+    expect(paths('search_file_content', { pattern: 'x', path: '/home/u/next.js' })).toBe('/home/u/next.js');
     expect(paths('read_file', { file_path: '/home/u/next.js/index.ts' })).toBe('/home/u/next.js');
+    expect(paths('read_file', { absolute_path: '/home/u/next.js/index.ts' })).toBe('/home/u/next.js');
   });
 });
 
 describe('GeminiHistory', () => {
+  const read = { type: 'gemini', id: 'g1', toolCalls: [{ id: 't1', name: 'read_file', status: 'success', args: { file_path: '/home/u/next.js/src/ui/a.ts' } }] };
+  const listed = async () => {
+    const history = new GeminiHistory({ accounts: () => [{ id: '.gemini', dir: home }], openAgentOf: () => undefined, now: () => clock });
+    return (await history.list()).map((s) => s.project);
+  };
+  const saveJsonl = (head: Msg, lines: Msg[]) => {
+    const file = chat('session-b.jsonl');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, [{ sessionId: 'jl-1', projectHash: 'proj', startTime: at(clock), ...head }, ...lines].map((l) => JSON.stringify(l)).join('\n') + '\n');
+    utimesSync(file, new Date(clock), new Date(clock));
+  };
+
+  it('pasta do projeto na mesma ordem do escritório: cwd, .project_root e só então a deduzida', async () => {
+    save(chat('session-a.json'), [user('u1', 'Oi'), read]);
+    saveJsonl({}, [user('u1', 'Oi'), read]);
+    expect(await listed()).toEqual(['/home/u/next.js/src/ui', '/home/u/next.js/src/ui']);
+    projectRoot('/home/u/next.js');
+    expect(await listed()).toEqual(['/home/u/next.js', '/home/u/next.js']);
+    saveJsonl({ cwd: '/home/u/meusite.com' }, [user('u1', 'Oi'), read]);
+    expect((await listed()).sort()).toEqual(['/home/u/meusite.com', '/home/u/next.js']);
+  });
+
+  it('a sala de um .jsonl maior que a janela lida também segue o .project_root', () => {
+    projectRoot('/home/u/next.js');
+    saveJsonl({}, [user('u1', 'Oi'), read, { type: 'info', id: 'pad', content: 'oi '.repeat(400_000) }, answer('g2', 'Fim')]);
+    const { office, source } = officeWith();
+    source.poll();
+    expect(office.commit().snapshot.rooms.map((r) => r.path)).toEqual(['/home/u/next.js']);
+  });
+
   it('corta pela data antes de ler os cabeçalhos e só relê o que mudou', async () => {
     for (let i = 0; i < 6; i++) save(chat(`session-${i}.json`), [user('u1', `Pedido ${i}`)], `leg-${i}`);
     const history = new GeminiHistory({ accounts: () => [{ id: '.gemini', dir: home }], openAgentOf: () => undefined, now: () => clock, limit: 3 });

@@ -115,7 +115,7 @@ export function createGeminiState(meta?: GeminiMeta): GeminiState {
 // ------------------------------------------------------------------ ferramentas
 
 export function extractToolPath(args: Rec): string | undefined {
-  for (const k of ['Path', 'TargetFile', 'AbsolutePath', 'File', 'SearchPath', 'DirectoryPath', 'SearchDirectory', 'Cwd', 'file_path', 'path', 'dir_path', 'directory', 'target_file']) {
+  for (const k of ['Path', 'TargetFile', 'AbsolutePath', 'File', 'SearchPath', 'DirectoryPath', 'SearchDirectory', 'Cwd', 'file_path', 'absolute_path', 'path', 'dir_path', 'directory', 'target_file']) {
     const v = str(args[k]);
     if (v) return v;
   }
@@ -123,10 +123,12 @@ export function extractToolPath(args: Rec): string | undefined {
 }
 
 const DIR_ARGS = ['DirectoryPath', 'SearchDirectory', 'Cwd', 'dir_path', 'directory'];
+/** Ferramentas em que `path` é a pasta (versões do Gemini CLI anteriores ao `dir_path`). */
+const DIR_PATH_TOOLS = /^(?:list_dir(?:ectory)?|glob|search_file_content|grep_search)$/i;
 
 /** O caminho de extractToolPath é de uma pasta (pelo argumento ou pela ferramenta), e não de um arquivo? */
 function isDirArg(toolName: string, args: Rec, path: string): boolean {
-  return /^list_dir(ectory)?$/i.test(toolName) || DIR_ARGS.some((k) => args[k] === path);
+  return DIR_ARGS.some((k) => args[k] === path) || (args.path === path && DIR_PATH_TOOLS.test(toolName));
 }
 
 /**
@@ -360,6 +362,14 @@ export function inferWorkspacePath(paths: readonly string[], projectRoots?: Read
   return root + common.join(sep);
 }
 
+/**
+ * Pasta do projeto de uma sessão, na mesma ordem para o escritório e o histórico: o `cwd` gravado nela, a raiz do
+ * projeto (`.project_root` ou `projects.json`) e, por último, a deduzida dos caminhos vistos nas ferramentas.
+ */
+export function geminiProjectDir(cwd: string | undefined, root: string | undefined, seenPaths: readonly string[]): string | undefined {
+  return (cwd ? normalizeGeminiDir(cwd) : undefined) ?? (root ? normalizeGeminiDir(root) : undefined) ?? inferWorkspacePath(seenPaths);
+}
+
 // ------------------------------------------------------------------ extração de texto
 
 /** Texto de `content` do Gemini CLI (pode ser string ou array de `{text}` / `{inlineData}`). */
@@ -418,6 +428,24 @@ function recordPrompt(state: GeminiState, out: GeminiLineResult, ctx: GeminiPars
     }
   }
   pushActivity(state, out, ctx, describePrompt(cleaned), { key });
+}
+
+/** Avisos (`info`) que o Gemini CLI grava quando a pessoa cancela o pedido (ESC). */
+const CANCELLED_RE = /^(?:Request cancelled|User cancelled the request)\.$/;
+/** Avisos (`info`) de um turno parado sem resposta. Os outros (ex.: contexto compactado) saem com o turno em andamento. */
+const STOPPED_RE = /^(?:Agent execution stopped:|The session has reached the maximum number of turns:)|The request has been halted\.$/;
+
+function closeTurn(state: GeminiState, out: GeminiLineResult): void {
+  state.turnOpen = false;
+  out.signals.push({ type: 'turnEnd' });
+}
+
+/** Turno interrompido pela pessoa. O cancelamento pode vir na ferramenta e de novo num aviso: conta uma vez só. */
+function interruptTurn(state: GeminiState, out: GeminiLineResult, ctx: GeminiParseCtx, msgKey: string | undefined): void {
+  if (state.current?.text !== SPECIAL.interrupted().text) {
+    pushActivity(state, out, ctx, SPECIAL.interrupted(), { key: msgKey ? `${msgKey}.int` : undefined });
+  }
+  closeTurn(state, out);
 }
 
 function recordPath(state: GeminiState, raw: string | undefined, dir: boolean): void {
@@ -607,10 +635,13 @@ function applyGeminiCliMessage(state: GeminiState, j: Rec, out: GeminiLineResult
       out.signals.push({ type: 'progress' });
       return;
     }
-    // Resposta final, ou todas as ferramentas canceladas pelo usuário (o Gemini CLI não continua o turno).
-    if (text || anyCall) {
-      state.turnOpen = false;
-      out.signals.push({ type: 'turnEnd' });
+    // Todas as ferramentas canceladas pela pessoa: o Gemini CLI não continua o turno.
+    if (anyCall) {
+      interruptTurn(state, out, ctx, msgKey);
+      return;
+    }
+    if (text) {
+      closeTurn(state, out); // Resposta final.
       return;
     }
     if (thoughts.length) {
@@ -626,6 +657,13 @@ function applyGeminiCliMessage(state: GeminiState, j: Rec, out: GeminiLineResult
   if (type === 'error') {
     const text = geminiContentText(j.content) || tr('erro no Gemini CLI');
     pushActivity(state, out, ctx, SPECIAL.error(text), { key: msgKey, error: true });
-    out.signals.push({ type: 'progress' });
+    closeTurn(state, out); // Se o modelo seguir mesmo assim, a próxima mensagem dele reabre o turno.
+    return;
+  }
+
+  if (type === 'info') {
+    const text = geminiContentText(j.content);
+    if (CANCELLED_RE.test(text)) interruptTurn(state, out, ctx, msgKey);
+    else if (STOPPED_RE.test(text)) closeTurn(state, out);
   }
 }

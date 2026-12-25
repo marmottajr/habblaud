@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { MAX_JSON_SESSION_BYTES } from './json-tail';
-import { createGeminiState, inferWorkspacePath, isGeminiSessionId, normalizeGeminiDir, parseGeminiJsonSession, parseGeminiLine, type GeminiMeta } from './session';
+import { createGeminiState, isGeminiSessionId, parseGeminiJsonSession, parseGeminiLine, type GeminiMeta, type GeminiState } from './session';
 
 export interface GeminiSessionFile {
   sessionId: string;
@@ -145,20 +145,33 @@ export class GeminiIndex {
 }
 
 export const HEAD_SCAN_BYTES = 256 * 1024;
-export interface GeminiHead { meta?: GeminiMeta; title?: string; cwd?: string; model?: string; firstAt?: number }
+export interface GeminiHead {
+  meta?: GeminiMeta;
+  title?: string;
+  /** Só o `cwd` gravado na sessão. Sem ele, quem lê decide com `seenPaths` (ver geminiProjectDir). */
+  cwd?: string;
+  seenPaths: string[];
+  model?: string;
+  firstAt?: number;
+}
+
+function headFrom(state: GeminiState): GeminiHead {
+  return { meta: state.meta, title: state.title, cwd: state.cwd, seenPaths: state.seenPaths, model: state.model, firstAt: state.firstAt };
+}
+
 export function readGeminiHead(file: GeminiSessionFile): GeminiHead {
   if (file.kind === 'gemini-cli-json') {
     try {
       const st = statSync(file.path);
-      if (st.size > MAX_JSON_SESSION_BYTES) return {};
+      if (st.size > MAX_JSON_SESSION_BYTES) return { seenPaths: [] };
       const raw = readFileSync(file.path, 'utf8');
       const state = createGeminiState();
       parseGeminiJsonSession(state, raw, { idPrefix: '', now: 0, activities: false });
-      return { meta: state.meta, title: state.title, cwd: (state.cwd ? normalizeGeminiDir(state.cwd) : undefined) ?? inferWorkspacePath(state.seenPaths), model: state.model, firstAt: state.firstAt };
-    } catch { return {}; }
+      return headFrom(state);
+    } catch { return { seenPaths: [] }; }
   }
   let fd: number;
-  try { fd = openSync(file.path, 'r'); } catch { return {}; }
+  try { fd = openSync(file.path, 'r'); } catch { return { seenPaths: [] }; }
   try {
     const buf = Buffer.allocUnsafe(HEAD_SCAN_BYTES);
     const n = readSync(fd, buf, 0, buf.length, 0);
@@ -166,7 +179,7 @@ export function readGeminiHead(file: GeminiSessionFile): GeminiHead {
     if (n === HEAD_SCAN_BYTES && lines.length > 1) lines.pop();
     const state = createGeminiState();
     for (const line of lines) if (line.trim()) parseGeminiLine(state, line, { idPrefix: '', now: 0, activities: false });
-    return { meta: state.meta, title: state.title, cwd: (state.cwd ? normalizeGeminiDir(state.cwd) : undefined) ?? inferWorkspacePath(state.seenPaths), model: state.model, firstAt: state.firstAt };
-  } catch { return {}; }
+    return headFrom(state);
+  } catch { return { seenPaths: [] }; }
   finally { closeSync(fd); }
 }
