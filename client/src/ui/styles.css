@@ -11898,7 +11898,7 @@ html.is-replay #world {
 }
 
 .ui-root[data-visual-mode='light'] .ui-btn.is-on {
-  border-color: rgba(23, 105, 170, 0.55);
+  border-color: color-mix(in srgb, var(--ui-accent) 55%, transparent);
 }
 
 .ui-root[data-visual-mode='light'] .ui-term {
