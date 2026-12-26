@@ -10,6 +10,10 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Botão de notificações no aparelho:** fica abaixo da descrição em telas estreitas e usa a cor de ativo quando ligado.
+
 ## [1.1.0] - 2026-12-24
 
 ### Adicionado

@@ -47,7 +47,7 @@ export class PushSettingsGroup {
       'div',
       { class: 'ui-set-group', hidden: true },
       h('h3', { text: tr('Notificações no aparelho') }),
-      h('div', { class: 'ui-set' }, h('div', { class: 'ui-set__text' }, h('span', { class: 'ui-set__label', text: tr('Avisos com o Habblaud fechado') }), this.statusText), this.enableBtn),
+      h('div', { class: 'ui-set ui-set--stack' }, h('div', { class: 'ui-set__text' }, h('span', { class: 'ui-set__label', text: tr('Avisos com o Habblaud fechado') }), this.statusText), this.enableBtn),
       h('div', { class: 'ui-set' }, h('div', { class: 'ui-set__text' }, this.diagText)),
       this.typeList,
       h('div', { class: 'ui-set' }, h('div', { class: 'ui-set__text' }, h('span', { class: 'ui-set__hint', text: tr('Manda uma notificação agora, só para este aparelho.') })), this.testBtn),
@@ -78,6 +78,8 @@ export class PushSettingsGroup {
     const on = this.state === 'on';
     const blocker = this.diag ? pushBlocker(this.diag) : undefined;
     setText(this.enableBtn, on ? tr('Desligar neste aparelho') : tr('Ligar notificações neste aparelho'));
+    this.enableBtn.classList.toggle('is-on', on);
+    setAttr(this.enableBtn, 'aria-pressed', String(on));
     this.enableBtn.disabled = this.busy || this.state === 'denied' || (!on && !!blocker);
     setText(
       this.statusText,
