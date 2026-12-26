@@ -12,7 +12,8 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
-- **Botão de notificações no aparelho:** fica abaixo da descrição em telas estreitas e usa a cor de ativo quando ligado.
+- **Botão de notificações no aparelho:** fica abaixo da descrição em telas estreitas; o estado ligado tem cor de ativo e borda adequada ao modo claro.
+  Contribuição de @edu-lara (#336)
 
 ## [1.1.0] - 2026-12-24
 
