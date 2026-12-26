@@ -11897,10 +11897,6 @@ html.is-replay #world {
   box-shadow: 0 12px 32px rgba(24, 37, 55, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
-.ui-root[data-visual-mode='light'] .ui-btn.is-on {
-  border-color: color-mix(in srgb, var(--ui-accent) 55%, transparent);
-}
-
 .ui-root[data-visual-mode='light'] .ui-term {
   --term-fg: #263246;
   --term-dim: #66758b;
