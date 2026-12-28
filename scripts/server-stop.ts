@@ -35,6 +35,7 @@ export interface StopContext {
   forceKill: (pid: number) => void;
   readControl: (port: number) => StopControlRecord | undefined;
   requestStop: (port: number, token: string) => Promise<boolean>;
+  stopManagedService?: (control: StopControlRecord) => 'not-managed' | 'stopped' | 'failed';
   now: () => number;
   wait: (ms: number) => Promise<void>;
   out: (line: string) => void;
@@ -207,6 +208,64 @@ function defaultDataDir(env: NodeJS.ProcessEnv): string {
   return resolve(env.HABBLAUD_DATA_DIR?.trim() || join(home, '.habblaud'));
 }
 
+function processAncestors(info: ProcessInfo, ctx: StopContext): Set<number> {
+  const pids = new Set([info.pid]);
+  let current = info;
+  for (let depth = 0; depth < 12 && current.ppid && current.ppid > 1; depth++) {
+    pids.add(current.ppid);
+    const parent = processInfo(current.ppid, ctx);
+    if (!parent) break;
+    current = parent;
+  }
+  return pids;
+}
+
+function launchdService(control: StopControlRecord, ctx: StopContext): 'not-managed' | 'stopped' | 'failed' {
+  const listed = ctx.exec('launchctl', ['list']);
+  if (listed.status !== 0) return 'not-managed';
+  const server = processInfo(control.pid, ctx);
+  if (!server) return 'not-managed';
+  const ancestors = processAncestors(server, ctx);
+  const job = listed.stdout.split(/\r?\n/).map((line) => line.trim().split(/\s+/)).find((fields) => {
+    const pid = Number(fields[0]);
+    return fields.length >= 3 && Number.isInteger(pid) && ancestors.has(pid);
+  });
+  if (!job) return 'not-managed';
+  const label = job[job.length - 1];
+  const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+  if (!label || uid === undefined) return 'failed';
+  const domain = `gui/${uid}/${label}`;
+  const details = ctx.exec('launchctl', ['print', domain]);
+  const info = details.stdout;
+  const workingDirectory = info.split(/\r?\n/).find((line) => line.trimStart().startsWith('working directory ='))?.split('=').slice(1).join('=').trim().replace(/^['"]|['"]$/g, '');
+  const commandLooksLikeHabblaud = /(?:npm(?:\.exe)?[\s\S]{0,160}\bstart\b|(?:dist[\\/]server[\\/]index\.js|server[\\/]index\.ts))/i.test(info);
+  if (details.status !== 0 || workingDirectory !== ctx.root || !commandLooksLikeHabblaud) return 'failed';
+  return ctx.exec('launchctl', ['bootout', `gui/${uid}/${label}`]).status === 0 ? 'stopped' : 'failed';
+}
+
+function systemdService(control: StopControlRecord, ctx: StopContext): 'not-managed' | 'stopped' | 'failed' {
+  const server = processInfo(control.pid, ctx);
+  if (!server) return 'not-managed';
+  const show = ctx.exec('systemctl', ['--user', 'show', 'habblaud.service', '--property=MainPID', '--property=ExecStart', '--property=WorkingDirectory']);
+  if (show.status !== 0) return 'not-managed';
+  const values = new Map(show.stdout.split(/\r?\n/).map((line) => {
+    const i = line.indexOf('=');
+    return i > 0 ? [line.slice(0, i), line.slice(i + 1)] as const : ['', ''] as const;
+  }).filter(([key]) => !!key));
+  const mainPid = Number(values.get('MainPID'));
+  const managedPids = processAncestors(server, ctx);
+  if (!Number.isInteger(mainPid) || mainPid <= 1 || !managedPids.has(mainPid)) return 'not-managed';
+  const entry = values.get('ExecStart') ?? '';
+  if (values.get('WorkingDirectory') !== ctx.root || !/dist[\\/]server[\\/]index\.js/.test(entry)) return 'failed';
+  return ctx.exec('systemctl', ['--user', 'stop', 'habblaud.service']).status === 0 ? 'stopped' : 'failed';
+}
+
+export function stopManagedService(control: StopControlRecord, ctx: StopContext): 'not-managed' | 'stopped' | 'failed' {
+  if (ctx.platform === 'darwin') return launchdService(control, ctx);
+  if (ctx.platform === 'linux') return systemdService(control, ctx);
+  return 'not-managed';
+}
+
 function defaultForceKill(pid: number, platform: NodeJS.Platform, runExec: (cmd: string, args: string[]) => ExecResult): void {
   if (platform === 'win32') {
     const result = runExec('taskkill.exe', ['/PID', String(pid), '/F']);
@@ -217,7 +276,7 @@ function defaultForceKill(pid: number, platform: NodeJS.Platform, runExec: (cmd:
 }
 
 function defaultContext(): StopContext {
-  return {
+  const ctx: StopContext = {
     platform: process.platform,
     root: ROOT,
     exec: defaultExec,
@@ -230,6 +289,8 @@ function defaultContext(): StopContext {
     out: (line) => console.log(line),
     err: (line) => console.error(line),
   };
+  ctx.stopManagedService = (control) => stopManagedService(control, ctx);
+  return ctx;
 }
 
 export async function run(port: number, ctx: StopContext = defaultContext(), force = false): Promise<number> {
@@ -237,13 +298,26 @@ export async function run(port: number, ctx: StopContext = defaultContext(), for
   let gracefulRequested = false;
   let stopped = false;
   if (control?.root === ctx.root) {
-    gracefulRequested = await ctx.requestStop(port, control.token);
-    if (gracefulRequested) {
-      stopDevWatcher(control, ctx);
+    const managed = ctx.stopManagedService?.(control) ?? 'not-managed';
+    if (managed === 'failed') {
+      ctx.err(tr('Encontrei um serviço do Habblaud, mas não consegui pará-lo pelo gerenciador do sistema; nada foi encerrado.', []));
+      return 1;
+    }
+    if (managed === 'stopped') {
       stopped = await waitForServerDown(port, ctx);
       if (stopped) {
         ctx.out(tr('Habblaud encerrado na porta {0}.', [port]));
         return 0;
+      }
+    } else {
+      gracefulRequested = await ctx.requestStop(port, control.token);
+      if (gracefulRequested) {
+        stopDevWatcher(control, ctx);
+        stopped = await waitForServerDown(port, ctx);
+        if (stopped) {
+          ctx.out(tr('Habblaud encerrado na porta {0}.', [port]));
+          return 0;
+        }
       }
     }
   }

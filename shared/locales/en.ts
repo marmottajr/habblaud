@@ -24,6 +24,7 @@ export const EN: Readonly<Record<string, string>> = {
   "Pedido local de encerramento não autorizado.": "Unauthorized local shutdown request.",
   "Canal local de encerramento indisponível: {0}": "Local shutdown channel unavailable: {0}",
   "Não consegui remover o arquivo de controle de encerramento: {0}": "Couldn't remove the shutdown control file: {0}",
+  "Encontrei um serviço do Habblaud, mas não consegui pará-lo pelo gerenciador do sistema; nada foi encerrado.": "Found a Habblaud service, but couldn't stop it through the system service manager; nothing was stopped.",
   "Pressione Q neste terminal para sair.": "Press Q in this terminal to quit.",
   // client/src/main.ts
   "Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo.": "Pixel-art virtual office that shows, in real time, what your Claude Code agents are doing.",

@@ -1,6 +1,6 @@
 // npm run stop: localiza e confirma o listener antes de pedir ou forçar a parada (sem processos reais).
 import { describe, expect, it } from 'vitest';
-import { parseArgs, run, type ExecResult, type ProcessInfo, type StopContext } from '../../scripts/server-stop';
+import { parseArgs, run, stopManagedService, type ExecResult, type ProcessInfo, type StopContext } from '../../scripts/server-stop';
 import type { StopControlRecord } from '../stop-control';
 
 const ROOT = '/repo/habblaud';
@@ -38,6 +38,11 @@ function context(
         const pid = Number(args[args.indexOf('-p') + 1]);
         const info = byPid.get(pid);
         return info?.cwd ? { status: 0, stdout: `p${pid}\nfcwd\nn${info.cwd}\n`, stderr: '' } : { status: 1, stdout: '', stderr: '' };
+      }
+      if (cmd === 'readlink') {
+        const pid = Number(args[1]?.match(/^\/proc\/(\d+)\/cwd$/)?.[1]);
+        const info = byPid.get(pid);
+        return info?.cwd ? { status: 0, stdout: `${info.cwd}\n`, stderr: '' } : { status: 1, stdout: '', stderr: '' };
       }
       if (cmd === 'ps') {
         const pid = Number(args[args.indexOf('-p') + 1]);
@@ -121,6 +126,20 @@ describe('server-stop.ts: run', () => {
     expect(s.lines).toContain('Habblaud encerrado na porta 4747.');
   });
 
+  it('para pelo gerenciador do sistema quando o Habblaud é supervisionado', async () => {
+    const control = { pid: 409, parentPid: 1, port: 4747, root: ROOT, token: 'e'.repeat(64) };
+    const s = context([{ pid: 409, ppid: 1, command: 'node dist/server/index.js', cwd: ROOT }], undefined, { control });
+    s.ctx.stopManagedService = () => {
+      s.setListening(false);
+      return 'stopped';
+    };
+    s.ctx.requestStop = async () => { throw new Error('não deve usar o endpoint direto'); };
+    expect(await run(4747, s.ctx)).toBe(0);
+    expect(s.signals).toEqual([]);
+    expect(s.forced).toEqual([]);
+    expect(s.lines).toContain('Habblaud encerrado na porta 4747.');
+  });
+
   it('no Windows encerra o supervisor tsx depois que o servidor dev fecha', async () => {
     const control = { pid: 408, parentPid: 409, port: 4747, root: ROOT, token: 'c'.repeat(64) };
     const s = context([
@@ -165,5 +184,69 @@ describe('server-stop.ts: run', () => {
     expect(await run(4747, s.ctx)).toBe(0);
     expect(s.signals).toEqual([]);
     expect(s.lines.join('\n')).toContain('Não há Habblaud rodando');
+  });
+});
+
+describe('server-stop.ts: serviço macOS supervisionado', () => {
+  it('descarrega somente o LaunchAgent cujo PID e pasta correspondem à instância', () => {
+    const s = context([
+      { pid: 501, ppid: 502, command: 'node dist/server/index.js', cwd: ROOT },
+      { pid: 502, ppid: 1, command: '/opt/homebrew/bin/npm start', cwd: ROOT },
+    ], [501]);
+    const calls: string[][] = [];
+    const baseExec = s.ctx.exec;
+    s.ctx.exec = (cmd, args) => {
+      if (cmd === 'launchctl' && args[0] === 'list') {
+        return { status: 0, stdout: `502 0 com.habblaud.server\n`, stderr: '' };
+      }
+      if (cmd === 'launchctl' && args[0] === 'print') {
+        return { status: 0, stdout: `program = /opt/homebrew/bin/npm\narguments = {\n  start\n}\nworking directory = ${ROOT}\n`, stderr: '' };
+      }
+      if (cmd === 'launchctl' && args[0] === 'bootout') {
+        calls.push(args);
+        return { status: 0, stdout: '', stderr: '' };
+      }
+      return baseExec(cmd, args);
+    };
+    const control = { pid: 501, parentPid: 502, port: 4747, root: ROOT, token: 'a'.repeat(64) };
+    expect(stopManagedService(control, s.ctx)).toBe('stopped');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.[1]).toMatch(/^gui\/\d+\/com\.habblaud\.server$/);
+  });
+
+  it('não descarrega LaunchAgent com outra pasta', () => {
+    const s = context([
+      { pid: 503, ppid: 504, command: 'node dist/server/index.js', cwd: ROOT },
+      { pid: 504, ppid: 1, command: '/opt/homebrew/bin/npm start', cwd: ROOT },
+    ], [503]);
+    const baseExec = s.ctx.exec;
+    s.ctx.exec = (cmd, args) => cmd === 'launchctl' && args[0] === 'list'
+      ? { status: 0, stdout: '504 0 com.habblaud.server\n', stderr: '' }
+      : cmd === 'launchctl' && args[0] === 'print'
+        ? { status: 0, stdout: 'program = /opt/homebrew/bin/npm\narguments = { start }\nworking directory = /another/project\n', stderr: '' }
+        : baseExec(cmd, args);
+    const control = { pid: 503, parentPid: 504, port: 4747, root: ROOT, token: 'b'.repeat(64) };
+    expect(stopManagedService(control, s.ctx)).toBe('failed');
+  });
+});
+
+describe('server-stop.ts: serviço Linux supervisionado', () => {
+  it('para a unit systemd quando PID, pasta e executável correspondem', () => {
+    const s = context([{ pid: 601, ppid: 1, command: 'node dist/server/index.js', cwd: ROOT }], [601], { platform: 'linux' });
+    const calls: string[][] = [];
+    const baseExec = s.ctx.exec;
+    s.ctx.exec = (cmd, args) => {
+      if (cmd === 'systemctl' && args.includes('show')) {
+        return { status: 0, stdout: `MainPID=601\nExecStart={ path=/usr/bin/node ; argv[]=/usr/bin/node ${ROOT}/dist/server/index.js ; }\nWorkingDirectory=${ROOT}\n`, stderr: '' };
+      }
+      if (cmd === 'systemctl' && args.includes('stop')) {
+        calls.push(args);
+        return { status: 0, stdout: '', stderr: '' };
+      }
+      return baseExec(cmd, args);
+    };
+    const control = { pid: 601, parentPid: 1, port: 4747, root: ROOT, token: 'c'.repeat(64) };
+    expect(stopManagedService(control, s.ctx)).toBe('stopped');
+    expect(calls).toEqual([['--user', 'stop', 'habblaud.service']]);
   });
 });
