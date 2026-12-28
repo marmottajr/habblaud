@@ -12,7 +12,7 @@ do meio (0.**3**.0).
 
 ### Alterado
 
-- **Botão de notificações no aparelho:** o controle de ligar e desligar as notificações utiliza um botão interruptor para padronizar e melhorar a experiência do usuário. Contribuição de @edu-lara (#340)
+- **Botão de notificações no aparelho:** o controle de ligar e desligar as notificações agora utiliza um botão interruptor, padronizando o controle e melhorando a experiência do usuário. Contribuição de @edu-lara (#341)
 
 ## [1.1.1] - 2026-12-28
 
