@@ -2,6 +2,28 @@
 // As lacunas {0}, {1}... (e as nomeadas, como {sala}) precisam aparecer na tradução, em qualquer ordem.
 // Chave ausente = o texto fica em PT. `npm run i18n:check` lista os textos sem tradução e as chaves que sobraram.
 export const EN: Readonly<Record<string, string>> = {
+  // scripts/server-stop.ts
+  "Uso: npm run stop [-- opções]\n\nEncerra uma instância do Habblaud que está usando a porta local.\n\nOpções:\n  --port <n>   porta do Habblaud (padrão: HABBLAUD_PORT ou {0})\n  --force      encerra à força se o pedido normal não funcionar (pode pular a limpeza)\n  -h, --help   mostra esta ajuda": "Usage: npm run stop [-- options]\n\nStops a Habblaud instance using the local port.\n\nOptions:\n  --port <n>   Habblaud port (default: HABBLAUD_PORT or {0})\n  --force      force-stops the server if graceful shutdown fails (may skip cleanup)\n  -h, --help   show this help",
+  "A porta {0} está em uso pelo processo {1}, que não consegui confirmar como Habblaud; nada foi encerrado.": "Port {0} is used by process {1}, which I couldn't confirm is Habblaud; nothing was stopped.",
+  "Habblaud encerrado na porta {0}.": "Habblaud stopped on port {0}.",
+  "Não consegui identificar quem usa a porta {0}: instale lsof ou ss.": "Couldn't identify what's using port {0}: install lsof or ss.",
+  "Não consegui pedir ao processo {0} para encerrar: {1}": "Couldn't ask process {0} to stop: {1}",
+  "Não há Habblaud rodando na porta {0}.": "No Habblaud is running on port {0}.",
+  "Pedi o encerramento do Habblaud na porta {0}, mas ele continua ativo; nada foi forçado.": "Asked Habblaud on port {0} to stop, but it is still running; it wasn't force-stopped.",
+  "[stop] Erro: {0}": "[stop] Error: {0}",
+  "[stop] Erro inesperado: {0}": "[stop] Unexpected error: {0}",
+  "O processo {0} mudou desde a verificação; nada foi encerrado.": "Process {0} changed after verification; nothing was stopped.",
+  "Não consegui confirmar o processo que usa a porta {0}; nada foi encerrado.": "Couldn't confirm the process using port {0}; nothing was stopped.",
+  "Não consegui consultar a porta {0}: {1}": "Couldn't inspect port {0}: {1}",
+  "Esta instância do Habblaud não confirmou a parada normal; use npm run stop -- --force para encerrar o processo à força.": "This Habblaud instance didn't confirm a normal shutdown; use npm run stop -- --force to force-stop it.",
+  "A porta {0} está em uso por um processo que não consegui confirmar como Habblaud; nada foi encerrado à força.": "Port {0} is used by a process I couldn't confirm is Habblaud; nothing was force-stopped.",
+  "Habblaud encerrado à força na porta {0}.": "Habblaud force-stopped on port {0}.",
+  "O Habblaud continua ativo na porta {0} mesmo após a parada forçada.": "Habblaud is still running on port {0} after the forced stop.",
+  "O processo {0} mudou desde a verificação; nada foi encerrado à força.": "Process {0} changed after verification; nothing was force-stopped.",
+  "Não consegui encerrar à força o processo {0}: {1}": "Couldn't force-stop process {0}: {1}",
+  "Pedido local de encerramento não autorizado.": "Unauthorized local shutdown request.",
+  "Canal local de encerramento indisponível: {0}": "Local shutdown channel unavailable: {0}",
+  "Não consegui remover o arquivo de controle de encerramento: {0}": "Couldn't remove the shutdown control file: {0}",
   "Pressione Q neste terminal para sair.": "Press Q in this terminal to quit.",
   // client/src/main.ts
   "Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo.": "Pixel-art virtual office that shows, in real time, what your Claude Code agents are doing.",

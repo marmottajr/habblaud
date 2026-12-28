@@ -1,0 +1,169 @@
+// npm run stop: localiza e confirma o listener antes de pedir ou forçar a parada (sem processos reais).
+import { describe, expect, it } from 'vitest';
+import { parseArgs, run, type ExecResult, type ProcessInfo, type StopContext } from '../../scripts/server-stop';
+import type { StopControlRecord } from '../stop-control';
+
+const ROOT = '/repo/habblaud';
+
+function context(
+  records: ProcessInfo[],
+  listenerPids = records.length ? [records[0].pid] : [],
+  options: { platform?: NodeJS.Platform; control?: StopControlRecord; ignoreTerm?: boolean } = {},
+): { ctx: StopContext; signals: number[]; forced: number[]; lines: string[]; setListening: (value: boolean) => void } {
+  let listening = true;
+  let now = 0;
+  const signals: number[] = [];
+  const forced: number[] = [];
+  const lines: string[] = [];
+  const byPid = new Map(records.map((info) => [info.pid, info]));
+  const ctx: StopContext = {
+    platform: options.platform ?? 'darwin',
+    root: ROOT,
+    exec(cmd, args): ExecResult {
+      if (cmd === 'netstat.exe') {
+        const pid = listenerPids[0];
+        return listening && pid ? { status: 0, stdout: ` TCP 127.0.0.1:4747 0.0.0.0:0 LISTENING ${pid}\n`, stderr: '' } : { status: 0, stdout: '', stderr: '' };
+      }
+      if (cmd === 'powershell.exe') {
+        const pid = Number(args[args.indexOf('-Command') + 1]?.match(/ProcessId = (\d+)/)?.[1]);
+        const info = byPid.get(pid);
+        return info
+          ? { status: 0, stdout: JSON.stringify({ pid, ppid: info.ppid ?? 1, command: info.command }), stderr: '' }
+          : { status: 1, stdout: '', stderr: '' };
+      }
+      if (cmd === 'lsof' && args.includes('-t')) {
+        return listening && listenerPids.length ? { status: 0, stdout: `${listenerPids.join('\n')}\n`, stderr: '' } : { status: 1, stdout: '', stderr: '' };
+      }
+      if (cmd === 'lsof' && args.includes('cwd')) {
+        const pid = Number(args[args.indexOf('-p') + 1]);
+        const info = byPid.get(pid);
+        return info?.cwd ? { status: 0, stdout: `p${pid}\nfcwd\nn${info.cwd}\n`, stderr: '' } : { status: 1, stdout: '', stderr: '' };
+      }
+      if (cmd === 'ps') {
+        const pid = Number(args[args.indexOf('-p') + 1]);
+        const info = byPid.get(pid);
+        if (!info) return { status: 1, stdout: '', stderr: '' };
+        return args.includes('ppid=')
+          ? { status: 0, stdout: `${info.ppid ?? 1}\n`, stderr: '' }
+          : { status: 0, stdout: `${info.command}\n`, stderr: '' };
+      }
+      throw new Error(`comando inesperado: ${cmd} ${args.join(' ')}`);
+    },
+    signal(pid, signal) {
+      expect(signal).toBe('SIGTERM');
+      signals.push(pid);
+      if (!options.ignoreTerm) listening = false;
+    },
+    forceKill(pid) {
+      forced.push(pid);
+      listening = false;
+    },
+    readControl: () => options.control,
+    requestStop: async (port, token) => {
+      expect(port).toBe(4747);
+      expect(token).toBe(options.control?.token);
+      listening = false;
+      return true;
+    },
+    now: () => now,
+    wait: async (ms) => { now += ms; },
+    out: (line) => lines.push(line),
+    err: (line) => lines.push(line),
+  };
+  return { ctx, signals, forced, lines, setListening: (value) => { listening = value; } };
+}
+
+describe('server-stop.ts: parseArgs', () => {
+  it('usa HABBLAUD_PORT, aceita --port e valida o intervalo', () => {
+    expect(parseArgs([], { HABBLAUD_PORT: '4850' })).toEqual({ port: 4850, force: false });
+    expect(parseArgs(['--port', '4747', '--force'], { HABBLAUD_PORT: '4850' })).toEqual({ port: 4747, force: true });
+    expect(parseArgs([], {})).toEqual({ port: 4747, force: false });
+    expect(() => parseArgs(['--port', '65536'])).toThrow('1 e 65535');
+  });
+});
+
+describe('server-stop.ts: run', () => {
+  it('pede SIGTERM somente ao Habblaud confirmado na porta', async () => {
+    const s = context([{ pid: 101, ppid: 1, command: 'node dist/server/index.js', cwd: ROOT }]);
+    expect(await run(4850, s.ctx)).toBe(0);
+    expect(s.signals).toEqual([101]);
+    expect(s.lines).toContain('Habblaud encerrado na porta 4850.');
+  });
+
+  it('recusa a porta de outro programa sem enviar sinal', async () => {
+    const s = context([{ pid: 202, ppid: 1, command: 'node unrelated.js', cwd: ROOT }]);
+    expect(await run(4747, s.ctx)).toBe(1);
+    expect(s.signals).toEqual([]);
+    expect(s.lines.join('\n')).toContain('nada foi encerrado');
+  });
+
+  it('encerra o supervisor tsx watch para que ele não reinicie o servidor dev', async () => {
+    const s = context([
+      { pid: 303, ppid: 304, command: 'node server/index.ts --dev', cwd: ROOT },
+      { pid: 304, ppid: 1, command: 'node node_modules/tsx/dist/cli.mjs watch server/index.ts --dev', cwd: ROOT },
+    ]);
+    expect(await run(4747, s.ctx)).toBe(0);
+    expect(s.signals).toEqual([304]);
+  });
+
+  it('uma versão antiga no Windows não tenta uma parada insegura sem canal local', async () => {
+    const s = context([{ pid: 404, ppid: 1, command: 'node dist/server/index.js' }], [404], { platform: 'win32' });
+    expect(await run(4747, s.ctx)).toBe(1);
+    expect(s.signals).toEqual([]);
+    expect(s.lines.join('\n')).toContain('não confirmou a parada normal');
+  });
+
+  it('uma instância nova no Windows encerra pelo canal, sem sinal de processo', async () => {
+    const control = { pid: 405, parentPid: 1, port: 4747, root: ROOT, token: 'b'.repeat(64) };
+    const s = context([], [], { platform: 'win32', control });
+    expect(await run(4747, s.ctx)).toBe(0);
+    expect(s.signals).toEqual([]);
+    expect(s.lines).toContain('Habblaud encerrado na porta 4747.');
+  });
+
+  it('no Windows encerra o supervisor tsx depois que o servidor dev fecha', async () => {
+    const control = { pid: 408, parentPid: 409, port: 4747, root: ROOT, token: 'c'.repeat(64) };
+    const s = context([
+      { pid: 408, ppid: 409, command: 'node server/index.ts --dev' },
+      { pid: 409, ppid: 1, command: 'node node_modules/tsx/dist/cli.mjs watch server/index.ts --dev' },
+    ], [408], { platform: 'win32', control });
+    expect(await run(4747, s.ctx)).toBe(0);
+    expect(s.signals).toEqual([]);
+    expect(s.forced).toEqual([409]);
+  });
+
+  it('com --force encerra um processo POSIX que não respondeu ao SIGTERM', async () => {
+    const s = context([{ pid: 406, ppid: 1, command: 'node dist/server/index.js', cwd: ROOT }], undefined, { ignoreTerm: true });
+    expect(await run(4747, s.ctx, true)).toBe(0);
+    expect(s.signals).toEqual([406]);
+    expect(s.forced).toEqual([406]);
+    expect(s.lines).toContain('Habblaud encerrado à força na porta 4747.');
+  });
+
+  it('não repete a espera após o canal autenticado aceitar a parada', async () => {
+    const control = { pid: 410, parentPid: 1, port: 4747, root: ROOT, token: 'd'.repeat(64) };
+    const s = context([{ pid: 410, ppid: 1, command: 'node dist/server/index.js', cwd: ROOT }], [410], { control, ignoreTerm: true });
+    const waits: number[] = [];
+    s.ctx.requestStop = async () => true;
+    const wait = s.ctx.wait;
+    s.ctx.wait = async (ms) => { waits.push(ms); await wait(ms); };
+    expect(await run(4747, s.ctx, true)).toBe(0);
+    expect(waits.filter((ms) => ms === 100)).toHaveLength(51);
+    expect(s.forced).toEqual([410]);
+  });
+
+  it('com --force encerra um processo antigo do Windows sem canal local', async () => {
+    const s = context([{ pid: 407, ppid: 1, command: 'node dist/server/index.js' }], [407], { platform: 'win32', ignoreTerm: true });
+    expect(await run(4747, s.ctx, true)).toBe(0);
+    expect(s.signals).toEqual([]);
+    expect(s.forced).toEqual([407]);
+    expect(s.lines).toContain('Habblaud encerrado à força na porta 4747.');
+  });
+
+  it('quando não há listener, informa que nada precisa ser encerrado', async () => {
+    const s = context([]);
+    expect(await run(4747, s.ctx)).toBe(0);
+    expect(s.signals).toEqual([]);
+    expect(s.lines.join('\n')).toContain('Não há Habblaud rodando');
+  });
+});

@@ -4,6 +4,7 @@
 //   npm run demo   -> idem, com --demo (simulador ligado, como HABBLAUD_DEMO=1)
 //   npm start      -> node dist/server/index.js (serve dist/client)
 import http from 'node:http';
+import { createStopControl, matchesStopToken, removeStopControl, type StopControlRecord } from './stop-control';
 import { basename, dirname, join } from 'node:path';
 import { codexDirsRefused, isDefaultDir } from './accounts/detect';
 import { ContextWindowReader } from './accounts/context-window';
@@ -545,11 +546,22 @@ const brand = createBrandHandler(config.dataDir);
 
 // Host/Origin/Content-Type: barra DNS rebinding e CSRF antes de qualquer rota (inclusive o Vite).
 const guard = createRequestGuard({ allowedHosts: config.allowedHosts, looseLoopbackOrigin: config.dev });
+let stopControl: StopControlRecord | undefined;
 
 server.on('request', (req, res) => {
   const url = parseUrl(req);
   try {
     if (guard(req, res)) return;
+    if (req.method === 'POST' && url.pathname === '/api/_stop') {
+      const supplied = typeof req.headers['x-habblaud-stop-token'] === 'string' ? req.headers['x-habblaud-stop-token'] : undefined;
+      if (!stopControl || !matchesStopToken(stopControl.token, supplied)) {
+        sendJson(res, 403, { error: tr('Pedido local de encerramento não autorizado.') });
+        return;
+      }
+      res.once('finish', () => setImmediate(() => shutdown('stop')));
+      sendJson(res, 202, { ok: true });
+      return;
+    }
     if (!api(req, res, url) && !brand(req, res, url.pathname)) fallback(req, res, url);
   } catch (err) {
     log.warn(tr('Erro ao responder {0} {1}: {2}', [req.method, url.pathname, errMsg(err)]));
@@ -609,6 +621,11 @@ if (config.remote) {
 }
 
 server.listen(config.port, config.host, () => {
+  try {
+    stopControl = createStopControl(config.dataDir, config.port, config.rootDir);
+  } catch (err) {
+    log.warn(tr('Canal local de encerramento indisponível: {0}', [errMsg(err)]));
+  }
   const host = config.host === '0.0.0.0' || config.host === '::' ? 'localhost' : config.host;
   const url = `http://${host}:${config.port}`;
   const displayUrl = process.stdout.isTTY ? `\u001b]8;;${url}\u001b\\${url}\u001b]8;;\u001b\\` : url;
@@ -726,6 +743,13 @@ function shutdown(signal: string): void {
   worldUplink?.stop();
   world?.stop();
   names.flush();
+  if (stopControl) {
+    try {
+      removeStopControl(config.dataDir, config.port, stopControl.token);
+    } catch (err) {
+      log.warn(tr('Não consegui remover o arquivo de controle de encerramento: {0}', [errMsg(err)]));
+    }
+  }
   void closeVite?.();
   remoteListener?.close();
   server.close(() => process.exit(0));
