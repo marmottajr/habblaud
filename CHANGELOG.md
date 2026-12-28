@@ -10,6 +10,8 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+## [1.1.1] - 2026-12-28
+
 ### Corrigido
 
 - **Botão de notificações no aparelho:** fica abaixo da descrição em telas estreitas e usa a cor de ativo quando ligado. Contribuição de @edu-lara (#336)
@@ -1329,7 +1331,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.1.0...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/marmottajr/habblaud/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/marmottajr/habblaud/compare/v1.0.13...v1.1.0
 [1.0.13]: https://github.com/marmottajr/habblaud/compare/v1.0.12...v1.0.13
 [1.0.12]: https://github.com/marmottajr/habblaud/compare/v1.0.11...v1.0.12
