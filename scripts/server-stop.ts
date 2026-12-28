@@ -220,15 +220,29 @@ function processAncestors(info: ProcessInfo, ctx: StopContext): Set<number> {
   return pids;
 }
 
+function launchdProcessCandidates(info: ProcessInfo, ctx: StopContext): Set<number> {
+  const pids = new Set<number>();
+  let current = info;
+  for (let depth = 0; depth < 12; depth++) {
+    const npmServer = current.cwd === ctx.root && /\bnpm(?:\.cmd)?\s+(?:start|run\s+dev)\b/i.test(current.command);
+    if (isHabblaud(current, ctx) || isDevWatcher(current, ctx) || npmServer) pids.add(current.pid);
+    if (!current.ppid || current.ppid <= 1) break;
+    const parent = processInfo(current.ppid, ctx);
+    if (!parent) break;
+    current = parent;
+  }
+  return pids;
+}
+
 function launchdService(control: StopControlRecord, ctx: StopContext): 'not-managed' | 'stopped' | 'failed' {
   const listed = ctx.exec('launchctl', ['list']);
   if (listed.status !== 0) return 'not-managed';
   const server = processInfo(control.pid, ctx);
   if (!server) return 'not-managed';
-  const ancestors = processAncestors(server, ctx);
+  const candidates = launchdProcessCandidates(server, ctx);
   const job = listed.stdout.split(/\r?\n/).map((line) => line.trim().split(/\s+/)).find((fields) => {
     const pid = Number(fields[0]);
-    return fields.length >= 3 && Number.isInteger(pid) && ancestors.has(pid);
+    return fields.length >= 3 && Number.isInteger(pid) && candidates.has(pid);
   });
   if (!job) return 'not-managed';
   const label = job[job.length - 1];

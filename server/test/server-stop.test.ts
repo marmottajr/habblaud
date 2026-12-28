@@ -228,6 +228,25 @@ describe('server-stop.ts: serviço macOS supervisionado', () => {
     const control = { pid: 503, parentPid: 504, port: 4747, root: ROOT, token: 'b'.repeat(64) };
     expect(stopManagedService(control, s.ctx)).toBe('failed');
   });
+
+  it('não confunde o Terminal que iniciou npm start com um LaunchAgent do Habblaud', () => {
+    const s = context([
+      { pid: 701, ppid: 702, command: 'node dist/server/index.js', cwd: ROOT },
+      { pid: 702, ppid: 703, command: 'npm start', cwd: ROOT },
+      { pid: 703, ppid: 704, command: '-zsh', cwd: ROOT },
+      { pid: 704, ppid: 1, command: '/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal', cwd: ROOT },
+    ], [701]);
+    let printedJob = false;
+    const baseExec = s.ctx.exec;
+    s.ctx.exec = (cmd, args) => cmd === 'launchctl' && args[0] === 'list'
+      ? { status: 0, stdout: '704 0 application.com.apple.Terminal.123\n', stderr: '' }
+      : cmd === 'launchctl' && args[0] === 'print'
+        ? (printedJob = true, { status: 0, stdout: `program = Terminal.app\nworking directory = ${ROOT}\n`, stderr: '' })
+        : baseExec(cmd, args);
+    const control = { pid: 701, parentPid: 702, port: 4848, root: ROOT, token: 'd'.repeat(64) };
+    expect(stopManagedService(control, s.ctx)).toBe('not-managed');
+    expect(printedJob).toBe(false);
+  });
 });
 
 describe('server-stop.ts: serviço Linux supervisionado', () => {

@@ -1301,7 +1301,7 @@ public issue.
 | `npm run demo` | `npm run dev` with demo mode on. |
 | `npm start` | Runs the production files already built in `dist/`. |
 | `npm run start:build` | Builds the production files, then starts the server. |
-| `npm run stop` | Gracefully stops a Habblaud server using the configured port; `--force` is available if it doesn't respond. |
+| `npm run stop` | Gracefully stops Habblaud on port 4747 by default; set `HABBLAUD_PORT` or use `npm run stop -- --port <n>` for another port. Add `--force` if it doesn't respond. |
 | `npm run build` | Builds the production files without starting the server. |
 | `npm test` | Tests (Vitest). |
 | `npm run typecheck` | Type checking for the client, the server and the scripts. |
