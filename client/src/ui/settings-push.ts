@@ -30,6 +30,7 @@ export class PushSettingsGroup {
   private readonly statusText: HTMLElement;
   private readonly diagText: HTMLElement;
   private readonly typeList: HTMLElement;
+  private readonly enableLabelId = 'ui-push-enable-label';
   private readonly types = new Map<string, { btn: HTMLButtonElement; row: HTMLElement }>();
   private state: PushState = 'unsupported';
   private available = false;
@@ -37,7 +38,7 @@ export class PushSettingsGroup {
   private diag?: PushDiagnosis;
 
   constructor(private ctx: UiContext) {
-    this.enableBtn = h('button', { class: 'ui-btn', type: 'button', text: tr('Ligar notificações neste aparelho'), on: { click: () => void this.toggle() } }) as HTMLButtonElement;
+    this.enableBtn = h('button', { class: 'ui-switch', type: 'button', role: 'switch', attrs: { 'aria-checked': 'false', 'aria-labelledby': this.enableLabelId }, on: { click: () => void this.toggle() } }, h('span', { class: 'ui-switch__knob' })) as HTMLButtonElement;
     this.testBtn = h('button', { class: 'ui-btn', type: 'button', text: tr('Enviar teste'), hidden: true, on: { click: () => void this.test() } }) as HTMLButtonElement;
     this.statusText = h('span', { class: 'ui-set__hint', text: '' });
     // Linha técnica, para quem está a resolver o problema ler ou ditar. Não fala de nada do escritório.
@@ -47,7 +48,7 @@ export class PushSettingsGroup {
       'div',
       { class: 'ui-set-group', hidden: true },
       h('h3', { text: tr('Notificações no aparelho') }),
-      h('div', { class: 'ui-set ui-set--stack' }, h('div', { class: 'ui-set__text' }, h('span', { class: 'ui-set__label', text: tr('Avisos com o Habblaud fechado') }), this.statusText), this.enableBtn),
+      h('div', { class: 'ui-set' }, h('div', { class: 'ui-set__text' }, h('span', { class: 'ui-set__label', text: tr('Avisos com o Habblaud fechado'), attrs: { id: this.enableLabelId } }), this.statusText), this.enableBtn),
       h('div', { class: 'ui-set' }, h('div', { class: 'ui-set__text' }, this.diagText)),
       this.typeList,
       h('div', { class: 'ui-set' }, h('div', { class: 'ui-set__text' }, h('span', { class: 'ui-set__hint', text: tr('Manda uma notificação agora, só para este aparelho.') })), this.testBtn),
@@ -77,9 +78,7 @@ export class PushSettingsGroup {
     if (!this.available) return;
     const on = this.state === 'on';
     const blocker = this.diag ? pushBlocker(this.diag) : undefined;
-    setText(this.enableBtn, on ? tr('Desligar neste aparelho') : tr('Ligar notificações neste aparelho'));
-    this.enableBtn.classList.toggle('is-on', on);
-    setAttr(this.enableBtn, 'aria-pressed', String(on));
+    setAttr(this.enableBtn, 'aria-checked', String(on));
     this.enableBtn.disabled = this.busy || this.state === 'denied' || (!on && !!blocker);
     setText(
       this.statusText,
