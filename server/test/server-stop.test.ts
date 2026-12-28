@@ -19,6 +19,7 @@ function context(
   const ctx: StopContext = {
     platform: options.platform ?? 'darwin',
     root: ROOT,
+    getUid: () => 501,
     exec(cmd, args): ExecResult {
       if (cmd === 'netstat.exe') {
         const pid = listenerPids[0];

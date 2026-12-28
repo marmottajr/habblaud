@@ -30,6 +30,7 @@ export interface ProcessInfo {
 export interface StopContext {
   platform: NodeJS.Platform;
   root: string;
+  getUid: () => number | undefined;
   exec: (cmd: string, args: string[]) => ExecResult;
   signal: (pid: number, signal: NodeJS.Signals) => void;
   forceKill: (pid: number) => void;
@@ -246,7 +247,7 @@ function launchdService(control: StopControlRecord, ctx: StopContext): 'not-mana
   });
   if (!job) return 'not-managed';
   const label = job[job.length - 1];
-  const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+  const uid = ctx.getUid();
   if (!label || uid === undefined) return 'failed';
   const domain = `gui/${uid}/${label}`;
   const details = ctx.exec('launchctl', ['print', domain]);
@@ -293,6 +294,7 @@ function defaultContext(): StopContext {
   const ctx: StopContext = {
     platform: process.platform,
     root: ROOT,
+    getUid: () => typeof process.getuid === 'function' ? process.getuid() : undefined,
     exec: defaultExec,
     signal: (pid, signal) => process.kill(pid, signal),
     forceKill: (pid) => defaultForceKill(pid, process.platform, defaultExec),
