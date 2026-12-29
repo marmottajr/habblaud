@@ -10,6 +10,8 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+## [1.1.2] - 2026-12-29
+
 ### Alterado
 
 - **Botão de notificações no aparelho:** o controle de ligar e desligar as notificações agora utiliza um botão interruptor, padronizando o controle e melhorando a experiência do usuário. Contribuição de @edu-lara (#341)
@@ -1335,7 +1337,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.1.1...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/marmottajr/habblaud/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/marmottajr/habblaud/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/marmottajr/habblaud/compare/v1.0.13...v1.1.0
 [1.0.13]: https://github.com/marmottajr/habblaud/compare/v1.0.12...v1.0.13
