@@ -35,7 +35,7 @@ export interface StopContext {
   signal: (pid: number, signal: NodeJS.Signals) => void;
   forceKill: (pid: number) => void;
   readControl: (port: number) => StopControlRecord | undefined;
-  requestStop: (port: number, token: string) => Promise<boolean>;
+  requestStop: (port: number, token: string, host?: string) => Promise<boolean>;
   stopManagedService?: (control: StopControlRecord) => 'not-managed' | 'stopped' | 'failed';
   now: () => number;
   wait: (ms: number) => Promise<void>;
@@ -97,11 +97,13 @@ function listeningPids(port: number, ctx: StopContext): number[] {
     return [...new Set(pids)];
   }
   const lsof = ctx.exec('lsof', ['-nP', '-t', `-iTCP:${port}`, '-sTCP:LISTEN']);
-  if (lsof.status === 0) return pidsFrom(lsof.stdout);
-  if (lsof.status === 1 && !lsof.stdout.trim() && !lsof.stderr.trim()) return [];
+  const lsofPids = pidsFrom(lsof.stdout);
+  if (lsof.status === 0 && lsofPids.length) return lsofPids;
+  if (ctx.platform !== 'linux' && lsof.status === 1 && !lsof.stdout.trim() && !lsof.stderr.trim()) return [];
   // lsof is standard on macOS but optional on Linux; ss is supplied by iproute2.
   const ss = ctx.exec('ss', ['-H', '-ltnp', `sport = :${port}`]);
   if (ss.status === null) throw new FatalError(tr('Não consegui identificar quem usa a porta {0}: instale lsof ou ss.', [port]));
+  if (ss.status !== 0) throw new FatalError(tr('Não consegui identificar quem usa a porta {0}; nada foi encerrado.', [port]));
   const pids: number[] = [];
   for (const match of ss.stdout.matchAll(/pid=(\d+)/g)) pids.push(Number(match[1]));
   if (ss.stdout.trim() && !pids.length) throw new FatalError(tr('Não consegui confirmar o processo que usa a porta {0}; nada foi encerrado.', [port]));
@@ -144,8 +146,35 @@ function isHabblaud(info: ProcessInfo, ctx: StopContext): boolean {
   return ctx.platform === 'win32' || info.cwd === ctx.root;
 }
 
+function commandArgs(command: string): string[] {
+  return [...command.matchAll(/"([^"\\]*(?:\\.[^"\\]*)*)"|'([^']*)'|([^\s]+)/g)]
+    .map((match) => (match[1] ?? match[2] ?? match[3] ?? '').replace(/\\(["\\])/g, '$1'));
+}
+
+function isTsxExecutable(arg: string): boolean {
+  const normalized = arg.replace(/\\/g, '/').toLowerCase();
+  return /(?:^|\/)tsx(?:\.cmd)?$/.test(normalized) || /(?:^|\/)tsx\/dist\/cli\.(?:mjs|cjs|js)$/.test(normalized);
+}
+
+function isTsxRunner(args: string[]): boolean {
+  const first = (args[0] ?? '').replace(/\\/g, '/').toLowerCase().split('/').pop() ?? '';
+  return isTsxExecutable(args[0] ?? '') || (/^node(?:\.exe)?$/.test(first) && isTsxExecutable(args[1] ?? ''));
+}
+
 function isDevWatcher(info: ProcessInfo, ctx: StopContext): boolean {
-  return (ctx.platform === 'win32' || info.cwd === ctx.root) && /\btsx\b/i.test(info.command) && /\bwatch\b/i.test(info.command) && isServerCommand(info.command);
+  if (ctx.platform !== 'win32' && info.cwd !== ctx.root) return false;
+  const args = commandArgs(info.command);
+  if (!isTsxRunner(args)) return false;
+  const tsxIndex = args.findIndex(isTsxExecutable);
+  const tail = args.slice(tsxIndex + 1);
+  return tail.includes('watch') && tail.some((arg) => /^(?:\.\/)?server[\\/]index\.ts$/i.test(arg));
+}
+
+function isAllowedRunner(info: ProcessInfo): boolean {
+  const args = commandArgs(info.command);
+  const executable = (args[0] ?? '').replace(/\\/g, '/').toLowerCase().split('/').pop() ?? '';
+  if (/^(?:npm|npm\.cmd|npm\.exe|sh|bash|zsh)$/.test(executable)) return true;
+  return isTsxRunner(args);
 }
 
 function targetFor(listener: ProcessInfo, ctx: StopContext): ProcessInfo {
@@ -154,6 +183,7 @@ function targetFor(listener: ProcessInfo, ctx: StopContext): ProcessInfo {
     const parent = processInfo(current.ppid, ctx);
     if (!parent) break;
     if (isDevWatcher(parent, ctx)) return parent;
+    if (isHabblaud(parent, ctx) || !isAllowedRunner(parent)) break;
     current = parent;
   }
   return listener;
@@ -166,6 +196,7 @@ function stopDevWatcher(control: StopControlRecord, ctx: StopContext): void {
   let current = control.parentPid > 1 ? processInfo(control.parentPid, ctx) : undefined;
   for (let depth = 0; !watcher && current && depth < 12; depth++) {
     if (isDevWatcher(current, ctx)) watcher = current;
+    else if (isHabblaud(current, ctx) || !isAllowedRunner(current)) break;
     else current = current.ppid && current.ppid > 1 ? processInfo(current.ppid, ctx) : undefined;
   }
   if (!watcher || !isDevWatcher(watcher, ctx)) return;
@@ -173,9 +204,15 @@ function stopDevWatcher(control: StopControlRecord, ctx: StopContext): void {
   else ctx.signal(watcher.pid, 'SIGTERM');
 }
 
-async function defaultRequestStop(port: number, token: string): Promise<boolean> {
+function localStopHost(host?: string): string {
+  if (!host || host === '0.0.0.0') return '127.0.0.1';
+  if (host === '::') return '[::1]';
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+}
+
+async function defaultRequestStop(port: number, token: string, host?: string): Promise<boolean> {
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/api/_stop`, {
+    const response = await fetch(`http://${localStopHost(host)}:${port}/api/_stop`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Habblaud-Stop-Token': token },
       body: '{}',
@@ -213,9 +250,10 @@ function processAncestors(info: ProcessInfo, ctx: StopContext): Set<number> {
   const pids = new Set([info.pid]);
   let current = info;
   for (let depth = 0; depth < 12 && current.ppid && current.ppid > 1; depth++) {
-    pids.add(current.ppid);
     const parent = processInfo(current.ppid, ctx);
     if (!parent) break;
+    if (isHabblaud(parent, ctx) || !isAllowedRunner(parent)) break;
+    pids.add(parent.pid);
     current = parent;
   }
   return pids;
@@ -230,6 +268,7 @@ function launchdProcessCandidates(info: ProcessInfo, ctx: StopContext): Set<numb
     if (!current.ppid || current.ppid <= 1) break;
     const parent = processInfo(current.ppid, ctx);
     if (!parent) break;
+    if (isHabblaud(parent, ctx) || !isAllowedRunner(parent)) break;
     current = parent;
   }
   return pids;
@@ -326,7 +365,7 @@ export async function run(port: number, ctx: StopContext = defaultContext(), for
         return 0;
       }
     } else {
-      gracefulRequested = await ctx.requestStop(port, control.token);
+      gracefulRequested = await ctx.requestStop(port, control.token, control.host);
       if (gracefulRequested) {
         stopDevWatcher(control, ctx);
         stopped = await waitForServerDown(port, ctx);
@@ -350,6 +389,31 @@ export async function run(port: number, ctx: StopContext = defaultContext(), for
     const pid = unknown?.pid ?? pids.find((x) => !listeners.some((info) => info.pid === x)) ?? pids[0];
     ctx.err(tr('A porta {0} está em uso pelo processo {1}, que não consegui confirmar como Habblaud; nada foi encerrado.', [port, pid]));
     return 1;
+  }
+
+  if (control?.root !== ctx.root && ctx.stopManagedService) {
+    for (const listener of listeners) {
+      const candidate: StopControlRecord = {
+        pid: listener.pid,
+        parentPid: listener.ppid ?? 1,
+        port,
+        root: ctx.root,
+        token: '',
+      };
+      const managed = ctx.stopManagedService(candidate);
+      if (managed === 'failed') {
+        ctx.err(tr('Encontrei um serviço do Habblaud, mas não consegui pará-lo pelo gerenciador do sistema; nada foi encerrado.', []));
+        return 1;
+      }
+      if (managed === 'stopped') {
+        if (await waitForServerDown(port, ctx)) {
+          ctx.out(tr('Habblaud encerrado na porta {0}.', [port]));
+          return 0;
+        }
+        ctx.err(tr('Pedi o encerramento do Habblaud na porta {0}, mas ele continua ativo; nada foi forçado.', [port]));
+        return 1;
+      }
+    }
   }
 
   if (ctx.platform === 'win32' && !force) {
@@ -393,6 +457,10 @@ export async function run(port: number, ctx: StopContext = defaultContext(), for
   const remaining = listeningPids(port, ctx);
   const stillRunning = remaining.map((pid) => processInfo(pid, ctx)).filter((x): x is ProcessInfo => !!x);
   if (stillRunning.length !== remaining.length || stillRunning.some((info) => !isHabblaud(info, ctx))) {
+    ctx.err(tr('A porta {0} está em uso por um processo que não consegui confirmar como Habblaud; nada foi encerrado à força.', [port]));
+    return 1;
+  }
+  if (ctx.platform === 'win32' && (!control || control.root !== ctx.root || stillRunning.some((info) => info.pid !== control.pid))) {
     ctx.err(tr('A porta {0} está em uso por um processo que não consegui confirmar como Habblaud; nada foi encerrado à força.', [port]));
     return 1;
   }

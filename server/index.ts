@@ -622,7 +622,7 @@ if (config.remote) {
 
 server.listen(config.port, config.host, () => {
   try {
-    stopControl = createStopControl(config.dataDir, config.port, config.rootDir);
+    stopControl = createStopControl(config.dataDir, config.port, config.rootDir, process.pid, process.ppid, config.host);
   } catch (err) {
     log.warn(tr('Canal local de encerramento indisponível: {0}', [errMsg(err)]));
   }

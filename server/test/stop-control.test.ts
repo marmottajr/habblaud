@@ -1,6 +1,6 @@
 // A credencial do encerramento local só vale para o token e a porta da instância correspondente.
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createStopControl, matchesStopToken, readStopControl, removeStopControl } from '../stop-control';
 import { tempDir } from './fixtures';
@@ -26,5 +26,23 @@ describe('stop-control', () => {
 
   it('ignora arquivo ausente ou inválido', () => {
     expect(readStopControl(tmp.dir, 4747)).toBeUndefined();
+  });
+
+  it('substitui um link simbólico sem gravar no destino', () => {
+    const target = join(tmp.dir, 'outside.json');
+    const controlPath = join(tmp.dir, 'server-stop-4747.json');
+    writeFileSync(target, 'conteúdo externo');
+    symlinkSync(target, controlPath);
+
+    const record = createStopControl(tmp.dir, 4747, '/repo/habblaud', 303, 302);
+
+    expect(readFileSync(target, 'utf8')).toBe('conteúdo externo');
+    expect(readStopControl(tmp.dir, 4747)).toEqual(record);
+  });
+
+  it('grava o endereço de bind para o pedido local de parada', () => {
+    const record = createStopControl(tmp.dir, 4747, '/repo/habblaud', 404, 403, '::1');
+    expect(readStopControl(tmp.dir, 4747)?.host).toBe('::1');
+    expect(record.host).toBe('::1');
   });
 });

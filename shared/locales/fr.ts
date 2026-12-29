@@ -7,6 +7,7 @@ export const FR: Readonly<Record<string, string>> = {
   "A porta {0} está em uso pelo processo {1}, que não consegui confirmar como Habblaud; nada foi encerrado.": "Le processus {1} utilise le port {0} et je n'ai pas pu confirmer qu'il s'agit de Habblaud ; rien n'a été arrêté.",
   "Habblaud encerrado na porta {0}.": "Habblaud arrêté sur le port {0}.",
   "Não consegui identificar quem usa a porta {0}: instale lsof ou ss.": "Impossible d'identifier le processus qui utilise le port {0} : installez lsof ou ss.",
+  "Não consegui identificar quem usa a porta {0}; nada foi encerrado.": "Impossible d'identifier le processus qui utilise le port {0} ; rien n'a été arrêté.",
   "Não consegui pedir ao processo {0} para encerrar: {1}": "Impossible de demander l'arrêt du processus {0} : {1}",
   "Não há Habblaud rodando na porta {0}.": "Aucune instance de Habblaud ne tourne sur le port {0}.",
   "Pedi o encerramento do Habblaud na porta {0}, mas ele continua ativo; nada foi forçado.": "L'arrêt de Habblaud sur le port {0} a été demandé, mais le serveur tourne toujours ; aucun arrêt forcé n'a été tenté.",

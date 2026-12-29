@@ -1,6 +1,6 @@
 // Credencial privada para o pedido local de encerramento do servidor.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, fchmodSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 export interface StopControlRecord {
@@ -8,6 +8,8 @@ export interface StopControlRecord {
   parentPid: number;
   port: number;
   root: string;
+  /** Endereço HTTP local usado pelo servidor; ausente em arquivos de controle antigos. */
+  host?: string;
   token: string;
 }
 
@@ -15,12 +17,27 @@ export function stopControlPath(dataDir: string, port: number): string {
   return join(dataDir, `server-stop-${port}.json`);
 }
 
-export function createStopControl(dataDir: string, port: number, root: string, pid = process.pid, parentPid = process.ppid): StopControlRecord {
+export function createStopControl(dataDir: string, port: number, root: string, pid = process.pid, parentPid = process.ppid, host = '127.0.0.1'): StopControlRecord {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  const record: StopControlRecord = { pid, parentPid, port, root: resolve(root), token: randomBytes(32).toString('hex') };
+  const record: StopControlRecord = { pid, parentPid, port, root: resolve(root), host, token: randomBytes(32).toString('hex') };
   const file = stopControlPath(dataDir, port);
-  writeFileSync(file, `${JSON.stringify(record)}\n`, { mode: 0o600 });
-  if (process.platform !== 'win32') chmodSync(file, 0o600);
+  const temporary = `${file}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
+  let fd: number | undefined;
+  try {
+    fd = openSync(temporary, 'wx', 0o600);
+    if (process.platform !== 'win32') fchmodSync(fd, 0o600);
+    writeFileSync(fd, `${JSON.stringify(record)}\n`);
+    const completedFd = fd;
+    fd = undefined;
+    closeSync(completedFd);
+    renameSync(temporary, file);
+  } catch (error) {
+    if (fd !== undefined) closeSync(fd);
+    try { unlinkSync(temporary); } catch (cleanupError) {
+      if ((cleanupError as NodeJS.ErrnoException).code !== 'ENOENT') throw cleanupError;
+    }
+    throw error;
+  }
   return record;
 }
 
@@ -39,6 +56,7 @@ export function readStopControl(dataDir: string, port: number): StopControlRecor
       !Number.isInteger(value.pid) ||
       !Number.isInteger(value.parentPid) ||
       typeof value.root !== 'string' ||
+      (value.host !== undefined && (typeof value.host !== 'string' || !value.host || /[\s/\\?#@]/.test(value.host))) ||
       typeof value.token !== 'string' ||
       !/^[a-f0-9]{64}$/.test(value.token)
     ) return undefined;

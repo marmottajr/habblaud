@@ -35,6 +35,12 @@ function context(
       if (cmd === 'lsof' && args.includes('-t')) {
         return listening && listenerPids.length ? { status: 0, stdout: `${listenerPids.join('\n')}\n`, stderr: '' } : { status: 1, stdout: '', stderr: '' };
       }
+      if (cmd === 'ss') {
+        const pid = listenerPids[0];
+        return listening && pid
+          ? { status: 0, stdout: `LISTEN 0 4096 0.0.0.0:4747 0.0.0.0:* users:(("node",pid=${pid},fd=20))\n`, stderr: '' }
+          : { status: 0, stdout: '', stderr: '' };
+      }
       if (cmd === 'lsof' && args.includes('cwd')) {
         const pid = Number(args[args.indexOf('-p') + 1]);
         const info = byPid.get(pid);
@@ -103,6 +109,18 @@ describe('server-stop.ts: run', () => {
     expect(s.lines.join('\n')).toContain('nada foi encerrado');
   });
 
+  it('no Linux não confunde listener sem PID visível com porta livre', async () => {
+    const s = context([], [], { platform: 'linux' });
+    const baseExec = s.ctx.exec;
+    s.ctx.exec = (cmd, args) => {
+      if (cmd === 'lsof') return { status: 1, stdout: '', stderr: '' };
+      if (cmd === 'ss') return { status: 0, stdout: 'LISTEN 0 4096 0.0.0.0:4747 0.0.0.0:* users:(("docker-proxy"))\n', stderr: '' };
+      return baseExec(cmd, args);
+    };
+    await expect(run(4747, s.ctx)).rejects.toThrow('Não consegui confirmar o processo que usa a porta 4747');
+    expect(s.signals).toEqual([]);
+  });
+
   it('encerra o supervisor tsx watch para que ele não reinicie o servidor dev', async () => {
     const s = context([
       { pid: 303, ppid: 304, command: 'node server/index.ts --dev', cwd: ROOT },
@@ -110,6 +128,34 @@ describe('server-stop.ts: run', () => {
     ]);
     expect(await run(4747, s.ctx)).toBe(0);
     expect(s.signals).toEqual([304]);
+  });
+
+  it('não trata texto citado por um shell como argumentos do watcher', async () => {
+    const s = context([
+      { pid: 313, ppid: 314, command: 'node server/index.ts --dev', cwd: ROOT },
+      { pid: 314, ppid: 1, command: `bash -c 'echo tsx watch server/index.ts'`, cwd: ROOT },
+    ]);
+    expect(await run(4747, s.ctx)).toBe(0);
+    expect(s.signals).toEqual([313]);
+  });
+
+  it('não identifica outro script Node como watcher por argumentos que ele recebeu', async () => {
+    const s = context([
+      { pid: 316, ppid: 317, command: 'node server/index.ts --dev', cwd: ROOT },
+      { pid: 317, ppid: 1, command: 'node helper.js node_modules/tsx/dist/cli.mjs watch server/index.ts', cwd: ROOT },
+    ]);
+    expect(await run(4747, s.ctx)).toBe(0);
+    expect(s.signals).toEqual([316]);
+  });
+
+  it('não atravessa outro servidor Habblaud para encerrar uma instância externa', async () => {
+    const s = context([
+      { pid: 323, ppid: 324, command: 'node server/index.ts --dev', cwd: ROOT },
+      { pid: 324, ppid: 325, command: 'bash -c npm run dev', cwd: ROOT },
+      { pid: 325, ppid: 1, command: 'node dist/server/index.js', cwd: ROOT },
+    ]);
+    expect(await run(4747, s.ctx)).toBe(0);
+    expect(s.signals).toEqual([323]);
   });
 
   it('uma versão antiga no Windows não tenta uma parada insegura sem canal local', async () => {
@@ -127,6 +173,15 @@ describe('server-stop.ts: run', () => {
     expect(s.lines).toContain('Habblaud encerrado na porta 4747.');
   });
 
+  it('passa ao canal local o endereço de bind gravado no controle', async () => {
+    const control = { pid: 405, parentPid: 1, port: 4747, root: ROOT, host: '::1', token: 'b'.repeat(64) };
+    const s = context([], [], { platform: 'win32', control });
+    let requestedHost: string | undefined;
+    s.ctx.requestStop = async (_port, _token, host) => { requestedHost = host; return true; };
+    expect(await run(4747, s.ctx)).toBe(0);
+    expect(requestedHost).toBe('::1');
+  });
+
   it('para pelo gerenciador do sistema quando o Habblaud é supervisionado', async () => {
     const control = { pid: 409, parentPid: 1, port: 4747, root: ROOT, token: 'e'.repeat(64) };
     const s = context([{ pid: 409, ppid: 1, command: 'node dist/server/index.js', cwd: ROOT }], undefined, { control });
@@ -139,6 +194,28 @@ describe('server-stop.ts: run', () => {
     expect(s.signals).toEqual([]);
     expect(s.forced).toEqual([]);
     expect(s.lines).toContain('Habblaud encerrado na porta 4747.');
+  });
+
+  it('sem arquivo de controle para a unit systemd antes de enviar SIGTERM', async () => {
+    const s = context([{ pid: 412, ppid: 1, command: 'node dist/server/index.js', cwd: ROOT }], [412], { platform: 'linux' });
+    const calls: string[][] = [];
+    const baseExec = s.ctx.exec;
+    s.ctx.exec = (cmd, args) => {
+      if (cmd === 'systemctl' && args.includes('show')) {
+        return { status: 0, stdout: `MainPID=412\nExecStart={ path=/usr/bin/node ; argv[]=/usr/bin/node ${ROOT}/dist/server/index.js ; }\nWorkingDirectory=${ROOT}\n`, stderr: '' };
+      }
+      if (cmd === 'systemctl' && args.includes('stop')) {
+        calls.push(args);
+        s.setListening(false);
+        return { status: 0, stdout: '', stderr: '' };
+      }
+      return baseExec(cmd, args);
+    };
+    s.ctx.stopManagedService = (control) => stopManagedService(control, s.ctx);
+
+    expect(await run(4747, s.ctx)).toBe(0);
+    expect(calls).toEqual([['--user', 'stop', 'habblaud.service']]);
+    expect(s.signals).toEqual([]);
   });
 
   it('no Windows encerra o supervisor tsx depois que o servidor dev fecha', async () => {
@@ -172,12 +249,19 @@ describe('server-stop.ts: run', () => {
     expect(s.forced).toEqual([410]);
   });
 
-  it('com --force encerra um processo antigo do Windows sem canal local', async () => {
+  it('no Windows recusa --force sem controle que confirme PID e raiz', async () => {
     const s = context([{ pid: 407, ppid: 1, command: 'node dist/server/index.js' }], [407], { platform: 'win32', ignoreTerm: true });
-    expect(await run(4747, s.ctx, true)).toBe(0);
+    expect(await run(4747, s.ctx, true)).toBe(1);
     expect(s.signals).toEqual([]);
-    expect(s.forced).toEqual([407]);
-    expect(s.lines).toContain('Habblaud encerrado à força na porta 4747.');
+    expect(s.forced).toEqual([]);
+    expect(s.lines.join('\n')).toContain('nada foi encerrado à força');
+  });
+
+  it('no Windows recusa --force quando o controle pertence a outra raiz', async () => {
+    const control = { pid: 411, parentPid: 1, port: 4747, root: '/other/project', token: 'f'.repeat(64) };
+    const s = context([{ pid: 411, ppid: 1, command: 'node dist/server/index.js' }], [411], { platform: 'win32', control, ignoreTerm: true });
+    expect(await run(4747, s.ctx, true)).toBe(1);
+    expect(s.forced).toEqual([]);
   });
 
   it('quando não há listener, informa que nada precisa ser encerrado', async () => {
@@ -228,6 +312,20 @@ describe('server-stop.ts: serviço macOS supervisionado', () => {
         : baseExec(cmd, args);
     const control = { pid: 503, parentPid: 504, port: 4747, root: ROOT, token: 'b'.repeat(64) };
     expect(stopManagedService(control, s.ctx)).toBe('failed');
+  });
+
+  it('não encontra o LaunchAgent de um servidor Habblaud ancestral', () => {
+    const s = context([
+      { pid: 505, ppid: 506, command: 'node dist/server/index.js', cwd: ROOT },
+      { pid: 506, ppid: 507, command: 'bash -c npm run start', cwd: ROOT },
+      { pid: 507, ppid: 1, command: 'node dist/server/index.js', cwd: ROOT },
+    ], [505]);
+    const baseExec = s.ctx.exec;
+    s.ctx.exec = (cmd, args) => cmd === 'launchctl' && args[0] === 'list'
+      ? { status: 0, stdout: '507 0 com.habblaud.outer\n', stderr: '' }
+      : baseExec(cmd, args);
+    const control = { pid: 505, parentPid: 506, port: 4748, root: ROOT, token: 'b'.repeat(64) };
+    expect(stopManagedService(control, s.ctx)).toBe('not-managed');
   });
 
   it('não confunde o Terminal que iniciou npm start com um LaunchAgent do Habblaud', () => {
