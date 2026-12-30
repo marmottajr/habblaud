@@ -10,6 +10,10 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Parar o Habblaud em segundo plano:** `npm run stop` pede o encerramento da instância que mantém a porta ocupada; `--force` encerra se ela não responder. Contribuição de @edu-lara (#339)
+
 ## [1.1.2] - 2026-12-29
 
 ### Alterado
@@ -20,7 +24,7 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
-- **Botão de notificações no aparelho:** fica abaixo da descrição em telas estreitas e usa a cor de ativo quando ligado. Contribuição de @edu-lara (#336)
+- **Botão de notificações no aparelho:** fica abaixo da descrição e usa a cor de ativo quando ligado. Contribuição de @edu-lara (#336)
 
 ## [1.1.0] - 2026-12-24
 

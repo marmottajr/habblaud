@@ -2,6 +2,30 @@
 // As lacunas {0}, {1}... (e as nomeadas, como {sala}) precisam aparecer na tradução, em qualquer ordem.
 // Chave ausente = o texto fica em PT. `npm run i18n:check` lista os textos sem tradução e as chaves que sobraram.
 export const ES: Readonly<Record<string, string>> = {
+  // scripts/server-stop.ts
+  "Uso: npm run stop [-- opções]\n\nEncerra uma instância do Habblaud que está usando a porta local.\n\nOpções:\n  --port <n>   porta do Habblaud (padrão: HABBLAUD_PORT ou {0})\n  --force      encerra à força se o pedido normal não funcionar (pode pular a limpeza)\n  -h, --help   mostra esta ajuda": "Uso: npm run stop [-- opciones]\n\nDetiene una instancia de Habblaud que usa el puerto local.\n\nOpciones:\n  --port <n>   puerto de Habblaud (predeterminado: HABBLAUD_PORT o {0})\n  --force      fuerza el cierre si falla la parada normal (puede omitir la limpieza)\n  -h, --help   muestra esta ayuda",
+  "A porta {0} está em uso pelo processo {1}, que não consegui confirmar como Habblaud; nada foi encerrado.": "El proceso {1} está usando el puerto {0} y no pude confirmar que sea Habblaud; no se detuvo nada.",
+  "Habblaud encerrado na porta {0}.": "Habblaud detenido en el puerto {0}.",
+  "Não consegui identificar quem usa a porta {0}: instale lsof ou ss.": "No pude identificar qué usa el puerto {0}: instala lsof o ss.",
+  "Não consegui identificar quem usa a porta {0}; nada foi encerrado.": "No pude identificar qué usa el puerto {0}; no se detuvo nada.",
+  "Não consegui pedir ao processo {0} para encerrar: {1}": "No pude pedir al proceso {0} que se detenga: {1}",
+  "Não há Habblaud rodando na porta {0}.": "No hay ningún Habblaud ejecutándose en el puerto {0}.",
+  "Pedi o encerramento do Habblaud na porta {0}, mas ele continua ativo; nada foi forçado.": "Pedí que Habblaud en el puerto {0} se detuviera, pero sigue activo; no se forzó el cierre.",
+  "[stop] Erro: {0}": "[stop] Error: {0}",
+  "[stop] Erro inesperado: {0}": "[stop] Error inesperado: {0}",
+  "O processo {0} mudou desde a verificação; nada foi encerrado.": "El proceso {0} cambió después de la verificación; no se detuvo nada.",
+  "Não consegui confirmar o processo que usa a porta {0}; nada foi encerrado.": "No pude confirmar el proceso que usa el puerto {0}; no se detuvo nada.",
+  "Não consegui consultar a porta {0}: {1}": "No pude consultar el puerto {0}: {1}",
+  "Esta instância do Habblaud não confirmou a parada normal; use npm run stop -- --force para encerrar o processo à força.": "Esta instancia de Habblaud no confirmó la parada normal; usa npm run stop -- --force para forzar el cierre.",
+  "A porta {0} está em uso por um processo que não consegui confirmar como Habblaud; nada foi encerrado à força.": "El puerto {0} está ocupado por un proceso que no pude confirmar que sea Habblaud; no se forzó el cierre.",
+  "Habblaud encerrado à força na porta {0}.": "Habblaud se cerró a la fuerza en el puerto {0}.",
+  "O Habblaud continua ativo na porta {0} mesmo após a parada forçada.": "Habblaud sigue activo en el puerto {0} incluso después del cierre forzado.",
+  "O processo {0} mudou desde a verificação; nada foi encerrado à força.": "El proceso {0} cambió después de la verificación; no se forzó el cierre.",
+  "Não consegui encerrar à força o processo {0}: {1}": "No pude forzar el cierre del proceso {0}: {1}",
+  "Pedido local de encerramento não autorizado.": "Solicitud local de cierre no autorizada.",
+  "Canal local de encerramento indisponível: {0}": "Canal local de cierre no disponible: {0}",
+  "Não consegui remover o arquivo de controle de encerramento: {0}": "No pude eliminar el archivo de control de cierre: {0}",
+  "Encontrei um serviço do Habblaud, mas não consegui pará-lo pelo gerenciador do sistema; nada foi encerrado.": "Encontré un servicio de Habblaud, pero no pude detenerlo desde el administrador de servicios del sistema; no se detuvo nada.",
   "Pressione Q neste terminal para sair.": "Pulsa Q en esta terminal para salir.",
   // client/src/main.ts
   "Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo.": "Oficina virtual en pixel art que muestra, en tiempo real, lo que están haciendo tus agentes de Claude Code.",

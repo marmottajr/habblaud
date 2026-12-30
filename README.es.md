@@ -1330,6 +1330,7 @@ una issue pública.
 | `npm run demo` | `npm run dev` con el modo demostración activado. |
 | `npm start` | Ejecuta los archivos de producción ya compilados en `dist/`. |
 | `npm run start:build` | Compila los archivos de producción y luego inicia el servidor. |
+| `npm run stop` | Solicita el cierre normal de Habblaud en el puerto 4747; define `HABBLAUD_PORT` o usa `npm run stop -- --port <n>` para otro puerto. Añade `--force` si no responde. |
 | `npm run build` | Compila los archivos de producción sin iniciar el servidor. |
 | `npm test` | Pruebas (Vitest). |
 | `npm run typecheck` | Verificación de tipos del cliente, el servidor y los scripts. |
