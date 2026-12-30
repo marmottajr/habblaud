@@ -10,6 +10,8 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+## [1.2.0] - 2026-12-30
+
 ### Adicionado
 
 - **Parar o Habblaud em segundo plano:** `npm run stop` pede o encerramento da instância que mantém a porta ocupada; `--force` encerra se ela não responder. Contribuição de @edu-lara (#339)
@@ -1341,7 +1343,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.1.2...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/marmottajr/habblaud/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/marmottajr/habblaud/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/marmottajr/habblaud/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/marmottajr/habblaud/compare/v1.0.13...v1.1.0
