@@ -2953,7 +2953,8 @@
   background: #fff;
 }
 
-.ui-switch:disabled {
+.ui-switch:disabled,
+.ui-switch[aria-disabled='true'] {
   opacity: 0.4;
 }
 

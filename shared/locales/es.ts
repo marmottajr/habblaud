@@ -3759,8 +3759,6 @@ export const ES: Readonly<Record<string, string>> = {
   // chaves do PR
   "Notificações no aparelho": "Notificaciones en el dispositivo",
   "Avisos com o Habblaud fechado": "Avisos con Habblaud cerrado",
-  "Ligar notificações neste aparelho": "Activar notificaciones en este dispositivo",
-  "Desligar neste aparelho": "Desactivar en este dispositivo",
   "Ligado neste aparelho.": "Activado en este dispositivo.",
   "Sem permissão: libere as notificações nos ajustes do aparelho.": "Sin permiso: permite las notificaciones en los ajustes del dispositivo.",
   "Desligado. No iPhone, só funciona com o Habblaud adicionado à tela de início.": "Desactivado. En el iPhone solo funciona con Habblaud añadido a la pantalla de inicio.",

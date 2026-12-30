@@ -79,7 +79,9 @@ export class PushSettingsGroup {
     const on = this.state === 'on';
     const blocker = this.diag ? pushBlocker(this.diag) : undefined;
     setAttr(this.enableBtn, 'aria-checked', String(on));
-    this.enableBtn.disabled = this.busy || this.state === 'denied' || (!on && !!blocker);
+    const unavailable = this.state === 'denied' || (!on && !!blocker);
+    this.enableBtn.disabled = unavailable;
+    setAttr(this.enableBtn, 'aria-disabled', String(this.busy || unavailable));
     setText(
       this.statusText,
       this.state === 'on'
@@ -109,7 +111,7 @@ export class PushSettingsGroup {
         this.typeList.append(sw.row);
       }
       setAttr(ref.btn, 'aria-checked', String(t.enabled));
-      ref.btn.disabled = this.busy;
+      setAttr(ref.btn, 'aria-disabled', String(this.busy));
     }
   }
 
