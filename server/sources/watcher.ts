@@ -751,7 +751,8 @@ export class ClaudeWatcher implements AgentSource {
     t.lastSubScanAt = now;
     this.watchSubagents(t);
     const found = this.sessionDirs(t).map((dir) => ({ dir, files: listSubagentFiles(dir) }));
-    const workflowAgents = found.reduce((n, { files }) => n + files.filter((f) => f.runId).length, 0);
+    // O mesmo agente pode estar copiado em mais de uma pasta: conta uma vez.
+    const workflowAgents = new Set(found.flatMap(({ files }) => files.filter((f) => f.runId).map((f) => `${f.runId}/${f.agentId}`))).size;
     if (workflowAgents !== t.workflowAgents) {
       t.workflowAgents = workflowAgents;
       this.applyMainSummary(t);
@@ -778,6 +779,12 @@ export class ClaudeWatcher implements AgentSource {
         continue;
       }
       if (open) {
+        if (!existsSync(open.file.path)) {
+          // Não é cópia: a pasta da sessão mudou depois do transcript, e o arquivo dele agora está aqui.
+          open.file = file;
+          open.tail.relocate(file.path);
+          continue;
+        }
         // Cópia, em outra pasta, de um subagente já aberto: não pode entrar como novidade quando ele sair do escritório.
         t.known.set(file.path, size);
         continue;

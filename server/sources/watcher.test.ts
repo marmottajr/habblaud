@@ -1,6 +1,6 @@
 // Integração: registro + transcript + subagentes em um config dir temporário.
 import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo, Notice } from '../../shared/types';
 import { AccountsService } from '../accounts/service';
@@ -1278,6 +1278,38 @@ describe('ClaudeWatcher — sessão que troca de worktree', () => {
       appendLines(open, [L.result('g2', 'ok', { agentId: 'f2' })]);
       finish(open, 'f2');
       expectLeavesForGood('sess-a:f2');
+    });
+
+    it('a pasta da sessão muda um ciclo depois do transcript: o subagente aberto continua sendo acompanhado', () => {
+      openInOrigin();
+      const path = c.subFile('sess-a', 'f1', meta('toolu_1'), lines('f1'));
+      c.poll();
+
+      const newProject = join(c.dir, 'projects', encodeCwd(NEW));
+      mkdirSync(newProject, { recursive: true });
+      renameSync(c.transcript('sess-a'), join(newProject, 'sess-a.jsonl'));
+      enter(NEW);
+      renameSync(join(c.dir, 'projects', encodeCwd(CWD), 'sess-a'), join(newProject, 'sess-a'));
+      const moved = join(newProject, 'sess-a', 'subagents', basename(path));
+      c.advance(6_000);
+      c.poll();
+
+      appendLines(moved, [L.assistant([L.tool('g2', 'Grep', { pattern: 'total' })], { agentId: 'f1' })]);
+      c.poll();
+      expect(c.agent('sess-a:f1')!.activity?.text).toBe('Buscando “total”');
+      appendLines(moved, [L.result('g2', 'ok', { agentId: 'f1' })]);
+      finish(moved, 'f1');
+      expectLeavesForGood('sess-a:f1');
+    });
+
+    it('o mesmo agente de workflow copiado em duas pastas conta uma vez', () => {
+      openInOrigin();
+      enter(NEW);
+      c.subFile('sess-a', 'w1', { agentType: 'workflow-subagent' }, lines('w1'), 'wf_1');
+      c.subFile('sess-a', 'w1', { agentType: 'workflow-subagent' }, lines('w1'), 'wf_1', NEW);
+      c.advance(6_000);
+      c.poll();
+      expect(c.agent('.claude:100')!.stats.subagents).toBe(1);
     });
 
     it('agentes de workflow do worktree usam o journal da própria pasta', () => {
