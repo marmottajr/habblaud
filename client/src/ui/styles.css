@@ -277,6 +277,10 @@
   color: var(--ui-accent);
 }
 
+.ui-btn.is-on:hover {
+  color: var(--ui-text);
+}
+
 .ui-btn--primary {
   height: 36px;
   padding: 0 18px;

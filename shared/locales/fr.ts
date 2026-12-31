@@ -2,6 +2,30 @@
 // As lacunas {0}, {1}... (e as nomeadas, como {sala}) precisam aparecer na tradução, em qualquer ordem.
 // Chave ausente = o texto fica em PT. `npm run i18n:check` lista os textos sem tradução e as chaves que sobraram.
 export const FR: Readonly<Record<string, string>> = {
+  // scripts/server-stop.ts
+  "Uso: npm run stop [-- opções]\n\nEncerra uma instância do Habblaud que está usando a porta local.\n\nOpções:\n  --port <n>   porta do Habblaud (padrão: HABBLAUD_PORT ou {0})\n  --force      encerra à força se o pedido normal não funcionar (pode pular a limpeza)\n  -h, --help   mostra esta ajuda": "Usage : npm run stop [-- options]\n\nArrête une instance de Habblaud qui utilise le port local.\n\nOptions :\n  --port <n>   port de Habblaud (par défaut : HABBLAUD_PORT ou {0})\n  --force      force l'arrêt si l'arrêt normal échoue (le nettoyage peut être ignoré)\n  -h, --help   affiche cette aide",
+  "A porta {0} está em uso pelo processo {1}, que não consegui confirmar como Habblaud; nada foi encerrado.": "Le processus {1} utilise le port {0} et je n'ai pas pu confirmer qu'il s'agit de Habblaud ; rien n'a été arrêté.",
+  "Habblaud encerrado na porta {0}.": "Habblaud arrêté sur le port {0}.",
+  "Não consegui identificar quem usa a porta {0}: instale lsof ou ss.": "Impossible d'identifier le processus qui utilise le port {0} : installez lsof ou ss.",
+  "Não consegui identificar quem usa a porta {0}; nada foi encerrado.": "Impossible d'identifier le processus qui utilise le port {0} ; rien n'a été arrêté.",
+  "Não consegui pedir ao processo {0} para encerrar: {1}": "Impossible de demander l'arrêt du processus {0} : {1}",
+  "Não há Habblaud rodando na porta {0}.": "Aucune instance de Habblaud ne tourne sur le port {0}.",
+  "Pedi o encerramento do Habblaud na porta {0}, mas ele continua ativo; nada foi forçado.": "L'arrêt de Habblaud sur le port {0} a été demandé, mais le serveur tourne toujours ; aucun arrêt forcé n'a été tenté.",
+  "[stop] Erro: {0}": "[stop] Erreur : {0}",
+  "[stop] Erro inesperado: {0}": "[stop] Erreur inattendue : {0}",
+  "O processo {0} mudou desde a verificação; nada foi encerrado.": "Le processus {0} a changé depuis la vérification ; rien n'a été arrêté.",
+  "Não consegui confirmar o processo que usa a porta {0}; nada foi encerrado.": "Impossible de confirmer le processus qui utilise le port {0} ; rien n'a été arrêté.",
+  "Não consegui consultar a porta {0}: {1}": "Impossible de consulter le port {0} : {1}",
+  "Esta instância do Habblaud não confirmou a parada normal; use npm run stop -- --force para encerrar o processo à força.": "Cette instance de Habblaud n'a pas confirmé l'arrêt normal ; utilisez npm run stop -- --force pour l'arrêter de force.",
+  "A porta {0} está em uso por um processo que não consegui confirmar como Habblaud; nada foi encerrado à força.": "Le port {0} est utilisé par un processus que je n'ai pas pu confirmer comme Habblaud ; rien n'a été arrêté de force.",
+  "Habblaud encerrado à força na porta {0}.": "Habblaud arrêté de force sur le port {0}.",
+  "O Habblaud continua ativo na porta {0} mesmo após a parada forçada.": "Habblaud tourne toujours sur le port {0} après l'arrêt forcé.",
+  "O processo {0} mudou desde a verificação; nada foi encerrado à força.": "Le processus {0} a changé depuis la vérification ; rien n'a été arrêté de force.",
+  "Não consegui encerrar à força o processo {0}: {1}": "Impossible d'arrêter de force le processus {0} : {1}",
+  "Pedido local de encerramento não autorizado.": "Demande d'arrêt local non autorisée.",
+  "Canal local de encerramento indisponível: {0}": "Canal d'arrêt local indisponible : {0}",
+  "Não consegui remover o arquivo de controle de encerramento: {0}": "Impossible de supprimer le fichier de contrôle d'arrêt : {0}",
+  "Encontrei um serviço do Habblaud, mas não consegui pará-lo pelo gerenciador do sistema; nada foi encerrado.": "Un service Habblaud a été détecté, mais impossible de l'arrêter avec le gestionnaire de services du système ; rien n'a été arrêté.",
   "Pressione Q neste terminal para sair.": "Appuyez sur Q dans ce terminal pour quitter.",
   // client/src/main.ts
   "Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo.": "Bureau virtuel en pixel art qui montre, en temps réel, ce que font vos agents Claude Code.",
