@@ -14,7 +14,7 @@ do meio (0.**3**.0).
 
 - **API de mensagens:** um cliente pode informar em `POST /api/messages` a conversa que tinha na tela
   (`expectedSessionId`); se o agente já trocou de conversa, o Habblaud recusa em vez de entregar na nova. `GET /api/access`
-  anuncia o recurso em `messageSessionGuard`. Contribuição de @andersonrfsilva
+  anuncia o recurso em `messageSessionGuard`. Contribuição de @andersonrfsilva (#347)
 
 ## [1.2.0] - 2026-12-30
 
