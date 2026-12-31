@@ -1,7 +1,7 @@
 // Rotas das mensagens pelo escritório. A trava (recurso ligado + Host local) já foi conferida em http/app.ts; o
 // guard (http/guard.ts) já exigiu JSON e Origin local nos POST (contra CSRF).
 //
-//   POST /api/messages          (página)  {agentId, text, attachments?}: 201 OutboxMessage (queued) | 400 | 404 | 409 | 429
+//   POST /api/messages          (página)  {agentId, text, attachments?, expectedSessionId?}: 201 OutboxMessage (queued) | 400 | 404 | 409 | 429
 //                                         (`attachments` = ids de POST /api/messages/attachments; com eles o texto
 //                                         pode vir vazio)
 //   GET  /api/messages/:id      (página)  situação da mensagem: 200 OutboxMessage | 404
@@ -81,7 +81,7 @@ export function createMessageRoutes(
       case 'not-found':
         return sendJson(res, 404, { error: tr('agente desconhecido: ele já saiu do escritório?') });
       case 'unavailable':
-        return sendJson(res, 409, { error: r.reason });
+        return sendJson(res, 409, { error: r.reason, ...(r.code ? { code: r.code } : {}) });
       case 'too-many':
         return sendJson(res, 429, { error: tr('já há {0} mensagens esperando a entrega para este agente: espere a sessão buscar', [MAX_OPEN]) });
     }

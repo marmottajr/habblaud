@@ -191,6 +191,7 @@ describe('rotas', () => {
     const noPlugin = await post(srv, '/api/messages', { agentId: MAIN, text: 'oi' });
     expect(noPlugin.status).toBe(409);
     expect(noPlugin.json).toMatchObject({ error: expect.stringMatching(/habblaud-mensagens/) });
+    expect(noPlugin.json).not.toHaveProperty('code');
     expect((await request(srv.base, '/api/messages')).status).toBe(405);
     expect((await request(srv.base, '/api/mod/inbox')).status).toBe(405);
     expect((await request(srv.base, '/api/messages/x', { method: 'POST', body: {} })).status).toBe(405);
@@ -277,6 +278,23 @@ describe('rotas', () => {
 
     srv = await serveMessages();
     expect((await post(srv, '/api/messages/attachments', { name: 'tela.png', data: 'cG5n' })).status).toBe(403);
+  });
+
+  it('expectedSessionId: conversa trocada recusa com code e não gasta o anexo; a atual passa; inválido é 400', async () => {
+    const store = new AttachmentStore();
+    srv = await serveMessages({ attachments: store, registry: { attachments: { store, write: async (_id, files) => files.map((f) => `/anexos/${f.name}`) } } });
+    await post(srv, '/api/mod/inbox', { session: SESSION, account: 'acc' });
+    const up = await post(srv, '/api/messages/attachments', { name: 'tela.png', type: 'image/png', data: Buffer.from('png').toString('base64') });
+    const body = { agentId: MAIN, text: 'veja', attachments: [(up.json as { id: string }).id] };
+
+    srv.office.switchSession(MAIN, 'sess-nova');
+    await post(srv, '/api/mod/inbox', { session: 'sess-nova', account: 'acc' });
+    expect(await post(srv, '/api/messages', { ...body, expectedSessionId: SESSION })).toMatchObject({ status: 409, json: { code: 'session_changed', error: expect.any(String) } });
+    for (const expectedSessionId of ['', null, 42, 'x'.repeat(301)]) {
+      expect((await post(srv, '/api/messages', { ...body, expectedSessionId })).status, String(expectedSessionId).slice(0, 10)).toBe(400);
+    }
+    expect((await post(srv, '/api/mod/inbox', { session: 'sess-nova', account: 'acc' })).json).toMatchObject({ messages: [] });
+    expect((await post(srv, '/api/messages', { ...body, expectedSessionId: 'sess-nova' })).status).toBe(201);
   });
 
   it('fluxo: plugin conecta (canMessage) → página manda (201) → plugin busca → confirma → página consulta (delivered) e o feed mostra', async () => {
