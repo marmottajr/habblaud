@@ -109,7 +109,7 @@ export interface MessageRegistryOptions {
   demoDeliveryMs?: number;
 }
 
-export type SendResult = { message: OutboxMessage } | { error: 'not-found' | 'too-many' } | { error: 'unavailable'; reason: string };
+export type SendResult = { message: OutboxMessage } | { error: 'not-found' | 'too-many' } | { error: 'unavailable'; reason: string; code?: 'session_changed' };
 
 /** Mensagem entregue ao auxiliar do Codex no host (POST /api/codex/bridge/poll): ele roda `codex queue` com ela. */
 export interface CodexBridgeMessage {
@@ -202,10 +202,10 @@ export function parseCommands(raw: unknown): SessionCommand[] {
 }
 
 /**
- * Corpo de POST /api/messages: `{agentId, text, attachments?}`. O texto não é alterado (nem aparado) e só pode vir
- * vazio com anexos (os ids de POST /api/messages/attachments).
+ * Corpo de POST /api/messages: `{agentId, text, attachments?, expectedSessionId?}`. O texto não é alterado (nem
+ * aparado) e só pode vir vazio com anexos (os ids de POST /api/messages/attachments).
  */
-export function parseSend(raw: unknown): { agentId: string; text: string; attachments: string[] } {
+export function parseSend(raw: unknown): { agentId: string; text: string; attachments: string[]; expectedSessionId?: string } {
   const r = rec(raw);
   const agentId = shortStr(r?.agentId, ID_MAX);
   if (!r || !agentId || typeof r.text !== 'string') throw new InvalidRequest('esperado {agentId, text, attachments?}');
@@ -214,7 +214,10 @@ export function parseSend(raw: unknown): { agentId: string; text: string; attach
   if (ids.length > ATTACHMENTS_PER_MESSAGE) throw new InvalidRequest(tr('no máximo {0} anexos por mensagem', [ATTACHMENTS_PER_MESSAGE]));
   if (!r.text.trim() && !ids.length) throw new InvalidRequest(tr('a mensagem está vazia'));
   if (r.text.length > MAX_TEXT) throw new InvalidRequest(tr('a mensagem passa de 20.000 caracteres'));
-  return { agentId, text: r.text, attachments: ids as string[] };
+  const expectedSessionId = shortStr(r.expectedSessionId, ID_MAX);
+  // Nunca ignorar um valor inválido: quem manda o campo conta com a conferência.
+  if (r.expectedSessionId !== undefined && !expectedSessionId) throw new InvalidRequest('expectedSessionId inválido');
+  return { agentId, text: r.text, attachments: ids as string[], expectedSessionId };
 }
 
 /** Resultados de uma confirmação ({results: [{id, ok, error?}]}): os válidos, até ACK_MAX. */
@@ -311,11 +314,15 @@ export class MessageRegistry {
    * painel no terminal da sessão) ou com mensagens demais esperando (too-many). Corpo inválido: lança InvalidRequest.
    */
   send(raw: unknown): SendResult {
-    const { agentId, text, attachments } = parseSend(raw);
+    const { agentId, text, attachments, expectedSessionId } = parseSend(raw);
     const real = this.opts.office.get(agentId);
     const demo = real ? undefined : this.opts.demoAgent?.(agentId);
     const agent = real ?? demo;
     if (!agent) return { error: 'not-found' };
+    // A conversa que o cliente tinha na tela já não é a do agente (/clear, /resume): recusa antes de gastar os anexos.
+    if (expectedSessionId !== undefined && expectedSessionId !== agent.sessionId) {
+      return { error: 'unavailable', reason: ERR_SESSION_CHANGED, code: 'session_changed' };
+    }
     const reason = unavailableReason(agent, real ? this.canMessage(agentId) : demo!.canMessage === true);
     if (reason) return { error: 'unavailable', reason };
     // Comando de painel do Claude Code: abriria um menu no terminal da sessão, longe de quem mandou (o texto fica na

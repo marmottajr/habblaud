@@ -10,11 +10,17 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **API de mensagens:** um cliente pode informar em `POST /api/messages` a conversa que tinha na tela
+  (`expectedSessionId`); se o agente já trocou de conversa, o Habblaud recusa em vez de entregar na nova. `GET /api/access`
+  anuncia o recurso em `messageSessionGuard`. Contribuição de @andersonrfsilva (#347)
+
 ### Corrigido
 
 - **Subagentes de uma sessão que entra num worktree aparecem no escritório.** O Claude Code pode deixar o transcript no
   projeto de origem e gravar os subagentes no projeto do `cwd` novo, onde o Habblaud não procurava. Agora ele olha as
-  duas pastas (#209).
+  duas pastas (#209). Contribuição de @luciertanner (#335)
 
 ## [1.2.0] - 2026-12-30
 
