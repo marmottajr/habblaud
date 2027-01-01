@@ -10,6 +10,8 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+## [1.3.0] - 2027-01-01
+
 ### Adicionado
 
 - **API de mensagens:** um cliente pode informar em `POST /api/messages` a conversa que tinha na tela
@@ -1355,7 +1357,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.2.0...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/marmottajr/habblaud/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/marmottajr/habblaud/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/marmottajr/habblaud/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/marmottajr/habblaud/compare/v1.1.0...v1.1.1
