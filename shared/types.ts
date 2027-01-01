@@ -461,6 +461,8 @@ export interface AccessInfo {
   local: boolean;
   permissions: boolean;
   messages: boolean;
+  /** POST /api/messages confere `expectedSessionId`. Ausente em servidores antigos, que ignoram o campo. */
+  messageSessionGuard?: boolean;
   terminal: boolean;
   /** Pode abrir agentes novos no app do Claude (POST /api/spawn). */
   spawn: boolean;
