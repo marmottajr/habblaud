@@ -18,6 +18,9 @@ function typeSwitch(label: string, onToggle: () => void): { row: HTMLElement; bt
   const id = `ui-push-${label.replace(/\W+/g, '-').toLowerCase()}`;
   const btn = h('button', { class: 'ui-switch', type: 'button', role: 'switch', attrs: { 'aria-checked': 'false', 'aria-labelledby': id } }, h('span', { class: 'ui-switch__knob' })) as HTMLButtonElement;
   btn.addEventListener('click', onToggle);
+  btn.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.repeat) event.preventDefault();
+  });
   const row = h('div', { class: 'ui-set' }, h('div', { class: 'ui-set__text' }, h('span', { class: 'ui-set__label', text: label, attrs: { id } })), btn);
   return { row, btn };
 }
@@ -39,6 +42,9 @@ export class PushSettingsGroup {
 
   constructor(private ctx: UiContext) {
     this.enableBtn = h('button', { class: 'ui-switch', type: 'button', role: 'switch', attrs: { 'aria-checked': 'false', 'aria-labelledby': this.enableLabelId }, on: { click: () => void this.toggle() } }, h('span', { class: 'ui-switch__knob' })) as HTMLButtonElement;
+    this.enableBtn.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && event.repeat) event.preventDefault();
+    });
     this.testBtn = h('button', { class: 'ui-btn', type: 'button', text: tr('Enviar teste'), hidden: true, on: { click: () => void this.test() } }) as HTMLButtonElement;
     this.statusText = h('span', { class: 'ui-set__hint', text: '' });
     // Linha técnica, para quem está a resolver o problema ler ou ditar. Não fala de nada do escritório.
@@ -131,10 +137,13 @@ export class PushSettingsGroup {
         this.ctx.announce(this.state === 'on' ? tr('Notificações ligadas neste aparelho.') : tr('Não foi possível ligar as notificações neste aparelho.'));
       }
     } finally {
-      this.busy = false;
       // Rediagnostica depois da tentativa: se a permissão foi recusada ou o registo falhou, a linha passa a dizê-lo.
-      this.diag = await this.push.diagnose();
-      this.render();
+      try {
+        this.diag = await this.push.diagnose();
+      } finally {
+        this.busy = false;
+        this.render();
+      }
     }
   }
 
