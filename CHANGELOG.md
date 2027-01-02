@@ -10,6 +10,10 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Botão de notificações no aparelho** corrigido para manter o foco do teclado no interruptor durante a atualização e removidas frases e traduções que estavam sem uso. Contribuição de @edu-lara (#346)
+
 ## [1.3.0] - 2027-01-01
 
 ### Adicionado
