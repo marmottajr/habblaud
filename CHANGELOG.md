@@ -14,6 +14,20 @@ do meio (0.**3**.0).
 
 - **Botão de notificações no aparelho** corrigido para manter o foco do teclado no interruptor durante a atualização e removidas frases e traduções que estavam sem uso. Contribuição de @edu-lara (#346)
 
+## [1.3.0] - 2027-01-01
+
+### Adicionado
+
+- **API de mensagens:** um cliente pode informar em `POST /api/messages` a conversa que tinha na tela
+  (`expectedSessionId`); se o agente já trocou de conversa, o Habblaud recusa em vez de entregar na nova. `GET /api/access`
+  anuncia o recurso em `messageSessionGuard`. Contribuição de @andersonrfsilva (#347)
+
+### Corrigido
+
+- **Subagentes de uma sessão que entra num worktree aparecem no escritório.** O Claude Code pode deixar o transcript no
+  projeto de origem e gravar os subagentes no projeto do `cwd` novo, onde o Habblaud não procurava. Agora ele olha as
+  duas pastas (#209). Contribuição de @luciertanner (#335)
+
 ## [1.2.0] - 2026-12-30
 
 ### Adicionado
@@ -1347,7 +1361,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.2.0...HEAD
+[Não lançado]: https://github.com/marmottajr/habblaud/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/marmottajr/habblaud/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/marmottajr/habblaud/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/marmottajr/habblaud/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/marmottajr/habblaud/compare/v1.1.0...v1.1.1
